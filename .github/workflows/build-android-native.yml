@@ -5,7 +5,7 @@
 #   أو: اعمل Release/tag اسمه native-v0.1.0 (الـ APK بيترفع في صفحة الـ Release عشان تنزّله من التلفون بسهولة).
 # النتيجة: Artifact اسمو rai-alibil-android فيه rai-alibil-debug.apk
 #
-# مهم: ده APK **debug** للتجربة بس (موقّع بمفتاح تجربة مؤقت). نسخة المتجر (AAB موقّع) في مرحلة P5.
+# مهم: ده APK **debug** للتجربة بس (موقّع بمفتاح التجربة الثابت من الـ Secrets). نسخة المتجر (AAB موقّع) في مرحلة P5.
 # الريبو لازم يكون فيه فولدر game/ (مشروع Godot) في الجذر.
 name: Build Android (native)
 
@@ -35,8 +35,7 @@ jobs:
 
       - uses: android-actions/setup-android@v3
         with:
-          packages: '' 
-          
+          packages: ''   # ما ينزّل حاجات زيادة؛ الخطوة الجاية بتنزّل البنحتاجو بس
 
       - name: Android SDK packages
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "build-tools;36.0.0" > /dev/null
@@ -67,14 +66,50 @@ jobs:
           EOF
           sed -i 's/^ *//' "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
 
-      - name: Temporary debug key
+      # مفتاح التوقيع الثابت: من GitHub Secrets (نفس المفتاح في كل بناء ← التلفون يقبل «Update» فوق النسخة القديمة).
+      #   ANDROID_DEBUG_KEYSTORE_BASE64   = محتوى android-keys/ANDROID_DEBUG_KEYSTORE_BASE64.txt
+      #   ANDROID_DEBUG_KEYSTORE_PASSWORD = محتوى android-keys/ANDROID_DEBUG_KEYSTORE_PASSWORD.txt
+      # لو الـ Secrets ما موجودة بيعمل مفتاح مؤقت (والتلفون ما بيقبل التحديث فوقو).
+      - name: Signing key (fixed, from Secrets)
+        env:
+          KS_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_DEBUG_KEYSTORE_PASSWORD }}
         run: |
           set -e
-          keytool -genkeypair -keystore "$RUNNER_TEMP/debug.keystore" -alias androiddebugkey -keyalg RSA -keysize 2048 \
-            -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
+          KS="$RUNNER_TEMP/debug.keystore"
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | tr -d ' \r\n' | base64 -d > "$KS"
+            keytool -list -keystore "$KS" -storepass "$KS_PASS" -alias androiddebugkey > /dev/null \
+              || { echo "::error::المفتاح أو كلمة السر في الـ Secrets غلط — راجع الخطوات في README"; exit 1; }
+            echo "Using the FIXED signing key from Secrets."
+          else
+            echo "::warning::ما في Secrets للمفتاح — بستعمل مفتاح مؤقت. التلفون ما بيقبل التحديث فوق النسخة القديمة. شوف README."
+            KS_PASS=android
+            keytool -genkeypair -keystore "$KS" -alias androiddebugkey -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$KS_PASS" -keypass "$KS_PASS" -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+          fi
+          echo "::add-mask::$KS_PASS"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$KS" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+
+      # versionCode = الأكبر بين رقم export_presets.cfg (بيزيد في كل «انشر») ورقم التشغيل ← دايماً بيزيد، و Android يقول «Update».
+      - name: Version number + build info
+        run: |
+          set -e
+          PRESET=$(sed -n 's/^version\/code=\([0-9]*\).*/\1/p' game/export_presets.cfg | head -1)
+          CODE="${{ github.run_number }}"
+          [ -n "$PRESET" ] && [ "$PRESET" -gt "$CODE" ] && CODE="$PRESET"
+          if [[ "$GITHUB_REF" == refs/tags/native-v* ]]; then
+            TAG="${GITHUB_REF_NAME}"; NAME="${TAG#native-v}"
+          else
+            TAG=""; NAME="0.1.${CODE}-dev"
+          fi
+          sed -i "s/^version\/code=.*/version\/code=${CODE}/; s/^version\/name=.*/version\/name=\"${NAME}\"/" game/export_presets.cfg
+          grep -E "^version/(code|name)=" game/export_presets.cfg
+          printf '{"version_code": %s, "version_name": "%s", "tag": "%s", "repo": "%s", "built_at": "%s"}\n' \
+            "$CODE" "$NAME" "$TAG" "$GITHUB_REPOSITORY" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > game/data/build_info.json
+          cat game/data/build_info.json
 
       - name: Import project
         run: |

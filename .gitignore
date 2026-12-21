@@ -1,0 +1,13 @@
+# ممنوع يترفع أبداً: مفاتيح التوقيع وكلمات السر (بتتحط في GitHub Secrets بس)
+android-keys/
+*.p12
+*.jks
+*.keystore
+*.pem
+*PASSWORD*
+*BASE64*
+*.txt.key
+# ملفات Godot المحلية
+game/.godot/
+game/android/
+build/

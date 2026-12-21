@@ -217,6 +217,27 @@ func _build_start() -> void:
 	credit.modulate = Color(1, 1, 1, 0.55)
 	credit.text = "Camel model: Poly by Google (CC BY 3.0) • Map: © OpenStreetMap contributors"
 	box.add_child(credit)
+	var ver := Label.new()
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ver.add_theme_font_size_override("font_size", 14)
+	ver.modulate = Color(1, 1, 1, 0.45)
+	ver.text = UpdateCheck.version_text()
+	box.add_child(ver)
+	# زرار التحديث: بيظهر بس لو GitHub فيه Release أحدث (scripts/core/update_check.gd)
+	var upd_btn := Button.new()
+	upd_btn.text = "  في نسخة جديدة — نزّل  "
+	upd_btn.add_theme_font_size_override("font_size", 24)
+	upd_btn.add_theme_color_override("font_color", Color("f2c46a"))
+	upd_btn.focus_mode = Control.FOCUS_NONE
+	upd_btn.visible = false
+	start_panel.add_child(upd_btn)    # فوق في النص (برّه الصندوق عشان ما يدفّر الكلام لتحت)
+	_anchor(upd_btn, 0.5, 0.0, Rect2(-260, SAFE_Y + 10, 520, 56))
+	var uc := UpdateCheck.new()
+	add_child(uc)
+	uc.update_found.connect(func(url: String, tag: String):
+		upd_btn.text = "  في نسخة جديدة %s — نزّل  " % tag.trim_prefix("native-v")
+		upd_btn.visible = true
+		upd_btn.pressed.connect(func(): OS.shell_open(url)))
 
 func world_ready() -> void:
 	loading_lbl.visible = false
