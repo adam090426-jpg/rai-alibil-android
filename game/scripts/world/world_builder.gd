@@ -1,0 +1,684 @@
+class_name WorldBuilder
+extends Node3D
+## بيبني العالم المرئي كله من WorldData: الأرض، الطرق والشوارع، الخيران، الحي الأول والسوق (DistrictBuilder)،
+## الحِلَل، الفرقان، الحفاير، الشجر، الصخور. ويسجّل العوائق في Collision.
+
+
+var W  # WorldData (autoload)
+var R := RandomNumberGenerator.new()
+var S := {}            # اسم → Scatter
+var Q := {}            # جودة حسب الجهاز
+var exits: Array = []
+var terrain_mat: Material
+var road_mat: Material
+var focus             # Player — البلاطات بتتبنى حواليه
+var focus_xz := Vector2.ZERO
+var live := {}        # بلاطة → Node3D
+var collided := {}    # بلاطات عوائقها اتسجّلت
+var building := false
+var load_r := 650.0
+var budget_us := 5000
+var _stream_t := 0.0
+var district: DistrictBuilder
+
+func rr(a: float, b: float) -> float: return R.randf_range(a, b)
+func rand() -> float: return R.randf()
+func pick(a: Array): return a[R.randi() % a.size()]
+func gh(x: float, z: float) -> float: return W.get_height(x, z)
+
+## HSL «خطي» زي three.js (عشان الألوان تطلع زي النسخة الأولى)
+static func lin_hsl(h: float, s: float, l: float) -> Color:
+	var c := Color.from_hsv(h, 0, 0)
+	# تحويل HSL → RGB
+	var q := l * (1.0 + s) if l < 0.5 else l + s - l * s
+	var p := 2.0 * l - q
+	var f := func(t: float) -> float:
+		t = fposmod(t, 1.0)
+		if t < 1.0 / 6.0: return p + (q - p) * 6.0 * t
+		if t < 0.5: return q
+		if t < 2.0 / 3.0: return p + (q - p) * (2.0 / 3.0 - t) * 6.0
+		return p
+	c = Color(f.call(h + 1.0 / 3.0), f.call(h), f.call(h - 1.0 / 3.0))
+	return c.linear_to_srgb()
+
+func free_spot(x: float, z: float, road: float, vpad: float) -> bool:
+	return W.in_play(x, z) and W.road_dist(x, z) > road and W.near_settlement(x, z, vpad) == null \
+		and not W.in_hafir(x, z, 10.0) and not W.in_town(x, z, vpad) and W.field_at(x, z, 3.0) == null
+
+# ================================================================== البناء
+## الحاجات الثابتة (المدينة والحِلَل والفرقان...) بتتبني مرة واحدة.
+## الأرض والطرق والشجر بتتبني «بلاطة بلاطة» حول اللاعب (_process) — العالم 18.6 كم ما بيتحمّل كله في التلفون.
+func build(start: Vector2) -> void:
+	W = WorldData
+	R.seed = 4242
+	Collision.clear()
+	# الكثافة الأساسية (زي النسخة الأولى) × مستوى الجودة (Quality)
+	Q = {"grass": 9000.0 * Quality.veg_scale("grass"), "acacia": 1100.0 * Quality.veg_scale("tree"),
+		"shrub": 2400.0 * Quality.veg_scale("shrub"), "baobab": 150.0 * Quality.veg_scale("tree"),
+		"scrub": 1.0 * Quality.veg_scale("scrub"), "far": Quality.far_trees()}
+	load_r = Quality.load_radius()
+	budget_us = Quality.budget_us()
+	terrain_mat = Looks.terrain()
+	road_mat = Looks.road(_road_texture())
+	var far := MeshInstance3D.new()
+	var pm := PlaneMesh.new(); pm.size = Vector2(60000, 60000)
+	far.mesh = pm
+	var fm := StandardMaterial3D.new(); fm.albedo_color = Color("c28a55"); fm.roughness = 1.0
+	far.material_override = fm
+	far.position.y = -30
+	add_child(far)
+	_make_scatters()
+	district = DistrictBuilder.new(self)
+	_build_signs()
+	_build_villages()
+	_build_camps()
+	_build_fields()
+	_build_jebel_rocks()
+	for k in S: S[k].build(self)
+	_build_water()
+	# البلاطات اللي حول البداية (مرة واحدة قبل ما اللعبة تبدأ)
+	focus_xz = start
+	for k in _wanted(start, Quality.fog_end()): _build_tile(k, true)
+
+# ------------------------------------------------------------------ البلاطات (تحميل حسب مكان اللاعب)
+func _tile_dist(k: Vector2i, p: Vector2) -> float:
+	var o: Vector2 = W.tile_origin(k)
+	var q := Vector2(clampf(p.x, o.x, o.x + WorldData.TILE), clampf(p.y, o.y, o.y + WorldData.TILE))
+	return q.distance_to(p)
+
+## البلاطات القريبة (أقرب أول). ممكن تطلع برّه الحدود شوية عشان الأفق ما يكون فاضي.
+func _wanted(p: Vector2, r: float) -> Array:
+	var c: Vector2i = W.tile_key(p.x, p.y)
+	var n := int(ceil(r / WorldData.TILE)) + 1
+	var nt: Vector2i = W.tile_count()
+	var out := []
+	for dz in range(-n, n + 1):
+		for dx in range(-n, n + 1):
+			var k := c + Vector2i(dx, dz)
+			if k.x < -2 or k.y < -2 or k.x > nt.x + 1 or k.y > nt.y + 1: continue
+			if _tile_dist(k, p) <= r: out.append(k)
+	out.sort_custom(func(a, b): return _tile_dist(a, p) < _tile_dist(b, p))
+	return out
+
+## يبني كل البلاطات حول نقطة فوراً (للصور التجريبية والنقل المفاجئ)
+func load_around(p: Vector2) -> void:
+	focus_xz = p
+	for k in _wanted(p, Q["far"]):
+		if not live.has(k): _build_tile(k, true)
+
+func _process(dt: float) -> void:
+	if focus != null: focus_xz = Vector2(focus.pos.x, focus.pos.z)
+	_stream_t -= dt
+	if _stream_t > 0.0 or W == null: return
+	_stream_t = 0.25
+	for k in live.keys():
+		if _tile_dist(k, focus_xz) > load_r + 200.0:
+			live[k].queue_free(); live.erase(k)
+	if building: return
+	for k in _wanted(focus_xz, load_r):
+		if not live.has(k):
+			_build_tile(k, false)
+			return
+
+## sync = true: كله مرة واحدة. false: بنوزّع الشغل على فريمات (budget_us في الفريم) عشان اللعبة ما تقيف.
+func _build_tile(k: Vector2i, sync: bool) -> void:
+	building = true
+	var t0 := Time.get_ticks_usec()
+	var td: Dictionary
+	if W.tiles.has(k):
+		td = W.tile_data(k)
+	else:
+		var st: Dictionary = W.tile_prepare(k)
+		while not W.tile_compute_rows(st, 3):
+			if not sync and Time.get_ticks_usec() - t0 > budget_us:
+				await get_tree().process_frame
+				t0 = Time.get_ticks_usec()
+		td = W.tile_commit(st)
+	# الألوان + المجسم
+	var TA := WorldData.TA
+	var N := WorldData.TN + 1
+	var C := WorldData.CELL
+	var h: PackedFloat32Array = td["h"]
+	var rd: PackedFloat32Array = td["rd"]
+	var kd: PackedFloat32Array = td["kd"]
+	var o: Vector2 = td["o"]
+	var verts := PackedVector3Array(); verts.resize(N * N)
+	var nor := PackedVector3Array(); nor.resize(N * N)
+	var cols := PackedColorArray(); cols.resize(N * N)
+	var uv1 := PackedVector2Array(); uv1.resize(N * N)
+	var uv2 := PackedVector2Array(); uv2.resize(N * N)
+	for i in N:
+		var ai := i + 1
+		var z := o.y + ai * C
+		for j in N:
+			var aj := j + 1
+			var a := ai * TA + aj
+			var x := o.x + aj * C
+			verts[i * N + j] = Vector3(x, h[a], z)
+			nor[i * N + j] = Vector3(h[a - 1] - h[a + 1], 2.0 * C, h[a - TA] - h[a + TA]).normalized()
+			cols[i * N + j] = W.color_core(x, z, rd[a], kd[a])
+			var mk: Vector4 = W.last_mask
+			uv1[i * N + j] = Vector2(mk.x, mk.y); uv2[i * N + j] = Vector2(mk.z, mk.w)
+		if not sync and Time.get_ticks_usec() - t0 > budget_us:
+			await get_tree().process_frame
+			t0 = Time.get_ticks_usec()
+	var idx := PackedInt32Array(); idx.resize((N - 1) * (N - 1) * 6)
+	var t := 0
+	for i in N - 1:
+		for j in N - 1:
+			var a := i * N + j
+			var b := (i + 1) * N + j
+			var c := (i + 1) * N + j + 1
+			var d := i * N + j + 1
+			idx[t] = a; idx[t + 1] = d; idx[t + 2] = b
+			idx[t + 3] = b; idx[t + 4] = d; idx[t + 5] = c
+			t += 6
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_NORMAL] = nor; arr[Mesh.ARRAY_COLOR] = cols; arr[Mesh.ARRAY_INDEX] = idx
+	arr[Mesh.ARRAY_TEX_UV] = uv1; arr[Mesh.ARRAY_TEX_UV2] = uv2
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var node := Node3D.new()
+	node.name = "Tile_%d_%d" % [k.x, k.y]
+	var mi := MeshInstance3D.new()
+	mi.name = "Terrain"
+	mi.mesh = mesh
+	mi.material_override = terrain_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(mi)
+	var rm := _tile_roads(k)
+	if rm: node.add_child(rm)
+	var col_on := not collided.has(k)
+	await _tile_vegetation(k, node, sync, t0)
+	await district.build_tile(k, node, col_on, sync)
+	if live.has(k): live[k].queue_free()
+	add_child(node)
+	live[k] = node
+	building = false
+
+# ------------------------------------------------------------------ الطرق
+func _road_texture() -> ImageTexture:
+	var img := Image.create(128, 256, false, Image.FORMAT_RGBA8)
+	var n := FastNoiseLite.new(); n.noise_type = FastNoiseLite.TYPE_VALUE; n.frequency = 0.15
+	for y in 256:
+		for x in 128:
+			var u := x / 127.0
+			var edge := WorldData.ss(0, 0.18, u) * WorldData.ss(1, 0.82, u)
+			var rut := 1.0 - 0.22 * (exp(-pow(u - 0.3, 2) / 0.004) + exp(-pow(u - 0.7, 2) / 0.004))
+			var nn := 0.86 + 0.28 * WorldData._hash(x, y) * (0.6 + 0.4 * (n.get_noise_2d(x * 1.3, y * 0.33) * 0.5 + 0.5))
+			img.set_pixel(x, y, Color(214.0 / 255 * rut * nn, 168.0 / 255 * rut * nn, 120.0 / 255 * rut * nn, edge))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+## شريط الطريق جوه البلاطة: كل قطعة بتاخد نقطتها والنقطة البعدها (ما في فراغ ولا تكرار بين البلاطات)
+func _tile_roads(k: Vector2i) -> MeshInstance3D:
+	var runs: Array = W.road_runs.get(k, [])
+	if runs.is_empty(): return null
+	var o: Vector2 = W.tile_origin(k)
+	var T := WorldData.TILE
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := 0
+	for run in runs:
+		var road: Dictionary = W.roads[run[0]]
+		var pts: PackedVector2Array = road["dense"]
+		var cum: PackedFloat32Array = road["cum"]
+		var HW: float = road["hw"]
+		var i1: int = mini(run[2] + 1, pts.size() - 1)
+		var cnt := 0
+		for i in range(run[1], i1 + 1):
+			var a := pts[max(0, i - 1)]
+			var b := pts[min(pts.size() - 1, i + 1)]
+			var tg := (b - a).normalized()
+			var nrm := Vector2(-tg.y, tg.x)
+			var p := pts[i]
+			var l := p + nrm * HW
+			var r := p - nrm * HW
+			var v := cum[i] / (4.0 * HW)      # الخامة 1:2 → تتكرر كل «ضعف العرض» (ما بتتمطط)
+			st.set_uv(Vector2(0, v)); st.set_normal(Vector3.UP); st.add_vertex(Vector3(l.x, _gh_in(l, o, T) + 0.12, l.y))
+			st.set_uv(Vector2(1, v)); st.set_normal(Vector3.UP); st.add_vertex(Vector3(r.x, _gh_in(r, o, T) + 0.12, r.y))
+			if cnt > 0:
+				var q := base + cnt * 2
+				st.add_index(q - 2); st.add_index(q); st.add_index(q - 1)
+				st.add_index(q - 1); st.add_index(q); st.add_index(q + 1)
+			cnt += 1
+		base += cnt * 2
+	var mi := MeshInstance3D.new()
+	mi.name = "Roads"
+	mi.mesh = st.commit()
+	mi.material_override = road_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+## ارتفاع نقطة بعد ما نقرّبها لجوه البلاطة (عشان ما نحسب بلاطة جارة كاملة عشان 3 متر)
+func _gh_in(p: Vector2, o: Vector2, T: float) -> float:
+	return gh(clampf(p.x, o.x + 0.01, o.x + T - 0.01), clampf(p.y, o.y + 0.01, o.y + T - 0.01))
+
+# ------------------------------------------------------------------ المجسمات الموزعة
+func _make_scatters() -> void:
+	var far: float = Q["far"]
+	S = {
+		"baobab": Scatter.new(Props.baobab(), 400, far + 60, true, Looks.foliage(0.006, 7.0, 0.6)),
+		"acaciaA": Scatter.new(Props.acacia(Color("5d6e2e")), 400, far + 40, true, Looks.foliage(0.012, 3.5)),
+		"acaciaB": Scatter.new(Props.acacia(Color("7c8538")), 400, far + 40, true, Looks.foliage(0.012, 3.5)),
+		"heglig": Scatter.new(Props.heglig(), 400, far + 40, true, Looks.foliage(0.012, 3.5)),
+		"doumA": Scatter.new(Props.doum(false), 400, far + 60, true, Looks.foliage(0.01, 7.5, 0.6)),
+		"doumB": Scatter.new(Props.doum(true), 400, far + 60, true, Looks.foliage(0.01, 7.5, 0.6)),
+		"neem": Scatter.new(Props.neem(), 400, far + 40, true, Looks.foliage(0.008, 5.0)),
+		"shrub": Scatter.new(Props.shrub(), 200, Quality.shrub_range(), Quality.v(false, true), Looks.foliage(0.03, 1.1, 0.5)),
+		"grass": Scatter.new(Props.grass(), 110, Quality.grass_range(), false, Looks.foliage(0.12, 0.9, 0.45)),
+		"scrub": Scatter.new(Props.scrub(), 110, Quality.grass_range() + 30.0, false, Looks.foliage(0.1, 1.0, 0.45)),
+		"rock": Scatter.new(Props.rock(), 400, far + 80, true),
+		"tukul": Scatter.new(Props.tukul(), 400, far + 40, true),
+		"rakuba": Scatter.new(Props.rakuba(), 400, 300, true),
+		"stallRoof": Scatter.new(Props.stall_roof(), 400, 300, true),
+		"stallPosts": Scatter.new(Props.stall_posts(), 400, 300, true),
+		"stick": Scatter.new(Props.stick(), 200, 220, true),
+		"well": Scatter.new(Props.well(), 400, 300, true),
+		"wall": Scatter.new(Props.unit_box(), 400, far + 40, true),
+		"gate": Scatter.new(Props.gate(), 400, 300, true),
+		"houseMud": Scatter.new(Props.house("mud"), 400, far + 40, true),
+		"houseZinc": Scatter.new(Props.house("zinc"), 400, far + 40, true),
+		"houseWhite": Scatter.new(Props.house("white"), 400, far + 40, true),
+		"houseBrick": Scatter.new(Props.house("brick"), 400, far + 40, true),
+		"room": Scatter.new(Props.room(), 400, far + 20, true),
+		"zir": Scatter.new(Props.zir_stand(), 150, 110, true),
+		"angareb": Scatter.new(Props.angareb(), 150, 90, false),
+		"bench": Scatter.new(Props.bench(), 150, 90, false),
+		"mosque": Scatter.new(Props.mosque(), 400, far + 120, true),
+		"tank": Scatter.new(Props.tank(), 400, far + 120, true),
+		"shops": Scatter.new(Props.shops(), 400, far + 40, true),
+		"matHut": Scatter.new(Props.mat_hut(), 400, far + 40, true),
+		"stubble": Scatter.new(Props.stubble(), 120, 170, false, Looks.foliage(0.05, 1.0, 0.5)),
+		"sesame": Scatter.new(Props.sesame(), 200, 320, true),
+		"trough": Scatter.new(Props.trough(), 400, 250, true),
+		"fire": Scatter.new(Props.fire(), 400, 200),
+	}
+
+func _mud_col() -> Color: return lin_hsl(rr(0.06, 0.08), rr(0.35, 0.45), rr(0.2, 0.27))
+func _tint() -> Color: return lin_hsl(0.08, 0.12, rr(0.86, 1.0))
+
+func _single(mesh: Mesh, pos: Vector3, ry: float) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = MeshKit.material()
+	mi.position = pos
+	mi.rotation.y = ry
+	add_child(mi)
+
+# ------------------------------------------------------------------ المدينة
+const GATE_COLS := ["2f6fa8", "3f8f58", "b2342a", "2b2b2b", "d0a030", "5a8fa0", "7a3e8a"]
+
+## لافتات: السوق، والطرق الحقيقية الطالعة من الخريطة
+func _build_signs() -> void:
+	var m: Dictionary = W.market
+	if not m.is_empty():
+		# لافتة السوق على أقرب شارع للجهة الطويلة
+		var c := cos(float(m["ry"]))
+		var s := sin(float(m["ry"]))
+		var best := Vector3(0, 0, 1e9)
+		for side in [-1.0, 1.0]:
+			var lz: float = side * (float(m["d"]) * 0.5 + 2.0)
+			var p := Vector2(float(m["x"]) + lz * s, float(m["z"]) + lz * c)
+			var rd: float = W.road_dist(p.x, p.y)
+			if rd < best.z: best = Vector3(p.x, p.y, rd)
+		_sign(str(m["name"]), best.x, best.y, float(m["ry"]))      # موازية للسوق، مكتوبة من الجهتين
+	# لافتات الطرق الحقيقية الطالعة من الخريطة (من اسم الطريق في OpenStreetMap)
+	for road in W.roads:
+		if road["exit"] == "": continue
+		var pts: PackedVector2Array = road["dense"]
+		var at_end: bool = road["exit_at"] != "start"
+		var i := pts.size() - 1 if at_end else 0
+		var step := -1 if at_end else 1
+		while i > 0 and i < pts.size() - 1 and not W.in_bounds(pts[i].x, pts[i].y, WorldData.PLAY_MARGIN + 30): i += step
+		var p := pts[i]
+		var q := pts[clampi(i + step * 3, 0, pts.size() - 1)]
+		var dv := (p - q).normalized()
+		_sign("إلى " + str(road["exit"]), p.x - dv.y * (float(road["hw"]) + 2.0), p.y + dv.x * (float(road["hw"]) + 2.0), atan2(-dv.x, -dv.y))
+
+static var _font: Font
+static func ui_font() -> Font:
+	if _font == null:
+		# خط عربي مرفق مع اللعبة (المتصفح والتلفون ما بيقدروا يستعملوا خطوط الجهاز دايماً)
+		var f: FontFile = load("res://assets/fonts/NotoSansArabic.ttf")
+		var v := FontVariation.new()
+		v.base_font = f
+		v.variation_opentype = {"wght": 600}
+		v.fallbacks = [ThemeDB.fallback_font]
+		_font = v
+	return _font
+
+## لافتة طريق خضراء بالعربي
+func _sign(text: String, x: float, z: float, ry: float) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(x, gh(x, z), z)
+	root.rotation.y = ry
+	add_child(root)
+	var k := MeshKit.new(1)
+	k.box(Vector3(3.2, 1.0, 0.08), Color("2f6a46"), MeshKit.T(Vector3(0, 2.4, 0)))
+	k.box(Vector3(3.0, 0.82, 0.09), Color("f2ead8"), MeshKit.T(Vector3(0, 2.4, 0)))
+	k.box(Vector3(2.9, 0.72, 0.1), Color("2f6a46"), MeshKit.T(Vector3(0, 2.4, 0)))
+	for s in [-1.3, 1.3]: k.cyl(0.06, 0.06, 2.4, 5, Color("777777"), MeshKit.T(Vector3(s, 1.2, 0)))
+	var mi := MeshInstance3D.new(); mi.mesh = k.commit(); mi.material_override = MeshKit.material()
+	root.add_child(mi)
+	for side in [0.0, PI]:
+		var lb := Label3D.new()
+		lb.text = text
+		lb.font = ui_font()
+		lb.font_size = 96
+		lb.pixel_size = 0.0045
+		lb.outline_size = 0
+		lb.modulate = Color.WHITE
+		lb.position = Vector3(0, 2.4, 0.06).rotated(Vector3.UP, side)
+		lb.rotation.y = side
+		lb.double_sided = false
+		root.add_child(lb)
+
+# ------------------------------------------------------------------ الحِلَل
+func _build_villages() -> void:
+	for v in W.villages:
+		var vx: float = v["x"]
+		var vz: float = v["z"]
+		var vr: float = v["r"]
+		S["well"].add(vx + 3, gh(vx + 3, vz + 2), vz + 2, rand() * 6.28); Collision.add_circle(vx + 3, vz + 2, 1.4)
+		for i in 3:
+			for t in 30:
+				var a := rand() * TAU
+				var d := rr(10, 20)
+				var x := vx + cos(a) * d
+				var z := vz + sin(a) * d
+				if W.road_dist(x, z) < 7: continue
+				S["neem"].add(x, gh(x, z) - 0.1, z, rand() * 6.28, rr(0.85, 1.2)); Collision.add_circle(x, z, 0.5)
+				break
+		var n_comp: int = max(4, int(round(vr / 9.0)))
+		var placed: Array = []
+		for kk in n_comp:
+			for t in 60:
+				var a := rand() * TAU
+				var d := rr(vr * 0.45, vr * 0.9)
+				var cx := vx + cos(a) * d
+				var cz := vz + sin(a) * d
+				var cr := rr(8, 11)
+				if W.road_dist(cx, cz) < cr + 4.5 or W.khor_dist(cx, cz) < cr + 12: continue
+				var clash := false
+				for p in placed:
+					if Vector2(p.x - cx, p.y - cz).length() < p.z + cr + 3: clash = true; break
+				if clash: continue
+				placed.append(Vector3(cx, cz, cr))
+				var ent := atan2(vz - cz, vx - cx)
+				var step := 0.42 / cr
+				var s := 0.0
+				while s < TAU:
+					var diff := angle_difference(ent, s)
+					if absf(diff) >= 2.2 / cr:
+						var x := cx + cos(s) * cr
+						var z := cz + sin(s) * cr
+						S["stick"].add(x, gh(x, z) - 0.1, z, rand() * 6, 1, rr(0.75, 1.25), lin_hsl(0.08, 0.3, rr(0.75, 1.0)), rr(-0.12, 0.12), rr(-0.12, 0.12))
+						Collision.add_circle(x, z, 0.12)
+					s += step
+				var nh := 2 if rand() < 0.5 else 3
+				for h in nh:
+					var ha := ent + PI + (h - (nh - 1) / 2.0) * 1.25
+					var hd := cr - 3.4
+					var hx := cx + cos(ha) * hd
+					var hz := cz + sin(ha) * hd
+					var sc := rr(0.85, 1.08)
+					S["tukul"].add(hx, gh(hx, hz) - 0.05, hz, atan2(cx - hx, cz - hz), sc, sc * rr(0.92, 1.1), _tint())
+					Collision.add_circle(hx, hz, 2.35 * sc)
+				if rand() < 0.7:
+					var ra := ent + rr(-0.6, 0.6)
+					var rx := cx + cos(ra) * 2.5
+					var rz := cz + sin(ra) * 2.5
+					S["rakuba"].add(rx, gh(rx, rz), rz, ent)
+				break
+
+# ------------------------------------------------------------------ فرقان الرحّل
+func _build_camps() -> void:
+	for c in W.camps:
+		var cx: float = c["x"]
+		var cz: float = c["z"]
+		S["fire"].add(cx, gh(cx, cz), cz, rand() * 6)
+		var n: int = c.get("huts", 4)
+		for i in n:
+			var a := i / float(n) * TAU + 0.4
+			var d := rr(10, 13)
+			var x := cx + cos(a) * d
+			var z := cz + sin(a) * d
+			if W.road_dist(x, z) < 6: continue
+			S["matHut"].add(x, gh(x, z) - 0.1, z, atan2(cx - x, cz - z), rr(0.85, 1.1), rr(0.9, 1.1), lin_hsl(0.09, 0.2, rr(0.8, 1.0)))
+			Collision.add_circle(x, z, 2.5)
+		S["rakuba"].add(cx + 5, gh(cx + 5, cz - 4), cz - 4, 0.3)
+		# المُراح: سياج شوك للإبل، في الاتجاه البعيد من الطرق
+		var pa := 0.0
+		var pb := -1.0
+		for a in 8:
+			var ang := a / 8.0 * TAU
+			var dd: float = W.road_dist(cx + cos(ang) * 32, cz + sin(ang) * 32)
+			if dd > pb: pb = dd; pa = ang
+		var mx := cx + cos(pa) * 32
+		var mz := cz + sin(pa) * 32
+		var mr := 15.0
+		var s := 0.0
+		var thorn := [Color("8a6f4a"), Color("7a6040"), Color("96805a")]
+		while s < TAU:
+			if absf(angle_difference(PI, s)) >= 0.3:
+				var x := mx + cos(s) * mr
+				var z := mz + sin(s) * mr
+				S["shrub"].add(x, gh(x, z) - 0.1, z, rand() * 6, rr(0.8, 1.2), rr(0.7, 1.0), pick(thorn))
+				Collision.add_circle(x, z, 0.7)
+			s += 0.13
+		S["trough"].add(mx - 6, gh(mx - 6, mz - 6), mz - 6, 0.5)
+		S["trough"].add(mx + 4, gh(mx + 4, mz + 7), mz + 7, -0.4)
+		c["pen"] = {"x": mx, "z": mz, "r": mr - 3}
+
+# ------------------------------------------------------------------ المشاريع الزراعية
+func _furrow_texture() -> ImageTexture:
+	var img := Image.create(32, 64, false, Image.FORMAT_RGB8)
+	for y in 64:
+		for x in 32:
+			var r := 0.72 + 0.28 * pow(sin(y / 64.0 * TAU), 2)
+			var n := 0.85 + WorldData._hash(x, y) * 0.3
+			img.set_pixel(x, y, Color(112.0 / 255 * r * n, 82.0 / 255 * r * n, 58.0 / 255 * r * n))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+func _build_fields() -> void:
+	var fm := StandardMaterial3D.new()
+	fm.albedo_texture = _furrow_texture()
+	fm.roughness = 1.0
+	fm.texture_repeat = true
+	fm.render_priority = 1
+	var stub_cols := [Color("d8c690"), Color("cbb47a"), Color("e0d2a0"), Color("bfa870")]
+	var mobile := Quality.mobile()
+	for f in W.fields:
+		var fx: float = f["x"]
+		var fz: float = f["z"]
+		var fw: float = f["w"]
+		var fd: float = f["d"]
+		var c := cos(float(f["ry"]))
+		var s := sin(float(f["ry"]))
+		var to_w := func(lx: float, lz: float) -> Vector2: return Vector2(fx + lx * c + lz * s, fz - lx * s + lz * c)
+		var nx := int(ceil(fw / 5.0))
+		var nz := int(ceil(fd / 5.0))
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for iz in nz + 1:
+			for ix in nx + 1:
+				var lx := -fw / 2 + fw * ix / nx
+				var lz := -fd / 2 + fd * iz / nz
+				var p: Vector2 = to_w.call(lx, lz)
+				st.set_uv(Vector2((lx / fw + 0.5) * fw / 8.0, (lz / fd + 0.5) * fd / 2.4))
+				st.add_vertex(Vector3(p.x, gh(p.x, p.y) + 0.1, p.y))
+		for iz in nz:
+			for ix in nx:
+				var a := iz * (nx + 1) + ix
+				var b := a + nx + 1
+				st.add_index(a); st.add_index(a + 1); st.add_index(b)
+				st.add_index(b); st.add_index(a + 1); st.add_index(b + 1)
+		st.generate_normals()
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = fm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		if f["crop"] == "dura":
+			var sx := 4.2 if mobile else 3.2
+			var lz := -fd / 2 + 1.5
+			while lz < fd / 2 - 1:
+				var lx := -fw / 2 + 1.5
+				while lx < fw / 2 - 1:
+					if rand() >= 0.15:
+						var p: Vector2 = to_w.call(lx + rr(-0.8, 0.8), lz)
+						S["stubble"].add(p.x, gh(p.x, p.y), p.y, rand() * 6, rr(0.8, 1.3), rr(0.7, 1.3), pick(stub_cols))
+					lx += sx
+				lz += 2.4
+		else:
+			var lz := -fd / 2 + 6
+			while lz < fd / 2 - 4:
+				var lx := -fw / 2 + 6
+				while lx < fw / 2 - 4:
+					if rand() >= 0.2:
+						var p: Vector2 = to_w.call(lx + rr(-1, 1), lz + rr(-1, 1))
+						var sc := rr(0.85, 1.15)
+						S["sesame"].add(p.x, gh(p.x, p.y) - 0.1, p.y, rand() * 6, sc, sc * rr(0.9, 1.1), lin_hsl(0.09, 0.2, rr(0.85, 1.0)))
+						Collision.add_circle(p.x, p.y, 0.7 * sc)
+					lx += 8
+				lz += 9
+		var rp: Vector2 = to_w.call(-fw / 2 - 5, -fd / 2 - 5)
+		S["rakuba"].add(rp.x, gh(rp.x, rp.y), rp.y, float(f["ry"]))
+
+# ------------------------------------------------------------------ النباتات والصخور (لكل بلاطة)
+const ROCK_COLS := [Color("9a8a7c"), Color("8a7a6c"), Color("a39282"), Color("7c6e62"), Color("b09a86")]
+const SHRUB_COLS := [Color("7a8a48"), Color("6a7a40"), Color("8f8a50"), Color("9b7f50"), Color("75824a")]
+const GRASS_COLS := [Color("d8c27a"), Color("cbb066"), Color("b9a258"), Color("a8a055"), Color("d9b77a"), Color("bfa86a")]
+
+## صخور الجبال (الجبال لسه legacy وكلها قريبة من المدينة) — مرة واحدة
+func _build_jebel_rocks() -> void:
+	for j in W.jebels:
+		var jr: float = j["r"]
+		var cnt := int(round(jr * 1.6))
+		for k in cnt:
+			var a := rand() * TAU
+			var d := pow(rand(), 0.7) * jr * 0.92
+			var x: float = j["x"] + cos(a) * d
+			var z: float = j["z"] + sin(a) * d
+			var kk := 1.0 - d / jr
+			var s := rr(1.5, 3.5) + kk * rr(2, 7)
+			S["rock"].add(x, gh(x, z) - s * 0.35, z, rand() * 6.28, s, s * rr(0.6, 0.95), pick(ROCK_COLS), rr(-0.3, 0.3), rr(-0.3, 0.3))
+			Collision.add_circle(x, z, s * 0.85)
+
+func _veg_free(x: float, z: float, road: float, vpad: float) -> bool:
+	return W.road_dist(x, z) > road and W.near_settlement(x, z, vpad) == null \
+		and not W.in_hafir(x, z, 10.0) and not W.in_town(x, z, vpad) and W.field_at(x, z, 3.0) == null
+
+## الشجر والحشيش في بلاطة واحدة. الكثافة نفس النسخة الأولى (لكل متر مربع)، والبذرة من رقم البلاطة
+## فالبلاطة بتطلع نفسها كل مرة. العوائق (Collision) بتتسجّل أول مرة بس.
+func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
+	var g := RandomNumberGenerator.new()
+	g.seed = hash(k) ^ 0x5eed
+	var o: Vector2 = W.tile_origin(k)
+	var T := WorldData.TILE
+	var col_on := not collided.has(k)
+	collided[k] = true
+	var L := {}
+	for key in ["baobab", "acaciaA", "acaciaB", "heglig", "doumA", "doumB", "shrub", "grass", "scrub", "rock"]:
+		var src: Scatter = S[key]
+		var ch := 100.0 if key == "grass" or key == "scrub" else (150.0 if key == "shrub" else T)
+		L[key] = Scatter.new(src.mesh, ch, src.max_dist, src.cast, src.mat)
+	var hsl := func(h: float, s: float, l0: float, l1: float) -> Color: return lin_hsl(h, s, g.randf_range(l0, l1))
+	var area := T * T / (1380.0 * 1380.0)          # نسبة البلاطة من مساحة النسخة الأولى
+	# الدوم على ضفاف الخيران الحقيقية
+	for run in W.khor_runs.get(k, []):
+		var K: PackedVector2Array = W.khors[run[0]]["dense"]
+		var hw: float = W.khors[run[0]]["hw"]
+		var i: int = run[1]
+		while i <= run[2]:
+			if g.randf() >= 0.45:
+				var p := K[i]
+				var q := K[min(K.size() - 1, i + 1)]
+				var dv := (q - p).normalized()
+				var side := 1.0 if g.randf() < 0.5 else -1.0
+				var off := hw + g.randf_range(5, 16)
+				var x := p.x - dv.y * off * side
+				var z := p.y + dv.x * off * side
+				if W.road_dist(x, z) >= 6 and not W.in_town(x, z, 5) and W.near_settlement(x, z, 5) == null:
+					var sc := g.randf_range(0.8, 1.25)
+					L["doumB" if g.randf() < 0.35 else "doumA"].add(x, gh(x, z) - 0.1, z, g.randf() * 6, sc, sc * g.randf_range(0.9, 1.1), hsl.call(0.15, 0.15, 0.85, 1.0))
+					if col_on: Collision.add_circle(x, z, 0.35 * sc)
+			i += 4
+	# عدد المحاولات = العدد المطلوب ÷ نسبة القبول التقريبية في النسخة الأولى
+	var jobs := [
+		["baobab", int(round(Q["baobab"] * 0.6 * area * 1.2 + g.randf()))],
+		["acacia", int(Q["acacia"] * 1.3 * area * 2.6)],
+		["shrub", int(Q["shrub"] * area * 1.1)],
+		["grass", int(Q["grass"] * 1.2 * area * 1.9)],
+		["rock", int(400 * area * 1.1)],
+		["scrub", int(900 * area * 1.6 * float(Q["scrub"])) if W.khor_runs.has(k) or W.road_runs.has(k) else 0],
+	]
+	for job in jobs:
+		for n in job[1]:
+			if not sync and (n & 63) == 0 and Time.get_ticks_usec() - t0 > budget_us:
+				await get_tree().process_frame
+				t0 = Time.get_ticks_usec()
+			var x := o.x + g.randf() * T
+			var z := o.y + g.randf() * T
+			match job[0]:
+				"baobab":
+					if not _veg_free(x, z, 9, 12) or W.jebel_info(x, z).y > 0.2 or W.khor_dist(x, z) < 14: continue
+					var s := g.randf_range(0.75, 1.45)
+					L["baobab"].add(x, gh(x, z) - 0.2, z, g.randf() * 6.28, s, s * g.randf_range(0.9, 1.1), hsl.call(0.08, 0.1, 0.85, 1))
+					if col_on: Collision.add_circle(x, z, 1.9 * s)
+				"acacia":
+					var kd: float = W.khor_dist(x, z)
+					var dens := WorldData.ss(0.38, 0.66, WorldData.f01(W.n_dens, x, z)) * 0.9 + 0.05 + WorldData.ss(45, 15, kd) * 0.5
+					if g.randf() > dens or kd < 10: continue
+					if not _veg_free(x, z, 5.5, 8) or W.jebel_info(x, z).y > 0.55: continue
+					var s := g.randf_range(0.7, 1.35)
+					var r := g.randf()
+					var key := "heglig" if r < 0.3 else ("acaciaA" if r < 0.65 else "acaciaB")
+					L[key].add(x, gh(x, z) - 0.1, z, g.randf() * 6.28, s, s * g.randf_range(0.85, 1.15), hsl.call(0.15, 0.2, 0.8, 1.0), g.randf_range(-0.05, 0.05), g.randf_range(-0.05, 0.05))
+					if col_on: Collision.add_circle(x, z, 0.35 * s)
+				"shrub":
+					if not _veg_free(x, z, 4.5, -10) or W.khor_dist(x, z) < 8: continue
+					var s := g.randf_range(0.6, 1.4)
+					L["shrub"].add(x, gh(x, z) - 0.15, z, g.randf() * 6.28, s, s * g.randf_range(0.7, 1.2), SHRUB_COLS[g.randi() % SHRUB_COLS.size()])
+				"grass":
+					if g.randf() > WorldData.ss(0.3, 0.6, WorldData.f01(W.n_grass, x - 30.0, z + 80.0)) + 0.1: continue
+					if W.road_dist(x, z) < 3.8 or W.near_settlement(x, z, -12) != null or W.in_town(x, z, 0) \
+						or W.field_at(x, z, 1) != null or W.in_hafir(x, z, 3) or W.khor_dist(x, z) < 7 or W.jebel_info(x, z).y > 0.45: continue
+					var s := g.randf_range(0.7, 1.5)
+					L["grass"].add(x, gh(x, z), z, g.randf() * 6.28, s, s * g.randf_range(0.8, 1.3), GRASS_COLS[g.randi() % GRASS_COLS.size()])
+				"scrub":
+					# سقط وحشيش طويل على ضفاف الخيران وحواف الطرق بس
+					var kd2: float = W.khor_dist(x, z)
+					var rd2: float = W.road_dist(x, z)
+					var near_k := kd2 > 6.0 and kd2 < 34.0
+					var near_r := rd2 > 3.2 and rd2 < 9.0
+					if not (near_k or near_r): continue
+					if W.in_town(x, z, 0) or W.near_settlement(x, z, -8) != null or W.field_at(x, z, 1) != null: continue
+					if g.randf() > (0.85 if near_k else 0.45): continue
+					var s := g.randf_range(0.7, 1.4)
+					L["scrub"].add(x, gh(x, z) - 0.05, z, g.randf() * 6.28, s, s * g.randf_range(0.8, 1.25), GRASS_COLS[g.randi() % GRASS_COLS.size()])
+				"rock":
+					if not _veg_free(x, z, 5, 5): continue
+					var s := g.randf_range(0.25, 0.9)
+					L["rock"].add(x, gh(x, z) - s * 0.3, z, g.randf() * 6.28, s, s * 0.6, ROCK_COLS[g.randi() % ROCK_COLS.size()], g.randf_range(-0.3, 0.3), 0)
+	for key in L: L[key].build(node)
+
+# ------------------------------------------------------------------ موية الحفير
+func _build_water() -> void:
+	for h in W.hafirs: _hafir_water(h)
+
+func _hafir_water(h: Dictionary) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = float(h["r"]) * 0.95; cm.bottom_radius = cm.top_radius; cm.height = 0.05; cm.radial_segments = 40
+	mi.mesh = cm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.42, 0.5, 0.47, 0.88)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.12
+	m.metallic_specular = 0.8
+	mi.material_override = m
+	mi.position = Vector3(h["x"], float(h["h0"]) - 2.7, h["z"])
+	add_child(mi)
