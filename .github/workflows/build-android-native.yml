@@ -1,0 +1,106 @@
+# بيبني تطبيق Android **أصلي** (Godot، ما متصفح) للعبة «راعي الإبل» — نسخة تجربة (debug APK).
+# كل حاجة بتحصل في سيرفر GitHub: ما محتاج تثبّت Java ولا Android SDK في جهازك.
+#
+# التشغيل: تبويب Actions ← "Build Android (native)" ← Run workflow
+#   أو: اعمل Release/tag اسمه native-v0.1.0 (الـ APK بيترفع في صفحة الـ Release عشان تنزّله من التلفون بسهولة).
+# النتيجة: Artifact اسمو rai-alibil-android فيه rai-alibil-debug.apk
+#
+# مهم: ده APK **debug** للتجربة بس (موقّع بمفتاح تجربة مؤقت). نسخة المتجر (AAB موقّع) في مرحلة P5.
+# الريبو لازم يكون فيه فولدر game/ (مشروع Godot) في الجذر.
+name: Build Android (native)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["native-v*"]
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8"
+  GODOT_RELEASE: "stable"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+
+      - name: Godot + export templates (official release)
+        run: |
+          set -e
+          T="${GODOT_VERSION}-${GODOT_RELEASE}"
+          B="https://github.com/godotengine/godot/releases/download/${T}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o godot.zip "$B/Godot_v${T}_linux.x86_64.zip"
+          curl -fsSL -o templates.tpz "$B/Godot_v${T}_export_templates.tpz"
+          unzip -q godot.zip && mv "Godot_v${T}_linux.x86_64" godot && chmod +x godot
+          D="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}"
+          mkdir -p "$D" && unzip -q templates.tpz && mv templates/* "$D/"
+          ls "$D" | grep -i android
+          echo "GODOT=$RUNNER_TEMP/godot" >> "$GITHUB_ENV"
+
+      - name: Editor settings (Java + Android SDK paths)
+        run: |
+          set -e
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          EOF
+          sed -i 's/^ *//' "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
+
+      - name: Temporary debug key
+        run: |
+          set -e
+          keytool -genkeypair -keystore "$RUNNER_TEMP/debug.keystore" -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+
+      - name: Import project
+        run: |
+          set -e
+          "$GODOT" --headless --path game --import > import.log 2>&1 || true
+          grep -iE "SCRIPT ERROR|Parse Error" import.log && { cat import.log | tail -40; exit 1; } || true
+
+      - name: Export debug APK (installs the Gradle build template first)
+        run: |
+          set -e
+          mkdir -p build/android
+          "$GODOT" --headless --path game --install-android-build-template --export-debug "Android" ../build/android/rai-alibil-debug.apk 2>&1 | tee export.log
+          test -s build/android/rai-alibil-debug.apk || { echo "::error::الـ APK ما اتعمل — شوف export.log فوق"; exit 1; }
+          ls -la build/android
+
+      - name: APK info
+        run: |
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          "$AAPT" dump badging build/android/rai-alibil-debug.apk | grep -E "^package|sdkVersion|targetSdkVersion|application-label|native-code" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rai-alibil-android
+          path: build/android/rai-alibil-debug.apk
+          retention-days: 30
+
+      - name: Attach to Release (tag native-v*)
+        if: startsWith(github.ref, 'refs/tags/native-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/android/rai-alibil-debug.apk
+          prerelease: true
