@@ -10,7 +10,8 @@ extends Node3D
 const MODEL_PATH := "res://assets/animals/camel/Camel_Dromedary.glb"
 const BLANKETS := ["b2342a", "2f5f9a", "2f7a46", "c98a1e"]
 const COATS := [Color(1, 1, 1), Color(0.82, 0.68, 0.55), Color(1.05, 0.98, 0.9), Color(0.7, 0.55, 0.42)]
-const LEG_LEN := 1.08                 # من الكتف/الورك للأرض (م)
+var leg_len := 1.08                   # من الكتف/الورك للأرض (م)
+var freq_k := 1.0                     # خطوات أسرع/أبطأ للنوع ده
 
 static var _scene: PackedScene
 static var _scene_tried := false
@@ -43,7 +44,11 @@ var wait := 0.0
 var target = null
 var bob := 0.0
 var gait := 0.0
-var ridden := false
+var ridden := false:
+	set(v):
+		ridden = v
+		_on_ridden(v)
+var rideable := true     # الحوار ما بيتركب
 var owner_id := "camp"   # "player" = جمل الراعي
 
 static func _load_scene() -> PackedScene:
@@ -63,14 +68,7 @@ func has_model() -> bool: return skel != null
 func _build_model(sc: PackedScene, variant: int) -> void:
 	model = sc.instantiate()
 	add_child(model)
-	skel = model.find_children("*", "Skeleton3D", true, false)[0]
-	for i in skel.get_bone_count():
-		_bi[skel.get_bone_name(i)] = i
-		_rest[i] = skel.get_bone_rest(i).basis.get_rotation_quaternion()
-	seat = model.find_child("Seat", true, false)
-	if seat:
-		# العظمة Body في وضع الراحة × مكان الـ Seat جواها = مكان القعدة جوه الجمل
-		seat_local = model.transform * skel.transform * (skel.get_bone_global_rest(_bi["Body"]) * seat.transform).origin
+	_bind_skeleton()
 	var v := variant % 4
 	var body_mi: MeshInstance3D = model.find_child("Camel_Body", true, false)
 	if body_mi and v != 0:
@@ -87,6 +85,35 @@ func _build_model(sc: PackedScene, variant: int) -> void:
 			if m2 is BaseMaterial3D: (m2 as BaseMaterial3D).albedo_color = Color(BLANKETS[k])
 			_blanket_mats[k] = m2
 		bl.set_surface_override_material(0, _blanket_mats[k])
+
+func _bind_skeleton() -> void:
+	skel = model.find_children("*", "Skeleton3D", true, false)[0]
+	for i in skel.get_bone_count():
+		_bi[skel.get_bone_name(i)] = i
+		_rest[i] = skel.get_bone_rest(i).basis.get_rotation_quaternion()
+	seat = model.find_child("Seat", true, false)
+	if seat:
+		# العظمة Body في وضع الراحة × مكان الـ Seat جواها = مكان القعدة جوه الجمل
+		seat_local = model.transform * skel.transform * (skel.get_bone_global_rest(_bi["Body"]) * seat.transform).origin
+
+# --- نقاط بتغيّرها الأنواع التانية (BishariCamel)
+func _on_ridden(_on: bool) -> void: pass
+
+## p: مكان الرجل في دورتها (أقل من duty = على الأرض)
+func _pose_leg(k: String, front: bool, p: float, duty: float, amp: float, knee: float, _stance_d: float, _gallop: float) -> void:
+	var a := _swing(p, duty, amp, knee)
+	var up := a.x
+	var lo := a.y
+	_rot("Leg_Upper." + k, Vector3.RIGHT, -up)
+	_rot("Leg_Lower." + k, Vector3.RIGHT, lo if front else -lo)
+
+## (زاوية الرجل لقدام، طية الركبة)
+func _swing(p: float, duty: float, amp: float, knee: float) -> Vector2:
+	if p < duty: return Vector2(lerpf(amp, -amp, p / duty), 0.0)     # على الأرض: من قدام لورا
+	var q := (p - duty) / (1.0 - duty)                               # في الهوا: ترجع لقدام والركبة منطوية
+	return Vector2(lerpf(-amp, amp, _ss(0.0, 1.0, q)), sin(q * PI) * knee)
+
+func _body_height(bob_y: float, _gallop: float) -> float: return bob_y
 
 ## مكان القعدة في العالم (فوق الحوية) — بيتحرك مع هزّة الجسم
 ## (بنحسبها من مكان الجمل الحالي + هزّته، مش من الـ BoneAttachment اللي بيتأخر فريم — في الجري ده 20 سم)
@@ -112,7 +139,7 @@ const G_OFF := {"FL": 0.0, "FR": 0.12, "HR": 0.45, "HL": 0.57}    # عدو
 func step(dt: float, v: float) -> void:
 	_v = lerpf(_v, v, 1.0 - exp(-dt * 6.0))
 	var sp := _v
-	var freq := 0.55 + 0.12 * sp                         # خطوات/ث: 0.7 مشي، 1.05 خبب، 2 جري
+	var freq := (0.55 + 0.12 * sp) * freq_k                         # خطوات/ث: 0.7 مشي، 1.05 خبب، 2 جري
 	if sp > 0.05: phase = fposmod(phase + dt * freq, 1.0)
 	gait = clampf(sp / 1.25, 0.0, 1.0)                   # 0 واقف → 1 ماشي (للإجرائي والراكب)
 	if not skel:
@@ -123,23 +150,15 @@ func step(dt: float, v: float) -> void:
 	var pg := _ss(5.5, 8.5, sp)                          # رهوان → عدو
 	var duty := lerpf(lerpf(0.66, 0.5, wp), 0.36, pg)
 	var stance_d := sp * duty / maxf(freq, 0.01)         # المسافة اللي الرجل بتمشيها على الأرض
-	var amp := clampf(asin(clampf(stance_d / (2.0 * LEG_LEN), 0.0, 0.95)), 0.0, 0.62) * gait
+	var amp := clampf(asin(clampf(stance_d / (2.0 * leg_len), 0.0, 0.95)), 0.0, 0.62) * gait
 	var knee := lerpf(lerpf(0.55, 0.85, wp), 1.25, pg) * gait
 	for k in ["FL", "FR", "HL", "HR"]:
 		var off: float = lerpf(lerpf(W_OFF[k], P_OFF[k], wp), G_OFF[k], pg)
 		var p := fposmod(phase - off, 1.0)
-		var up: float; var lo: float
-		if p < duty:                                    # على الأرض: من قدام لورا
-			up = lerpf(amp, -amp, p / duty); lo = 0.0
-		else:                                           # في الهوا: ترجع لقدام والركبة منطوية
-			var q := (p - duty) / (1.0 - duty)
-			up = lerpf(-amp, amp, _ss(0.0, 1.0, q)); lo = sin(q * PI) * knee
-		var front: bool = String(k).begins_with("F")
-		_rot("Leg_Upper." + k, Vector3.RIGHT, -up)
-		_rot("Leg_Lower." + k, Vector3.RIGHT, lo if front else -lo)
+		_pose_leg(k, String(k).begins_with("F"), p, duty, amp, knee, stance_d, pg)
 	# الجسم: هزّة لفوق (مرتين في الخطوة)، تمايل جانبي في الرهوان، ميلان قدام/ورا في العدو
 	var ph2 := phase * TAU * 2.0
-	var bob_y := (absf(sin(phase * TAU * 2.0)) - 0.5) * lerpf(0.035, 0.12, pg) * gait
+	var bob_y := _body_height((absf(sin(phase * TAU * 2.0)) - 0.5) * lerpf(0.035, 0.12, pg) * gait, pg)
 	model.position.y = bob_y
 	var roll := sin(phase * TAU) * 0.05 * wp * (1.0 - pg) * gait
 	var pitch := sin(phase * TAU) * 0.07 * pg

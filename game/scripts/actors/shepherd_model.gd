@@ -6,7 +6,9 @@ extends Node3D
 ## Pose_Ride (راكب فوق الحوية، الرجلين على جنبي السنام)، Pose_Lead (نص خطوة — في النطّة).
 ## لو الموديل اتعدل في Blender: انسخ الـ glb الجديد في نفس المكان بس.
 
-const SCENE := preload("res://assets/characters/kordofan_shepherd/Kordofan_Shepherd.glb")
+## نسختين: الكاملة للكمبيوتر، والخفيفة للتلفون (scripts/11_lite_mesh.py ثم 12_lite_glb.js بيعملوها من الكاملة).
+const FULL := "res://assets/characters/kordofan_shepherd/Kordofan_Shepherd.glb"
+const LITE := "res://assets/characters/kordofan_shepherd_lite/Kordofan_Shepherd_Lite.glb"
 const WALK := "Anim_Walk_Staff"
 const IDLE := "Pose_Stand"
 const RIDE := "Pose_Ride"
@@ -24,7 +26,7 @@ var _ride_anim := RIDE
 
 
 func _init() -> void:
-	model = SCENE.instantiate()
+	model = (load(LITE if Quality.hero_lite() else FULL) as PackedScene).instantiate()
 	add_child(model)
 	ap = model.find_children("*", "AnimationPlayer", true, false)[0]
 	skel = model.find_children("*", "Skeleton3D", true, false)[0]

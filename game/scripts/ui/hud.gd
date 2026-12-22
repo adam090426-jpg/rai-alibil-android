@@ -37,6 +37,9 @@ var mount_btn: Button
 var run_btn: Button
 var jump_btn: Button
 var minimap: Control
+var map_world := Control.new()
+var map_arrow := Control.new()
+var map_frame := Control.new()
 var map_mode := 0          # 0 صغيرة، 1 كل المنطقة، 2 مقرّبة
 var map_tex: ImageTexture
 var font: Font
@@ -78,7 +81,13 @@ func _ready() -> void:
 	minimap.size = Vector2(MAP_S, MAP_S)
 	minimap.clip_contents = true
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE if touch else Control.MOUSE_FILTER_STOP
-	minimap.draw.connect(_draw_map)
+	# 3 طبقات: map_world (الشوارع والأسماء، بتترسم مرة وبتتحرّك)، السهم (بيتحرّك ويلف بس)، والإطار
+	for l: Control in [map_world, map_arrow, map_frame]:
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		minimap.add_child(l)
+	map_world.draw.connect(_draw_map)
+	map_arrow.draw.connect(_draw_map_arrow)
+	map_frame.draw.connect(_draw_map_frame)
 	minimap.gui_input.connect(func(e):
 		if (e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed): toggle_map())
 	minimap.visible = false
@@ -414,14 +423,36 @@ func _map_view(sz: Vector2) -> Array:
 		2: return [Vector2(p.x, p.z), sz.x / 5000.0]
 	return [Vector2(p.x, p.z), 0.42]
 
-func _draw_map() -> void:
-	if map_tex == null or player == null: return
-	var W = WorldData
+const MAP_MARGIN := 60.0       # بكسل زيادة حوالين الخريطة: بنعيد الرسم لما اللاعب يتحرّك أكتر منها
+var _map_c := Vector2.ZERO     # مركز آخر رسمة (متر)
+var _map_sz := Vector2.ZERO
+var _map_drawn := -1           # وضع الخريطة في آخر رسمة (-1 = لسه)
+
+## كل فريم: بس نحرّك الطبقات. الرسم الكامل كان بياخد ~12 ملي ثانية في كل فريم جوه الأحياء
+func _update_map() -> void:
+	if map_tex == null or player == null or not minimap.visible: return
 	var sz := minimap.size
-	minimap.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.1, 0.05, 0.02, 0.6))
 	var v: Array = _map_view(sz)
 	var c: Vector2 = v[0]
 	var ppm: float = v[1]
+	var off: Vector2 = (_map_c - c) * ppm
+	if _map_drawn != map_mode or _map_sz != sz or maxf(absf(off.x), absf(off.y)) > MAP_MARGIN:
+		_map_drawn = map_mode; _map_sz = sz; _map_c = c; off = Vector2.ZERO
+		map_world.queue_redraw(); map_frame.queue_redraw()
+	# الطبقة بمقاسها الحقيقي (الخريطة + الهامش): لو مقاسها صفر، Godot بيخفيها كلها لما بدايتها تطلع من الشاشة
+	map_world.size = sz + Vector2.ONE * MAP_MARGIN * 2.0
+	map_world.position = off - Vector2.ONE * MAP_MARGIN
+	map_arrow.position = sz / 2 + (Vector2(player.pos.x, player.pos.z) - c) * ppm
+	map_arrow.rotation = PI - player.heading
+
+func _draw_map() -> void:
+	if map_tex == null or player == null: return
+	var W = WorldData
+	var ppm: float = _map_view(minimap.size)[1]
+	var sz := minimap.size + Vector2.ONE * MAP_MARGIN * 2.0
+	var minimap := map_world
+	minimap.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.1, 0.05, 0.02, 0.6))
+	var c := _map_c
 	var w2s := func(x: float, z: float) -> Vector2: return sz / 2 + (Vector2(x, z) - c) * ppm
 	var view := Rect2(c - sz / 2 / ppm, sz / ppm).grow(30)
 	var tl: Vector2 = w2s.call(W.min_x, W.min_z)
@@ -477,14 +508,18 @@ func _draw_map() -> void:
 		if not W.market.is_empty() and ppm >= 0.15: lab.call(W.market["name"], W.market["x"], W.market["z"], 14)
 	else:
 		for s in W.settle: lab.call(s["name"], s["x"], float(s["z"]) - 6 / maxf(ppm, 0.01), 13)
-	# سهم اللاعب
-	var ap: Vector2 = w2s.call(player.pos.x, player.pos.z)
-	minimap.draw_set_transform(ap, PI - player.heading, Vector2.ONE)
+
+func _draw_map_arrow() -> void:
 	var pts := PackedVector2Array([Vector2(0, -14), Vector2(10, 10), Vector2(0, 5), Vector2(-10, 10)])
-	minimap.draw_colored_polygon(pts, Color.WHITE)
+	map_arrow.draw_colored_polygon(pts, Color.WHITE)
 	pts.append(pts[0])
-	minimap.draw_polyline(pts, Color("7a2a0a"), 2.5)
-	minimap.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	map_arrow.draw_polyline(pts, Color("7a2a0a"), 2.5)
+
+func _draw_map_frame() -> void:
+	if player == null: return
+	var sz := minimap.size
+	var ppm: float = _map_view(sz)[1]
+	var minimap := map_frame
 	if map_mode > 0:
 		# مقياس رسم + حقوق بيانات الخريطة
 		var km := 1000.0 if map_mode == 2 else 5000.0
@@ -510,6 +545,7 @@ func _bbox(item: Dictionary) -> Rect2:
 	return item["bbox"]
 
 # ------------------------------------------------------------------ كل فريم
+var _info_t := 0.0
 func _process(dt: float) -> void:
 	if not started or player == null: return
 	_apply_look(dt)
@@ -528,9 +564,12 @@ func _process(dt: float) -> void:
 		var ox := SAFE_X; var oy := SAFE_Y
 		_read_safe_area()
 		if ox != SAFE_X or oy != SAFE_Y: _layout(); joy_draw.queue_redraw()
-	minimap.queue_redraw()
-	fps_lbl.text = "%d fps  ·  %d, %d" % [Engine.get_frames_per_second(), player.pos.x, player.pos.z]
-	info_lbl.text = "إبلك: %d" % player.herd.player_camels()
+	_update_map()
+	_info_t -= dt
+	if _info_t <= 0:            # 4 مرات في الثانية كفاية (تغيير النص في كل فريم غالي)
+		_info_t = 0.25
+		fps_lbl.text = "%d fps  ·  %d, %d" % [Engine.get_frames_per_second(), player.pos.x, player.pos.z]
+		info_lbl.text = "إبلك: %d" % player.herd.player_camels()
 	_place_t -= dt
 	if _place_t <= 0:
 		_place_t = 0.5

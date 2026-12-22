@@ -16,6 +16,12 @@ func _ready() -> void:
 
 func on_world_ready(main: Node) -> void:
 	if args.has("touchtest"): _touch_test(main); return
+	if args.has("cameltest"): _camel_test(main); return
+	if args.has("lanetest"): _lane_test(main); return
+	if args.has("costtest"): _cost_test(main); return
+	if args.has("maptest"): _map_test(main); return
+	if args.has("herotest"): _hero_test(main); return
+	if args.has("runtest"): _run_test(main); return
 	if not args.has("shot"): return
 	_path = args["shot"]
 	_frames = int(args.get("frames", "60"))
@@ -33,6 +39,8 @@ func on_world_ready(main: Node) -> void:
 	if args.has("heading"): pl.heading = float(args["heading"])
 	if args.has("ride"):
 		pl.near_camel = pl.herd.nearest_camel(pl.pos, 999.0)
+		if args["ride"] == "bishari":   # --ride=bishari : أول جمل بشاري من إبل الراعي
+			for c in pl.herd.camels: if c is BishariCamel: pl.near_camel = c; break
 		pl.toggle_mount()
 		if args.has("pos"): pl.ride.position = pl.pos   # الجمل نفسه ينتقل للمكان المطلوب (للاختبار برّه الزريبة)
 	if args.has("map"):
@@ -49,7 +57,7 @@ func _process(dt: float) -> void:
 		if _log_t >= 1.0:
 			_log_t = 0.0
 			var pl = get_tree().root.find_children("*", "Player", true, false)
-			if pl.size() > 0: print("LOG speed %.2f m/s  ride %.2f  pos %s" % [pl[0].speed, pl[0].ride_speed, str(pl[0].pos.round())])
+			if pl.size() > 0: print("LOG speed %.2f m/s  ride %.2f  pos %s  fps %d  draws %d  tris %d" % [pl[0].speed, pl[0].ride_speed, str(pl[0].pos.round()), Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
 	_frames -= 1
 	if _frames == 0:
 		var img := get_viewport().get_texture().get_image()
@@ -175,3 +183,331 @@ func _touch_test(main: Node) -> void:
 	_ok("herder near frame centre", absf(sp.x / get_viewport().get_visible_rect().size.x - 0.5) < 0.12, str(sp))
 	print("TOUCHTEST DONE  fails=", _fails)
 	get_tree().quit(1 if _fails > 0 else 0)
+
+
+# ------------------------------------------------------------------ اختبار الجمال البشارية
+## godot --path game -- --cameltest[=مجلد للصور]   بيطبع PASS/FAIL: الركوب، السرج، الحوار، ولمس الخف للأرض
+func _snap(main: Node, path: String, at: Vector3, from: Vector3) -> void:
+	main.player.cam.look_at_from_position(from, at)
+	for i in 6: await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(path)
+
+func _camel_test(main: Node) -> void:
+	var pl = main.player
+	var dir: String = args["cameltest"] if args["cameltest"] != "1" else ""
+	main.hud.start_game()
+	await _wait(1.0)
+	var mine: Array = pl.herd.camels.filter(func(c): return c is BishariCamel and c.owner_id == "player")
+	var all: Array = pl.herd.camels.filter(func(c): return c is BishariCamel)
+	_ok("bishari camels spawned", mine.size() == 6 and all.size() == 18, "%d / %d" % [mine.size(), all.size()])
+	_ok("old camels still there", pl.herd.camels.size() - all.size() == 17)
+	var hides := {}
+	for c in mine: hides[c.hide_name] = true
+	_ok("my camels have different coats", hides.size() >= 5, str(hides.keys()))
+	_ok("no saddle while nobody rides", all.all(func(c): return not c._saddle.visible))
+	var calf = mine.filter(func(c): return c.build_name == "Calf")[0]
+	_ok("calf is not offered for riding", pl.herd.nearest_camel(calf.position, 0.01) == null)
+	var c: BishariCamel = mine[0]
+	var was := {}
+	for m in pl.herd.camels: was[m] = m.position
+	await _wait(6.0)
+	_ok("the herd wanders", pl.herd.camels.any(func(m): return m is BishariCamel and m.position.distance_to(was[m]) > 0.5) and pl.herd.camels.any(func(m): return not m is BishariCamel and m.position.distance_to(was[m]) > 0.5))
+	pl.near_camel = c; pl.toggle_mount()
+	_ok("saddle appears when mounting", c._saddle.visible and c.ridden)
+	await _wait(0.8)
+	pl.set_process(false); main.hud.root.visible = false
+	for m in pl.herd.camels: if m != c: m.visible = false
+	for m in mine:
+		var above: float = m.position.y - WorldData.get_height(m.position.x, m.position.z)
+		if absf(above) > 0.05: print("  floating: ", m.hide_name, " ", above, " model ", m.model.position, " pos ", m.position)
+	_ok("all my camels stand on the terrain", mine.all(func(m): return absf(m.position.y - WorldData.get_height(m.position.x, m.position.z)) < 0.05))
+	var side := c.global_transform.basis.x.normalized()
+	if dir != "": await _snap(main, dir + "/ct_sit.png", c.position + Vector3(0, 1.6, 0), c.position + side * 5.5 + Vector3(0, 2.2, 0))
+	# المشي: الخف الفي الأرض لازم يكون في مستواها وما ينزلق
+	for sp in [1.25, 2.2, 4.2]:
+		var hi := 0.0; var lo := INF; var slip := 0.0; var n := 0
+		var last := {}
+		for i in 400:
+			c.step(1.0 / 60.0, sp)
+			if i < 100: continue
+			for k in ["FL", "FR", "HL", "HR"]:
+				var wp := smoothstep(2.2, 3.6, c._v)
+				var duty := lerpf(0.66, 0.5, wp)
+				if fposmod(c.phase - lerpf(Camel.W_OFF[k], Camel.P_OFF[k], wp), 1.0) >= duty: last.erase(k); continue
+				var a: Vector3 = c.model.transform * c.skel.transform * c.skel.get_bone_global_pose(c._bi["Leg_Foot." + k]).origin
+				var y := (a.y - 0.155) * c.scale.y
+				hi = maxf(hi, y); lo = minf(lo, y)
+				if last.has(k): slip += absf((a.z - last[k]) * c.scale.z * 60.0 + sp); n += 1
+				last[k] = a.z
+		_ok("feet on the ground at %.2f m/s" % sp, hi < 0.13 and lo > -0.04, "lowest %.3f highest %.3f m, mean slip %.2f m/s" % [lo, hi, slip / maxi(n, 1)])
+		if dir != "" and sp < 3.0:
+			await _snap(main, dir + "/ct_walk_%d.png" % int(sp * 100), c.position + Vector3(0, 1.4, 0), c.position + side * 6.5 + Vector3(0, 1.6, 0))
+	for m in pl.herd.camels: m.visible = true
+	pl.set_process(true)
+	await _wait(0.6)
+	pl.toggle_mount()
+	_ok("saddle gone after getting off", not c._saddle.visible and not c.ridden)
+	pl.set_process(false)
+	for i in 8 if dir != "" else 0:                    # كل إبل الراعي في صف
+		if i < mine.size(): mine[i].position = c.home + Vector3(i * 2.6 - 6.5, 0, 0); mine[i].rotation.y = PI * 0.25; mine[i].wait = 99.0
+	if dir != "":
+		for m in mine: m.position.y = WorldData.get_height(m.position.x, m.position.z)
+		pl.herd.set_process(false); main.set_process(false)
+		await _snap(main, dir + "/ct_herd.png", c.home + Vector3(0, 1.2, 0), c.home + Vector3(0, 3.0, 11))
+	print("CAMELTEST DONE  fails=", _fails)
+	get_tree().quit(1 if _fails > 0 else 0)
+
+## godot --headless --path game -- --lanetest   بيمشي في كل أزقة الأحياء المفصّلة: ما في عائق في نص الزقاق
+## (للراعي 0.4 م وللجمل 1.1 م)، وما في درجة في الأرض، لا في الزقاق ولا في الحد بين حي وحي
+func _lane_test(main) -> void:
+	var W = WorldData
+	var fails := 0
+	var loaded := {}
+	for d in W.districts:
+		var n := 0
+		var hit_man := 0
+		var hit_camel := 0
+		var step_max := 0.0
+		var step_at := Vector2.ZERO
+		var where := Vector2.ZERO
+		for l in d["lanes"]:
+			var pts: Array = l["points"]
+			var last_h := INF
+			for i in range(1, pts.size()):
+				var a := Vector2(pts[i - 1][0], pts[i - 1][1])
+				var b := Vector2(pts[i][0], pts[i][1])
+				var cnt := maxi(1, int(a.distance_to(b)))
+				for t in cnt:
+					var p := a.lerp(b, float(t) / cnt)
+					var k: Vector2i = W.tile_key(p.x, p.y)
+					if not loaded.has(k):
+						loaded[k] = true
+						main.world.load_around(p)
+					var h: float = W.get_height(p.x, p.y)
+					var q := Vector3(p.x, h, p.y)
+					if Collision.collide(q, 0.4).distance_to(q) > 0.01: hit_man += 1; where = p
+					if Collision.collide(q, 1.1).distance_to(q) > 0.01: hit_camel += 1; where = p
+					if last_h != INF and absf(h - last_h) > step_max and W.khor_query(p.x, p.y).x > 20.0:   # ضفة الخور منحدرة طبيعي
+						step_max = absf(h - last_h); step_at = p
+					last_h = h
+					n += 1
+		var bad := hit_man > 0 or hit_camel > 0 or step_max > 0.35
+		if bad: fails += 1
+		print("%s %s: %d points, herder blocked %d, camel blocked %d, max ground step %.2f m/m at %s (khor centre %.0f m)%s" % ["FAIL" if bad else "PASS", d["id"], n, hit_man, hit_camel, step_max, str(step_at.round()), minf(W.khor_query(step_at.x, step_at.y).x, 9999.0), (" near " + str(where)) if hit_man + hit_camel > 0 else ""])
+	# الحد بين الأحياء: مشوار عمودي على كل ضلع (30 م من كل جهة)
+	var seam := 0.0
+	var seam_at := Vector2.ZERO
+	for d in W.districts:
+		var r: Dictionary = d["rect"]
+		var c := cos(float(r["ry"]))
+		var s := sin(float(r["ry"]))
+		for side in 4:
+			var along_x := side < 2
+			var sg := 1.0 if side % 2 == 0 else -1.0
+			var hw: float = float(r["w"]) * 0.5
+			var hd: float = float(r["d"]) * 0.5
+			for f in [-0.7, -0.25, 0.25, 0.7]:
+				var prev := INF
+				for m in range(-30, 31):
+					var lx: float = hw * f if along_x else sg * (hw + m)
+					var lz: float = sg * (hd + m) if along_x else hd * f
+					var x: float = float(r["x"]) + lx * c + lz * s
+					var z: float = float(r["z"]) - lx * s + lz * c
+					if W.khor_query(x, z).x < 30.0: prev = INF; continue   # ضفة الخور منحدرة طبيعي
+					var h: float = W.get_height(x, z)
+					if prev != INF and absf(h - prev) > seam: seam = absf(h - prev); seam_at = Vector2(x, z)
+					prev = h
+	if seam > 0.5: fails += 1
+	print("%s district edges: max ground step %.2f m/m at %s" % ["FAIL" if seam > 0.5 else "PASS", seam, str(seam_at.round())])
+	print("LANETEST DONE  fails=%d" % fails)
+	get_tree().quit(1 if fails else 0)
+
+## godot --path game --resolution 1280x720 -- --costtest --pos=x,z --yaw=1.95 --mobile
+## بيخفي كل نوع مجسم براهو ويقيس كم ملي ثانية بيوفّر — عشان نعرف التقيل شنو قبل ما نخفّف
+func _ms(frames: int) -> float:
+	for i in 4: await get_tree().process_frame
+	var ts: Array = []
+	var t := Time.get_ticks_usec()
+	for i in frames:
+		await get_tree().process_frame
+		var n := Time.get_ticks_usec()
+		ts.append((n - t) / 1000.0)
+		t = n
+	ts.sort()
+	return ts[ts.size() / 2]
+
+func _cost_test(main) -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	main.hud.start_game()
+	var pl = main.player
+	var p: PackedStringArray = str(args.get("pos", "-656.66,411.93")).split(",")
+	pl.place_at(float(p[0]), float(p[1]))
+	main.world.load_around(Vector2(float(p[0]), float(p[1])))
+	pl.yaw = float(args.get("yaw", "1.95"))
+	pl.pitch = float(args.get("pitch", "0.35"))
+	if args.has("walk"): main.hud.joy = Vector2(0, 1)      # --walk [--run]: القياس وهو بيتحرّك
+	if args.has("run"): main.hud.run_on = true
+	await _wait(3.0)
+	var names := {}
+	for k in main.world.S: names[main.world.S[k].mesh] = k
+	var groups := {}
+	for n in main.world.find_children("*", "GeometryInstance3D", true, false):
+		var key: String = "other"
+		if n is MultiMeshInstance3D: key = names.get(n.multimesh.mesh, "other")
+		elif n is MeshInstance3D: key = "roads" if n.name.begins_with("Roads") else "ground+rest"
+		if not groups.has(key): groups[key] = []
+		groups[key].append(n)
+	var rows: Array = []
+	var frames := int(args.get("frames", "24"))
+	print("COST base %.1f ms  draws %d  tris %d" % [await _ms(60), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
+	var sun = main.find_children("*", "DirectionalLight3D", true, false)[0]
+	groups["(all shadows)"] = [sun]
+	groups["(herd)"] = main.find_children("*", "Camel", true, false)
+	if args.has("brief"): groups = {}
+	for key in groups:
+		var g: Array = groups[key].filter(func(n): return is_instance_valid(n) and n.visible)
+		if g.is_empty(): continue
+		var a: float = await _ms(frames)
+		var d0: float = Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		var t0: float = Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		for n in g: n.visible = false
+		var b: float = await _ms(frames)
+		var d1: float = Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		var t1: float = Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		for n in g: n.visible = true
+		var c: float = await _ms(frames)
+		rows.append([(a + c) * 0.5 - b, key, d0 - d1, t0 - t1])
+	# وين بيمشي الزمن: السكربت، تجهيز الرسم في المعالج، كرت الشاشة
+	var vps: Array = [get_viewport()] + main.find_children("*", "SubViewport", true, false)
+	for v in vps: RenderingServer.viewport_set_measure_render_time(v.get_viewport_rid(), true)
+	await _ms(20)
+	print("COST process %.1f ms  physics %.1f ms  setup-cpu %.1f ms" % [Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, RenderingServer.get_frame_setup_time_cpu()])
+	for v in vps: print("COST viewport %s %s  cpu %.1f ms  gpu %.1f ms" % [v.name, str(v.size), RenderingServer.viewport_get_measured_render_time_cpu(v.get_viewport_rid()), RenderingServer.viewport_get_measured_render_time_gpu(v.get_viewport_rid())])
+	var root: Viewport = main.stage
+	var tests := {
+		"no 3D at all": [func(): root.disable_3d = true, func(): root.disable_3d = false],
+		"3D scale 0.25": [func(): root.scaling_3d_scale *= 0.25, func(): root.scaling_3d_scale *= 4.0],
+		"player script off": [func(): pl.set_process(false), func(): pl.set_process(true)],
+		"shepherd hidden": [func(): pl.human.visible = false, func(): pl.human.visible = true],
+		"tile streaming off": [func(): main.world.set_process(false), func(): main.world.set_process(true)],
+		"shadows off": [func(): sun.shadow_enabled = false, func(): sun.shadow_enabled = true],
+		"no HUD": [func(): main.hud.visible = false, func(): main.hud.visible = true],
+		"game scripts paused": [func(): get_tree().paused = true, func(): get_tree().paused = false],
+		"world hidden": [func(): main.world.visible = false, func(): main.world.visible = true],
+	}
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for t in tests:
+		var a: float = await _ms(frames)
+		tests[t][0].call()
+		var b: float = await _ms(frames)
+		tests[t][1].call()
+		var c: float = await _ms(frames)
+		print("COST [%s] %.1f -> %.1f ms" % [t, (a + c) * 0.5, b])
+	if args.has("brief"): get_tree().quit(); return
+	rows.sort_custom(func(x, y): return x[3] > y[3])
+	for r in rows: print("COST %-14s saves %5.1f ms  draws %3d  tris %6d" % [r[1], r[0], r[2], r[3]])
+	get_tree().quit()
+
+## godot --path game --resolution 1280x720 -- --maptest --mobile
+## الخريطة الصغيرة طبقة بتتحرّك: بننقل الراعي 5 م في 5 م في 4 اتجاهات ونتأكد إنها ما بتطلع فاضية
+func _map_test(main) -> void:
+	main.hud.start_game()
+	var pl = main.player
+	var hud = main.hud
+	var fails := 0
+	for dir: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		var blank := 0
+		var steps := 32
+		for i in steps:
+			var q := Vector2(-883.64, 1150.09) + dir * i * 10.0
+			pl.place_at(q.x, q.y)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var im: Image = main.stage.get_texture().get_image()
+			var g: Rect2 = hud.minimap.get_global_rect()
+			var k: float = im.get_width() / hud.root.get_viewport_rect().size.x
+			hud.minimap.visible = false
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var im2: Image = main.stage.get_texture().get_image()
+			hud.minimap.visible = true
+			var same := 0
+			for a in 6:
+				for b in 6:
+					var px := Vector2i((g.position + Vector2(18 + a * 22, 18 + b * 22)) * k)
+					var c1 := im.get_pixelv(px)
+					var c2 := im2.get_pixelv(px)
+					if absf(c1.r - c2.r) + absf(c1.g - c2.g) + absf(c1.b - c2.b) < 0.03: same += 1
+			if same > 18: blank += 1
+		if blank > 0: fails += 1
+		print("%s minimap moving %s: %d blank of %d" % ["FAIL" if blank else "PASS", str(dir), blank, steps])
+	print("MAPTEST DONE  fails=%d" % fails)
+	get_tree().quit(1 if fails else 0)
+
+## godot --path game --resolution 1280x720 -- --herotest --mobile
+## الراعي ماشي في مكانه (عشان القياس ثابت): مجسّمه وحركته بياكلوا كم ملي ثانية
+func _hero_test(main) -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	main.hud.start_game()
+	var pl = main.player
+	pl.place_at(-656.66, 411.93)
+	main.world.load_around(Vector2(-656.66, 411.93))
+	pl.yaw = 1.95; pl.pitch = 0.35
+	await _wait(3.0)
+	pl.set_process(false)
+	var hu = pl.human
+	hu.animate(0.016, 4.0)
+	var verts := 0
+	var parts := {}
+	for mi: MeshInstance3D in hu.find_children("*", "MeshInstance3D", true, false):
+		if not mi.visible: continue
+		parts["- " + mi.name] = [func(): mi.visible = false, func(): mi.visible = true]
+		for i in mi.mesh.get_surface_count(): verts += mi.mesh.surface_get_array_len(i)
+	print("HERO bones %d  meshes %d  vertices %d" % [hu.skel.get_bone_count(), parts.size(), verts])
+	var tests := {
+		"whole shepherd hidden": [func(): hu.visible = false, func(): hu.visible = true],
+		"animation stopped": [func(): hu.ap.pause(), func(): hu.ap.play()],
+	}
+	tests.merge(parts)
+	for t in tests:
+		var on: Array = []
+		var off: Array = []
+		for i in 3:
+			on.append(await _ms(20))
+			tests[t][0].call()
+			off.append(await _ms(20))
+			tests[t][1].call()
+		on.sort(); off.sort()
+		print("HERO %-34s %.1f -> %.1f ms  (saves %.1f)" % [t, on[1], off[1], on[1] - off[1]])
+	get_tree().quit()
+
+## godot --path game --resolution 1280x720 -- --runtest --mobile
+## جري 25 ثانية من الحي الشرقي للأول: زمن الفريم والبلاطات بتتبني قدّامه، ومن غير بناء
+func _run_test(main) -> void:
+	if not args.has("vsync"): DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)   # --vsync: زي التلفون
+	main.hud.start_game()
+	var pl = main.player
+	pl.place_at(-656.66, 411.93)
+	main.world.load_around(Vector2(-656.66, 411.93))
+	pl.yaw = 1.95; pl.pitch = 0.35
+	if args.has("nohero"): pl.human.visible = false
+	await _wait(2.0)
+	for moving in [false, true]:
+		if moving: main.hud.joy = Vector2(0, 1); main.hud.run_on = true
+		var b: Array = []
+		var f: Array = []
+		var t_end := Time.get_ticks_msec() + (25000 if moving else 5000)
+		var t := Time.get_ticks_usec()
+		var from: Vector3 = pl.pos
+		while Time.get_ticks_msec() < t_end:
+			pl.yaw = 1.95; pl._since_look = 0.0      # في خط الزقاق بالضبط (من غير لف الكاميرا الآلي)
+			await get_tree().process_frame
+			var n := Time.get_ticks_usec()
+			(b if main.world.building else f).append((n - t) / 1000.0)
+			t = n
+		b.sort(); f.sort()
+		var stat := func(a: Array) -> String: return "none" if a.is_empty() else "%d frames, median %.1f ms, slowest 1%% %.1f ms" % [a.size(), a[a.size() / 2], a[int(a.size() * 0.99)]]
+		print("RUN %s | tile building: %s | idle: %s" % ["running " if moving else "standing", stat.call(b), stat.call(f)])
+		if moving and pl.pos.distance_to(from) < 230.0: print("RUN   INVALID: blocked by a wall, moved only %d m" % pl.pos.distance_to(from))
+		print("RUN   now at %s, speed %.1f m/s, draws %d, tris %d" % [str(pl.pos.round()), pl.speed, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
+	get_tree().quit()

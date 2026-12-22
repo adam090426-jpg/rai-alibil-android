@@ -52,6 +52,37 @@ func spawn() -> void:
 			add_child(mi)
 			goats.append({"node": mi, "home": Vector3(h[0], 0, h[1]), "range": h[2], "speed": rr(1.2, 2), "wait": rr(0, 4), "target": null, "bob": R.randf() * 6})
 
+	_spawn_bishari()
+
+## الجمال البشارية جنب إبل كل فريق (العدد من world.json). ليها عشوائية براها عشان أماكن الباقين ما تتغيّر.
+## إبل الراعي بتمشي على الألوان بالترتيب عشان يكون فيها تنوّع أكيد؛ وفي كل فريق حوار واحد.
+func _spawn_bishari() -> void:
+	if not BishariCamel.available() or DebugShot.args.has("nobishari"): return   # --nobishari لقياس الأداء
+	var B := RandomNumberGenerator.new()
+	B.seed = 2412
+	var camp_i := 0
+	for c in WorldData.camps:
+		var pen: Dictionary = c["pen"]
+		var n: int = c.get("bishari", 0)
+		for i in n:
+			var calf := i == n - 1 and n > 2
+			var number := camp_i * 100 + i
+			var hide: String = BishariCamel.HIDES[(camp_i * 3 + i * (3 if camp_i else 1)) % BishariCamel.HIDES.size()]
+			var cm := BishariCamel.new(number, hide, "Calf" if calf else "")
+			cm.scale = Vector3.ONE * cm.size_k
+			var a := B.randf() * TAU
+			var d := B.randf_range(4.0, 10.0)
+			cm.position = Vector3(pen["x"] + cos(a) * d, 0, pen["z"] + sin(a) * d)
+			cm.rotation.y = B.randf() * TAU
+			cm.home = Vector3(pen["x"], 0, pen["z"])
+			cm.range_r = pen["r"]
+			cm.speed = B.randf_range(0.8, 1.0) if calf else B.randf_range(1.0, 1.45)
+			cm.wait = B.randf_range(0, 5)
+			cm.owner_id = "player" if c.get("home", false) else "camp"
+			add_child(cm)
+			camels.append(cm)
+		camp_i += 1
+
 func player_camels() -> int:
 	var n := 0
 	for c in camels: if c.owner_id == "player": n += 1
@@ -61,9 +92,23 @@ func nearest_camel(p: Vector3, max_d: float) -> Camel:
 	var best: Camel = null
 	var bd := max_d
 	for c in camels:
+		if not c.rideable: continue
 		var d := Vector2(c.position.x - p.x, c.position.z - p.z).length()
 		if d < bd: bd = d; best = c
 	return best
+
+## الجمل البشاري بيبعد بالراحة لو قرّب شديد من جمل تاني (عشان ما يدخلو في بعض)
+func _keep_apart(c: Camel, dt: float) -> void:
+	for o in camels:
+		if o == c: continue
+		var dx := c.position.x - o.position.x
+		var dz := c.position.z - o.position.z
+		var d2 := dx * dx + dz * dz
+		if d2 > 6.25: continue
+		var d := maxf(sqrt(d2), 0.05)
+		var push := (2.5 - d) * minf(1.0, dt * 1.5)
+		c.position.x += dx / d * push
+		c.position.z += dz / d * push
 
 ## خطوة تجوال واحدة للجمل؛ يرجّع true لو ماشي
 func _wander(c: Camel, dt: float) -> bool:
@@ -94,6 +139,7 @@ func update(dt: float, px: float, pz: float) -> void:
 		if c.ridden: continue
 		if absf(c.position.x - px) > 200 or absf(c.position.z - pz) > 200: continue
 		var moving := _wander(c, dt)
+		if c is BishariCamel: _keep_apart(c, dt)
 		c.step(dt, c.speed if moving else 0.0)
 		c.position.y = W.get_height(c.position.x, c.position.z)
 	for g in goats:

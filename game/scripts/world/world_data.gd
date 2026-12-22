@@ -170,7 +170,11 @@ func _district_surface(x: float, z: float, r: Dictionary) -> float:
 	return h0 + (base_height(x, z) - h0) * 0.35
 
 ## Vector2(وزن الحي 0..1 بحافة 25 م، الارتفاع المسطّح)
+## الأحياء المتجاورة بتتشارك طريق في الحافة: بناخد متوسط موزون لأسطحها عشان الأرض ما يكون فيها درجة في الطريق
 func district_mask(x: float, z: float) -> Vector2:
+	var wmax := 0.0
+	var sum := 0.0
+	var acc := 0.0
 	for d in districts:
 		var r: Dictionary = d["rect"]
 		var dx: float = x - float(r["x"])
@@ -178,8 +182,14 @@ func district_mask(x: float, z: float) -> Vector2:
 		var lx: float = dx * float(r["c"]) - dz * float(r["s"])
 		var lz: float = dx * float(r["s"]) + dz * float(r["c"])
 		var sd := maxf(absf(lx) - float(r["w"]) * 0.5, absf(lz) - float(r["d"]) * 0.5)
-		if sd < 25.0: return Vector2(ss(25.0, 0.0, sd), _district_surface(x, z, r))
-	return Vector2.ZERO
+		if sd >= 25.0: continue
+		var w := ss(25.0, 0.0, sd)
+		# جوه الحي: الوزن بيزيد كل ما نبعد من الحافة، فالحي نفسه هو الغالب
+		var pull := w * (1.0 + clampf(-sd, 0.0, 25.0) * 0.4)
+		wmax = maxf(wmax, w)
+		sum += pull
+		acc += pull * _district_surface(x, z, r)
+	return Vector2(wmax, acc / sum) if sum > 0.0 else Vector2.ZERO
 
 ## المسافة الموقّعة لحافة مستطيل (سالبة جوه)
 static func rect_sd(x: float, z: float, r: Dictionary) -> float:

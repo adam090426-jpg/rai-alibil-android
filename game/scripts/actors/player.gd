@@ -61,6 +61,7 @@ func place_at(x: float, z: float) -> void:
 	pos = Vector3(x, WorldData.get_height(x, z), z)
 	human.position = pos
 	cam.position = pos + Vector3(6, 4, 6)
+	herd.update(0.0, x, z)
 
 # ------------------------------------------------------------------ إدخال الـ PC
 func _unhandled_input(e: InputEvent) -> void:
@@ -187,6 +188,7 @@ func _process(dt: float) -> void:
 		human.rotation.y = heading
 		human.animate(dt, speed, not on_ground and P.y - ground > 0.3)
 
+	herd.update(dt, P.x, P.z)      # القطيع بيتجول ويقعد على الأرض
 	# البحث عن جمل قريب
 	near_camel = null if ride else herd.nearest_camel(P, 4.2)
 	if hud.mount_pressed: hud.mount_pressed = false; toggle_mount()

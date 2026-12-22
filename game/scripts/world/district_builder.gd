@@ -1,17 +1,19 @@
 class_name DistrictBuilder
 extends RefCounted
-## الحي المفصّل (الحي الأول — وسط أبو جبيهة) + السوق.
+## الأحياء المفصّلة (الحي الأول والشمالي والجنوبي والشرقي) + السوق.
 ## البيانات كلها من world.json (sectors.districts[].plots و sectors.market_district) — اتولّدت من خريطة OSM
 ## بـ tools/build_settlements.js. هنا بس بنحوّل كل «حوش» لمجسمات:
 ##   حيطان جالوص/طوب/ملبّسة، باب حديد بضلفتين، بيت في آخر الحوش، أوضة جانبية أو قطية، راكوبة وعنقريب،
-##   حمّالة أزيار (وسبيل برّه الباب أحياناً)، نيمة في الحوش وفي الشارع، مصطبة.
+##   حمّالة أزيار (وسبيل برّه الباب أحياناً)، شجرة في الحوش (نيم غالباً، وهجليج وطلح ودوم) ونيمة في الشارع، مصطبة.
 ## بيتبني «بلاطة بلاطة» مع الأرض (نفس بلاطات الـ 300 م) — الحيشان اللي مركزها جوه البلاطة بس،
 ## وكل حاجة MultiMesh (Scatter). العوائق (Collision) بتتسجّل أول مرة البلاطة تتبني بس.
 ## نفس الحوش بيطلع نفس الشكل كل مرة (البذرة = رقم الحوش).
 
-const KEYS := ["wall", "gate", "houseMud", "houseZinc", "houseWhite", "houseBrick", "room", "tukul", "rakuba", "neem",
+const KEYS := ["wall", "gate", "houseMud", "houseZinc", "houseWhite", "houseBrick", "room", "tukul", "rakuba", "neem", "heglig", "acaciaA", "doumA",
 	"zir", "angareb", "bench", "shops", "stallRoof", "stallPosts", "tank", "well", "mosque"]
 const NO_SHADOW := ["gate", "zir", "angareb", "bench", "stallPosts"]
+const SMALL := ["zir", "angareb", "bench"]          # تفاصيل ما بتتشاف من بعيد
+const HEAVY := ["rakuba", "neem", "houseMud", "houseBrick", "room", "tukul"]
 const HOUSE := ["houseMud", "houseWhite", "houseZinc", "houseBrick", "houseMud"]   # حسب kind
 const STALL_COLS := ["2f6fa8", "3f8f58", "b2342a", "2b2b2b", "d0a030", "5a8fa0", "7a3e8a", "e7dcc6", "e0b23a"]
 
@@ -50,8 +52,11 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 	var L := {}
 	for key in KEYS:
 		var src: Scatter = B.S[key]
-		# قطعة = البلاطة كلها (draw calls أقل)، والحاجات الصغيرة من غير ظل
-		L[key] = Scatter.new(src.mesh, WorldData.TILE, src.max_dist, src.cast and not NO_SHADOW.has(key), src.mat)
+		# قطعة = البلاطة كلها (draw calls أقل)، والحاجات الصغيرة من غير ظل.
+		# التقيل (مضلعات كتيرة) قطعته أصغر: البرّه الكاميرا أو البعيد من الظل ما بيترسم
+		var small: bool = SMALL.has(key)
+		var ch: float = 75.0 if small else (150.0 if HEAVY.has(key) else WorldData.TILE)
+		L[key] = Scatter.new(src.mesh, ch, minf(src.max_dist, Quality.small_props()) if small else src.max_dist, src.cast and not NO_SHADOW.has(key), src.mat)
 	var n := 0
 	for j in idx:
 		_plot(int(j), L, col_on)
@@ -186,7 +191,9 @@ func _plot(j: int, L: Dictionary, col_on: bool) -> void:
 				if Vector2(nx, nz).distance_to(bz[0]) < float(bz[1]) + 1.2: ok = false
 			if not ok: continue
 			var np := _w(nx, nz)
-			L["neem"].add(np.x, gh(np.x, np.y) - 0.1, np.y, R.randf() * TAU, rr(0.6, 0.88))
+			var tr := R.randf()
+			var tkey := "neem" if tr < 0.7 else ("heglig" if tr < 0.86 else ("acaciaA" if tr < 0.95 else "doumA"))
+			L[tkey].add(np.x, gh(np.x, np.y) - 0.1, np.y, R.randf() * TAU, rr(0.6, 0.88) if tkey == "neem" else rr(0.55, 0.75))
 			if col_on: Collision.add_circle(np.x, np.y, 0.45)
 			break
 	# نيمة في الشارع قدّام الحوش
