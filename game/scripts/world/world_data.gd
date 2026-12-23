@@ -31,6 +31,7 @@ var sectors: Dictionary      # world.json.sectors (tools/build_settlements.js)
 var town: Dictionary         # sectors.town_core — نقطة المدينة في OSM
 var market: Dictionary       # sectors.market_district (مستطيل: x z w d ry)
 var districts: Array = []    # الأحياء المفصّلة (rect + plots + lanes)
+var sports_fields: Array = [] # الملاعب (مستطيل: x z w d ry + pitch) — StadiumBuilder
 var villages: Array = []     # الحِلَل الحقيقية (OSM)
 var camps: Array = []        # فرقان الرحّل (على حواف الخيران)
 var settle: Array = []       # الحِلَل + الفرقان
@@ -120,6 +121,7 @@ func load_data() -> void:
 	sectors = data.get("sectors", {})
 	town = sectors.get("town_core", {"name": "أبو جبيهة", "short": "أبو جبيهة", "x": 0.0, "z": 0.0})
 	market = sectors.get("market_district", {})
+	sports_fields = sectors.get("sports_fields", [])
 	villages = sectors.get("villages", [])
 	camps = sectors.get("nomad_camps", [])
 	settle = villages + camps
@@ -137,6 +139,7 @@ func load_data() -> void:
 	n_grass = _mk(17, 0.012, 3); n_green = _mk(18, 0.02, 2); n_dens = _mk(19, 0.006, 3)
 	for v in settle: v["h0"] = base_height(v["x"], v["z"])
 	for h in hafirs: h["h0"] = base_height(h["x"], h["z"])
+	for sf in sports_fields: sf["h0"] = base_height(sf["x"], sf["z"])
 	for d in districts:
 		var r: Dictionary = d["rect"]
 		r["h0"] = base_height(r["x"], r["z"])
@@ -157,6 +160,27 @@ func start_pos() -> Vector2:
 	var st: Dictionary = data["player_start"]
 	var home: Dictionary = camps[int(st["camp"])]
 	return Vector2(float(home["x"]) + st["offset"][0], float(home["z"]) + st["offset"][1])
+
+## أماكن البداية (شاشة البداية) والأماكن المعروفة في الخريطة. كلها من world.json — ما في مكان مخترع.
+var _places: Array = []
+func start_places() -> Array:
+	if not _places.is_empty(): return _places
+	var tc := Vector2(market["x"], market["z"])
+	var add := func(id: String, group: String, name_s: String, kind: String, p: Vector2) -> void:
+		var d := p.distance_to(tc)
+		var sub := kind if d < 2500.0 else "%s • %.1f كم من السوق" % [kind, d / 1000.0]
+		_places.append({"id": id, "group": group, "name": name_s, "sub": sub, "pos": p})
+	for c in camps:
+		if c.get("home", false): add.call("home", "camp", c["name"], "فريق رحّل", start_pos())
+	for i in camps.size():
+		if not camps[i].get("home", false): add.call("camp_%d" % i, "camp", camps[i]["name"], "فريق رحّل", Vector2(camps[i]["x"], camps[i]["z"]))
+	add.call("market", "town", market["name"], "السوق الكبير", tc)
+	for f in sports_fields: add.call(f["id"], "town", f["name"], "ملعب", Vector2(f["x"], f["z"]))
+	for d in districts:
+		if d["id"] == "district_5": continue            # حي السوق = السوق
+		add.call(d["id"], "town", str(d["name"]).get_slice(" — ", 0), str(d["name"]).get_slice(" — ", 1), Vector2(d["rect"]["x"], d["rect"]["z"]))
+	for i in villages.size(): add.call("village_%d" % i, "village", villages[i]["name"], "قرية", Vector2(villages[i]["x"], villages[i]["z"]))
+	return _places
 
 static func _rect_of(poly: PackedVector2Array) -> Rect2:
 	var r := Rect2(poly[0], Vector2.ZERO)
@@ -201,12 +225,14 @@ static func rect_sd(x: float, z: float, r: Dictionary) -> float:
 
 func _load_plots() -> void:
 	var n := 0
-	for d in districts: n += d["plots"].size()
+	# infill_plots = البيوت في مكان السوق القديم: بتتحمّل بعد كل الأحياء عشان أرقام (وشكل) الحيشان القديمة ما تتغيّر
+	var lists: Array = districts.map(func(d): return d["plots"]) + districts.map(func(d): return d.get("infill_plots", []))
+	for l in lists: n += l.size()
 	var has_m := not market.is_empty()
 	plots.resize((n + (1 if has_m else 0)) * 6)
 	var i := 0
-	for d in districts:
-		for p in d["plots"]:
+	for l in lists:
+		for p in l:
 			for k in 6: plots[i * 6 + k] = float(p[k])
 			i += 1
 	if has_m:
@@ -252,6 +278,8 @@ func plot_at(x: float, z: float) -> Vector3:
 func in_town(x: float, z: float, pad := 0.0) -> bool:
 	for d in districts:
 		if rect_sd(x, z, d["rect"]) < pad: return true
+	for f in sports_fields:
+		if rect_sd(x, z, f) < pad + 2.0: return true
 	return false
 
 # ------------------------------------------------------------------ الإحداثيات الجغرافية
@@ -469,6 +497,9 @@ func height_core(x: float, z: float, rd: float, kd: float) -> float:
 	if dm.x > 0.0 or not market.is_empty():
 		var pa := plot_at(x, z)
 		if pa.x > 0.0: h = lerpf(h, pa.y, pa.x)
+	for f in sports_fields:                      # الإستاد أرضه مستوية، وبتنزل بالراحة لحدي الشارع
+		var sd := rect_sd(x, z, f)
+		if sd < 45.0: h = lerpf(h, float(f["h0"]), ss(45.0, 6.0, sd))
 	for hf in hafirs:
 		var hd := Vector2(x - hf["x"], z - hf["z"]).length()
 		var hr: float = hf["r"]
@@ -607,6 +638,11 @@ func color_core(x: float, z: float, rd: float, kd: float) -> Color:
 		var d := Vector2(x - v["x"], z - v["z"]).length()
 		var r: float = v["r"]
 		if d < r + 25.0: o = o.lerp(COL["yard"], ss(r + 25.0, r * 0.6, d) * 0.75)
+	for f in sports_fields:
+		var sd := rect_sd(x, z, f)
+		if sd < 8.0:
+			o = o.lerp(COL["yard"], ss(8.0, 0.0, sd) * 0.8)
+			last_mask.x *= 1.0 - ss(8.0, 0.0, sd)
 	o = o.lerp(COL["dust"], ss(10.0, 4.0, rd) * 0.5)
 	if field_at(x, z, 4.0) != null: o = o.lerp(COL["field"], 0.75)
 	if kd < 34.0:
@@ -645,6 +681,8 @@ func place_name(x: float, z: float) -> String:
 	if not market.is_empty() and rect_sd(x, z, market) < 6.0: return market["name"]
 	for d in districts:
 		if rect_sd(x, z, d["rect"]) < 0.0: return str(d["name"]).get_slice(" — ", 0) + " — " + str(town["short"])
+	for f in sports_fields:
+		if rect_sd(x, z, f) < 6.0: return f["name"]
 	for v in settle:
 		if Vector2(x - v["x"], z - v["z"]).length() < float(v["r"]) + 12.0: return v["name"]
 	var hf = hafir_at(x, z, 15.0)

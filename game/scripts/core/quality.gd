@@ -19,12 +19,12 @@ static func v(phone, pc):
 	return phone if mobile() else pc
 
 # ------------------------------------------------------------------ الأرقام
-static func render_max_h() -> int: return v(640, 100000)         # أقصى ارتفاع لرسم الـ 3D (بكسل حقيقي)
-static func render_scale() -> float: return v(0.75, 1.0)
+## عدد سطور الـ 3D في التلفون: main.gd (LINES) — بيتغيّر براهو حسب الفريمات. للتجربة: --lines=640
+static func render_scale() -> float: return 1.0
 static func fog_end() -> float: return v(320.0, 480.0)
 static func load_radius() -> float: return v(420.0, 650.0)       # البلاطات حوالين اللاعب (لازم > fog_end)
 static func far_trees() -> float: return v(260.0, 480.0)
-static func grass_range() -> float: return v(70.0, 140.0)
+static func grass_range() -> float: return v(80.0, 140.0)
 ## الراعي: النسخة الخفيفة (33 عضمة، مجسم واحد) للتلفون. للمقارنة: --hero=full أو --hero=lite
 static func hero_lite() -> bool:
 	if DebugShot.args.has("hero"): return DebugShot.args["hero"] == "lite"
@@ -34,12 +34,12 @@ static func shrub_range() -> float: return v(140.0, 230.0)
 static func small_props() -> float: return v(60.0, 110.0)        # أزيار وعناقريب ومصاطب الأحياء
 static func budget_us() -> int: return v(3000, 5000)             # شغل البلاطات في الفريم
 static func shadow_distance() -> float: return v(45.0, 110.0)
-static func shadow_atlas() -> int: return v(1024, 2048)
+static func shadow_atlas() -> int: return 2048
 static func terrain_detail() -> int: return v(0, 1)               # 1 = نورمال دقيقة + صخر ثلاثي الاتجاه
 static func glow() -> bool: return v(false, true)
 static func veg_scale(kind: String) -> float:
 	match kind:
-		"grass": return v(0.5, 1.0)
+		"grass": return v(0.8, 1.0)
 		"shrub": return v(0.6, 1.0)
 		"tree": return v(0.7, 1.0)
 		"scrub": return v(0.5, 1.0)

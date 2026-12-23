@@ -89,9 +89,11 @@ static func neem() -> ArrayMesh:
 		k.cyl(0.08, 0.16, 1.8, 5, c("4e3a2b"), br[0])
 	var g := c("456331")
 	var e := Vector3(0, 4.9, 0)
-	for i in 24:
-		var d := Vector3(rr(-1, 1), rr(-0.45, 0.75), rr(-1, 1)).normalized() * rr(0.9, 2.3)
-		k.card_random(e + d, rr(1.9, 2.5), _r("broad"), g, e, 0.35)
+	# بطاقات كتيرة وصغيرة على سطح التاج (الكبيرة كانت بتبان زي صحون من بعيد)، والتحتانية أغمق
+	for i in 54:
+		var d := Vector3(rr(-1, 1), rr(-0.5, 0.8), rr(-1, 1)).normalized() * rr(1.1, 2.25)
+		d.x *= 1.12
+		k.card_random(e + d, rr(1.0, 1.55), _r("broad"), g.darkened(0.3 * clampf(-d.y + 0.2, 0.0, 1.0)).lightened(0.1 * clampf(d.y * 0.5, 0.0, 1.0)), e, 0.35)
 	return k.commit()
 
 ## الدوم: جنب الخور، أحياناً ساقه بتتفرع. السعف بطاقات مروحة متدلية
@@ -171,8 +173,29 @@ static func rakuba() -> ArrayMesh:
 	return k.commit()
 
 static func stall_roof() -> ArrayMesh:
+	# قماش مشدود على العيدان: نازل في النص، وطرفو مدلدل ومموّج
 	var k := MeshKit.new(1)
-	k.box(Vector3(3.6, 0.12, 2.8), Color.WHITE, MeshKit.T(Vector3(0, 2.3, 0), Vector3(0.08, 0, 0)))
+	var NX := 8
+	var NZ := 6
+	var P := func(i: int, j: int) -> Vector3:
+		var u := float(i) / NX * 2.0 - 1.0
+		var v := float(j) / NZ * 2.0 - 1.0
+		var y := 2.32 - v * 0.11 - 0.17 * (1.0 - u * u) * (1.0 - v * v)
+		var edge := maxf(absf(u), absf(v))
+		var x := u * 1.8
+		var z := v * 1.4
+		if edge > 0.99:                                  # الطرف المدلدل
+			y -= 0.13 + 0.05 * sin(i * 2.1 + j * 1.7)
+			x *= 0.985; z *= 0.985
+		return Vector3(x, y, z)
+	for i in NX:
+		var tone := Color(1, 1, 1) if i % 2 == 0 else Color(0.86, 0.86, 0.86)     # أقلام القماش
+		for j in NZ:
+			var a: Vector3 = P.call(i, j)
+			var b: Vector3 = P.call(i + 1, j)
+			var d: Vector3 = P.call(i, j + 1)
+			var e: Vector3 = P.call(i + 1, j + 1)
+			for v in [a, b, d, b, e, d]: k.verts.append(v); k.cols.append(tone)
 	return k.commit()
 
 static func stall_posts() -> ArrayMesh:
@@ -288,13 +311,35 @@ static func gate() -> ArrayMesh:
 
 ## بيت البرش (خيمة الرحّل)
 static func mat_hut() -> ArrayMesh:
+	# بيت الرحّل: قبة شِقّة وبروش على عيدان محنية، مربوطة بحبال، وباب واطي عليهو ستارة ملفوفة
 	var k := MeshKit.new(9)
-	k.sphere(1.0, 12, 6, c("c4ad80"), MeshKit.T(Vector3.ZERO, Vector3.ZERO, Vector3(2.7, 2.3, 2.3)), 0.18, true)
-	k.box(Vector3(1.0, 1.4, 0.3), c("2a1d14"), MeshKit.T(Vector3(0, 0.7, 2.15)))
-	k.cyl(2.75, 2.8, 0.35, 12, c("7a6040"), MeshKit.T(Vector3(0, 0.17, 0)), 0.1)
-	for i in 5:
-		var a := TAU * i / 5.0 + 0.3
-		k.box(Vector3(1.6, 0.05, 0.9), c("8a5a3a"), MeshKit.T(Vector3(cos(a) * 1.6, 1.7, sin(a) * 1.6), Vector3(0, -a, 0.8)), 0.1)
+	var bands := [c("8d7350"), c("b89c6c"), c("a5865a"), c("c4ab7c"), c("ae9164"), c("bda274"), c("9c8058")]
+	var pt := func(t: float) -> Vector2: return Vector2(pow(cos(t * PI * 0.5), 0.72), pow(sin(t * PI * 0.5), 0.86))
+	var xf := MeshKit.T(Vector3.ZERO, Vector3.ZERO, Vector3(2.7, 2.3, 2.3))
+	for i in bands.size():
+		var a: Vector2 = pt.call(float(i) / bands.size())
+		var b: Vector2 = pt.call(minf(float(i + 1) / bands.size(), 0.999))
+		k.lathe([a, a.lerp(b, 0.5) * 1.012, b], 22, bands[i], xf, 0.07)
+	var rope := c("5b4630")
+	for m in 5:                                         # حبال من الأرض للأرض فوق القبة
+		var ang := PI * m / 5.0 + 0.31
+		for s in 10:
+			var q := []
+			for e in [s, s + 1]:
+				var u := float(e) / 10.0 * 2.0 - 1.0
+				var r: Vector2 = pt.call(minf(1.0 - absf(u), 0.999)) * 1.025
+				q.append(Vector3(cos(ang) * r.x * signf(u) * 2.7, r.y * 2.3, sin(ang) * r.x * signf(u) * 2.3))
+			var d: Vector3 = q[1] - q[0]
+			if d.length() < 0.01: continue
+			k.cyl(0.02, 0.02, d.length(), 3, rope, Transform3D(Basis(Quaternion(Vector3.UP, d.normalized())), (q[0] + q[1]) * 0.5), 0.0, false)
+	for i in 26:                                        # ذيل الشقة على الأرض: أحجار وتراب
+		var a := TAU * i / 26.0
+		if absf(angle_difference(a, PI * 0.5)) < 0.3: continue
+		k.blob(0.13 + 0.05 * sin(i * 2.7), c("8b7a66") if i % 3 else c("6f6152"), MeshKit.T(Vector3(cos(a) * 2.76, 0.04, sin(a) * 2.36), Vector3(i, i * 2, 0), Vector3(1.3, 0.8, 1.0)), 0.15)
+	k.box(Vector3(1.0, 1.35, 0.5), c("1c130d"), MeshKit.T(Vector3(0, 0.67, 2.02)))
+	for x in [-0.55, 0.55]: k.cyl(0.045, 0.055, 1.5, 6, c("6b4c33"), MeshKit.T(Vector3(x, 0.74, 2.3)))
+	k.cyl(0.05, 0.05, 1.35, 6, c("6b4c33"), MeshKit.T(Vector3(0, 1.47, 2.3), Vector3(0, 0, PI / 2)))
+	k.cyl(0.13, 0.13, 1.05, 9, c("8a3a2c"), MeshKit.T(Vector3(0, 1.36, 2.33), Vector3(0, 0, PI / 2)), 0.12)
 	return k.commit()
 
 static func stubble() -> ArrayMesh:
@@ -394,10 +439,22 @@ static func camel_leg() -> ArrayMesh:
 	return k.commit(true)
 
 static func goat() -> ArrayMesh:
+	# الجسم بروفايل دوراني راقد على z، وبعدو الرقبة والراس والأضنين والضنب والرجلين
 	var k := MeshKit.new(19)
-	k.sphere(1.0, 8, 5, Color.WHITE, MeshKit.T(Vector3(0, 0.6, 0), Vector3.ZERO, Vector3(0.25, 0.25, 0.46)))
-	k.sphere(0.15, 6, 4, Color.WHITE, MeshKit.T(Vector3(0, 0.82, 0.45), Vector3.ZERO, Vector3(0.9, 1, 1.3)))
-	for s in [1.0, -1.0]: k.cone(0.03, 0.22, 4, c("3a3028"), MeshKit.T(Vector3(s * 0.07, 1.0, 0.4), Vector3(-0.5, 0, 0)))
-	for p in [Vector2(0.13, 0.3), Vector2(-0.13, 0.3), Vector2(0.13, -0.3), Vector2(-0.13, -0.3)]:
-		k.cyl(0.03, 0.035, 0.5, 4, Color.WHITE, MeshKit.T(Vector3(p.x, 0.25, p.y)))
-	return k.commit(true)
+	var w := Color.WHITE
+	var shade := Color(0.72, 0.7, 0.68)
+	k.lathe([Vector2(0, -0.44), Vector2(0.13, -0.42), Vector2(0.2, -0.3), Vector2(0.215, -0.08), Vector2(0.2, 0.16), Vector2(0.17, 0.32), Vector2(0.08, 0.42), Vector2(0, 0.44)], 10, w, MeshKit.T(Vector3(0, 0.6, 0), Vector3(PI / 2, 0, 0), Vector3(0.92, 1, 1.12)), 0.06)
+	k.cyl(0.075, 0.13, 0.36, 8, w, MeshKit.T(Vector3(0, 0.79, 0.41), Vector3(0.6, 0, 0)), 0.04)
+	k.lathe([Vector2(0, -0.13), Vector2(0.075, -0.1), Vector2(0.085, 0.0), Vector2(0.055, 0.12), Vector2(0.045, 0.18), Vector2(0, 0.2)], 8, w, MeshKit.T(Vector3(0, 0.96, 0.56), Vector3(PI / 2 + 0.45, 0, 0)), 0.04)
+	k.sphere(0.03, 6, 3, c("3a3028"), MeshKit.T(Vector3(0, 0.875, 0.735)))
+	for s in [1.0, -1.0]:
+		k.sphere(0.06, 6, 4, shade, MeshKit.T(Vector3(s * 0.12, 0.95, 0.5), Vector3(0, 0, s * -0.9), Vector3(0.45, 1.7, 0.8)))
+		k.cone(0.022, 0.2, 5, c("3a3028"), MeshKit.T(Vector3(s * 0.045, 1.1, 0.46), Vector3(-0.6, 0, s * -0.2)))
+		k.sphere(0.013, 5, 3, c("15110d"), MeshKit.T(Vector3(s * 0.075, 0.985, 0.6)))
+	k.cone(0.03, 0.13, 5, shade, MeshKit.T(Vector3(0, 0.82, 0.66), Vector3(PI, 0, 0)))
+	k.cone(0.035, 0.16, 5, w, MeshKit.T(Vector3(0, 0.76, -0.47), Vector3(-0.7, 0, 0)))
+	for p in [Vector2(0.11, 0.27), Vector2(-0.11, 0.27), Vector2(0.11, -0.3), Vector2(-0.11, -0.3)]:
+		k.cyl(0.055, 0.03, 0.26, 6, w, MeshKit.T(Vector3(p.x, 0.4, p.y)))
+		k.cyl(0.026, 0.024, 0.26, 6, w, MeshKit.T(Vector3(p.x, 0.17, p.y)))
+		k.cyl(0.027, 0.034, 0.06, 6, c("3a3028"), MeshKit.T(Vector3(p.x, 0.03, p.y)))
+	return k.commit()

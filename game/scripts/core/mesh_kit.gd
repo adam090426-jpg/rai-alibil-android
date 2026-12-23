@@ -36,12 +36,18 @@ func add_mesh(m: Mesh, color: Color, xf: Transform3D = Transform3D.IDENTITY, jit
 	var idx = arr[Mesh.ARRAY_INDEX]
 	var tri_count: int = (idx.size() if idx != null and idx.size() > 0 else v.size()) / 3
 	for t in tri_count:
-		var j := 1.0 - jitter + rng.randf() * jitter * 2.0
-		var c := Color(color.r * j, color.g * j, color.b * j)
+		rng.randf()                       # (نفس ترتيب العشوائية القديم، عشان أشكال الشجر ما تتغيّر)
 		for k in 3:
 			var vi: int = idx[t * 3 + k] if idx != null and idx.size() > 0 else t * 3 + k
-			verts.append(xf * v[vi])
-			cols.append(c)
+			var p: Vector3 = xf * v[vi]
+			verts.append(p)
+			cols.append(_vary(color, p, jitter))
+
+## اختلاف اللون حسب مكان النقطة (مش المثلث) → تدرّج ناعم بدل مربعات
+static func _vary(color: Color, p: Vector3, jitter: float) -> Color:
+	if jitter <= 0.0: return color
+	var j := 1.0 + jitter * sin(p.x * 12.7 + p.y * 7.3 + p.z * 9.1 + sin(p.x * 3.1 - p.z * 4.3) * 2.0)
+	return Color(color.r * j, color.g * j, color.b * j)
 
 func cyl(rt: float, rb: float, h: float, seg: int, color: Color, xf := Transform3D.IDENTITY, jitter := 0.0, caps := true) -> void:
 	var m := CylinderMesh.new()
@@ -84,10 +90,10 @@ func lathe(profile: Array, seg: int, color: Color, xf := Transform3D.IDENTITY, j
 			var v10 := Vector3(p0.x * cos(a1), p0.y, p0.x * sin(a1))
 			var v01 := Vector3(p1.x * cos(a0), p1.y, p1.x * sin(a0))
 			var v11 := Vector3(p1.x * cos(a1), p1.y, p1.x * sin(a1))
-			var j := 1.0 - jitter + rng.randf() * jitter * 2.0
-			var c := Color(color.r * j, color.g * j, color.b * j)
+			rng.randf()
 			for v in [v00, v10, v01, v10, v11, v01]:
-				verts.append(xf * v); cols.append(c)
+				var p: Vector3 = xf * v
+				verts.append(p); cols.append(_vary(color, p, jitter))
 
 ## جزء من كرة (زي three.js SphereGeometry بزوايا phi/theta) — للحية مثلاً
 func sphere_part(r: float, wseg: int, hseg: int, phi0: float, phi_len: float, th0: float, th_len: float, color: Color, xf := Transform3D.IDENTITY) -> void:
@@ -150,6 +156,7 @@ func commit(smooth := false) -> ArrayMesh:
 		var n := (verts[t + 2] - a).cross(verts[t + 1] - a)
 		n = n.normalized() if n.length_squared() > 1e-12 else Vector3.UP
 		normals[t] = n; normals[t + 1] = n; normals[t + 2] = n
+	_soften(normals)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	if not c_verts.is_empty():
@@ -172,6 +179,23 @@ func commit(smooth := false) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+## الوشوش المتجاورة اللي زاويتها أقل من ~50° بتاخد نورمال ناعم (قبب، أعمدة، سيقان)، والأركان الحادة بتفضل حادة
+func _soften(normals: PackedVector3Array) -> void:
+	if verts.size() > 9000: return
+	var at := {}
+	for i in verts.size():
+		var key := Vector3i((verts[i] * 500.0).round())
+		if at.has(key): at[key].append(i)
+		else: at[key] = [i]
+	var flat := normals.duplicate()
+	for key in at:
+		var same: Array = at[key]
+		for i in same:
+			var s := Vector3.ZERO
+			for j in same:
+				if flat[i].dot(flat[j]) > 0.64: s += flat[j]
+			normals[i] = s.normalized()
 
 ## الخامة المشتركة لكل المجسمات الملونة بالرؤوس
 static var _mat: StandardMaterial3D

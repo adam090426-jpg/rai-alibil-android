@@ -27,6 +27,7 @@ static func terrain() -> ShaderMaterial:
 	m.shader = load("res://shaders/terrain.gdshader")
 	m.set_shader_parameter("noise_tex", noise(3, 0.012))
 	m.set_shader_parameter("grain_tex", noise(5, 0.06, 256, 3))
+	m.set_shader_parameter("ground_tex", load("res://assets/textures/detail_ground.png"))
 	m.set_shader_parameter("detail", Quality.terrain_detail())
 	m.set_shader_parameter("fade_start", Quality.v(25.0, 35.0))
 	m.set_shader_parameter("fade_end", Quality.v(90.0, 140.0))
@@ -37,8 +38,23 @@ static func road(tex: Texture2D) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/road.gdshader")
 	m.set_shader_parameter("road_tex", tex)
+	m.set_shader_parameter("ground_tex", load("res://assets/textures/detail_ground.png"))
 	m.set_shader_parameter("grain_tex", noise(5, 0.06, 256, 3))
 	m.render_priority = 1
+	return m
+
+## خامة البيوت والأدوات (surface.gdshader). tint/amount/grime: للون والملمس والتراب التحت
+static func surface(tint := Color.WHITE, amount := 1.0, grime := 1.0, cracks := 1.0) -> ShaderMaterial:
+	var key := "srf_%s_%f_%f_%f" % [tint.to_html(), amount, grime, cracks]
+	if _cache.has(key): return _cache[key]
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/surface.gdshader")
+	m.set_shader_parameter("detail_tex", load("res://assets/textures/detail_wall.png"))
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("amount", amount)
+	m.set_shader_parameter("grime", grime)
+	m.set_shader_parameter("cracks", cracks)
+	_cache[key] = m
 	return m
 
 ## صورة الأوراق (FoliageAtlas). الـ PNG في assets/textures؛ لو مافي بتتعمل بالكود.

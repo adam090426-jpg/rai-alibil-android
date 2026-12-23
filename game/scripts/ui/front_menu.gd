@@ -1,0 +1,338 @@
+class_name FrontMenu
+extends Control
+## شاشات البداية: تحميل → العنوان → اختيار الشخصية → اختيار مكان البداية → اللعب.
+## ورا الشاشات العالم الحقيقي نفسه (كاميرا بتلف حوالين الفريق). الأماكن من WorldData.start_places().
+
+signal begin(place: Dictionary)
+
+## الشخصيات. لما نعمل شخصية جديدة: ضيف سطر هنا (وموديلها في Player.setup). locked = لسه ما اتعملت.
+const CHARACTERS := [
+	{"id": "shepherd", "name": "الراعي", "desc": "راعي إبل من كردفان. جلابية وعِمّة وعصاية،\nوقطيع إبل بشارية مستنيهو في الفريق.", "pic": "res://assets/ui/portrait_shepherd.png"},
+	{"id": "", "name": "قريباً", "locked": true},
+	{"id": "", "name": "قريباً", "locked": true},
+]
+const GROUPS := [["camp", "الفرقان"], ["town", "المدينة"], ["village", "القرى"]]
+
+enum {LOADING, TITLE, CHARACTER, PLACE}
+
+var hud
+var step := LOADING
+var place := {}
+var group := "camp"
+var character := 0
+var _pages := {}
+var _bar := 0.0
+var _bar_lbl: Label
+var _t := 0.0
+var _spin := 0.0
+var _art: TextureRect
+var _map: Control
+var _cards := {}
+var _go: Button
+var _place_info: Label
+var _tabs := {}
+var _vs := Vector2.ZERO
+var _help: Panel
+var _upd_url := ""
+var _upd: Button
+var _busy: Label
+
+func _init(h) -> void:
+	hud = h
+	layout_direction = Control.LAYOUT_DIRECTION_LTR
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_art = TextureRect.new()
+	_art.texture = load("res://assets/ui/title_art.jpg") if ResourceLoader.exists("res://assets/ui/title_art.jpg") else null
+	_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_art.show_behind_parent = true
+	add_child(_art)
+	gui_input.connect(func(e):                       # سحب = لف الشخصية
+		if step == CHARACTER and e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT: _spin += e.relative.x * 0.01)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and is_inside_tree(): _rebuild()
+
+func _rebuild() -> void:
+	_vs = size
+	for k in _pages: _pages[k].queue_free()
+	_pages.clear(); _cards.clear(); _tabs.clear()
+	_pages[LOADING] = _loading_page()
+	_pages[TITLE] = _title_page()
+	_pages[CHARACTER] = _char_page()
+	_pages[PLACE] = _place_page() if WorldData.built else Control.new()
+	if _pages[PLACE].get_parent() == null: add_child(_pages[PLACE])
+	show_step(step)
+
+func _page() -> Control:
+	var p := Control.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.size = _vs
+	add_child(p)
+	return p
+
+func show_step(s: int) -> void:
+	step = s
+	for k in _pages: _pages[k].visible = k == s
+	_art.visible = s == LOADING
+	if hud.player:                         # الغنم ما يقيف قدام الكاميرا وإنت بتختار
+		for g in hud.player.herd.goats:
+			g["node"].visible = s != CHARACTER or g["node"].position.distance_to(hud.player.pos) > 13.0
+	queue_redraw()
+
+func back() -> bool:
+	if _help and _help.visible: _help.visible = false; return true
+	if step == CHARACTER: show_step(TITLE); return true
+	if step == PLACE: show_step(CHARACTER); return true
+	return false
+
+# ------------------------------------------------------------------ التحميل
+func progress(k: float, text: String) -> void:
+	_bar = k
+	if _bar_lbl: _bar_lbl.text = text
+	queue_redraw()
+
+func ready_to_play() -> void:
+	place = WorldData.start_places()[0]
+	step = TITLE
+	_rebuild()
+
+func _loading_page() -> Control:
+	var p := _page()
+	_brand(p)
+	_bar_lbl = UiKit.label("بنجهّز في كردفان...", 24, UiKit.SAND, HORIZONTAL_ALIGNMENT_RIGHT)
+	UiKit.put(p, _bar_lbl, Rect2(_vs.x - hud.SAFE_X - 520, _vs.y - 118, 520, 36))
+	return p
+
+func _brand(p: Control) -> void:
+	var r: float = _vs.x - hud.SAFE_X
+	UiKit.put(p, UiKit.bold(UiKit.label("كردفان", 104, UiKit.GOLD), hud.font, 1.1), Rect2(r - 520, 28, 520, 160))
+	UiKit.put(p, UiKit.bold(UiKit.label("راعي الإبل", 38), hud.font, 0.4), Rect2(r - 520, 206, 520, 64))
+
+# ------------------------------------------------------------------ العنوان
+func _title_page() -> Control:
+	var p := _page()
+	_brand(p)
+	var r: float = _vs.x - hud.SAFE_X
+	var b := UiKit.button("ابدأ الرحلة", true, 36)
+	b.pressed.connect(func(): show_step(CHARACTER))
+	UiKit.put(p, b, Rect2(r - 360, 340, 360, 84))
+	var h := UiKit.button("كيف تلعب؟", false, 26)
+	h.pressed.connect(func(): _help.visible = true)
+	UiKit.put(p, h, Rect2(r - 360, 440, 360, 64))
+	_upd = UiKit.button("", false, 22)
+	_upd.add_theme_color_override("font_color", UiKit.GOLD)
+	_upd.pressed.connect(func(): OS.shell_open(_upd_url))
+	UiKit.put(p, _upd, Rect2(r - 360, 520, 360, 56))
+	if _upd_url == "": _upd.visible = false
+	else: update_found(_upd_url, _upd_tag)
+	# ترخيص CC BY للجمل القديم (لسه في ملفات اللعبة) وحقوق الخريطة — لازم تفضل ظاهرة (docs/CREDITS.md)
+	var cr := UiKit.label("Map: © OpenStreetMap contributors  •  Camel model: Poly by Google (CC BY 3.0)", 14, Color(1, 1, 1, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
+	cr.add_theme_constant_override("outline_size", 5); cr.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.02, 0.8))
+	UiKit.put(p, cr, Rect2(hud.SAFE_X, _vs.y - hud.SAFE_Y - 26, 640, 24))
+	UiKit.put(p, UiKit.label(UpdateCheck.version_text(), 14, Color(1, 1, 1, 0.6)), Rect2(r - 360, _vs.y - hud.SAFE_Y - 26, 360, 24))
+	_help = Panel.new()
+	_help.add_theme_stylebox_override("panel", UiKit.box(Color(0.11, 0.06, 0.03, 0.96), UiKit.GOLD, 24))
+	UiKit.put(p, _help, Rect2(_vs.x / 2 - 400, 100, 800, 520))
+	UiKit.put(_help, UiKit.label("كيف تلعب؟", 38, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 20, 800, 60))
+	var lines := ["المشي: اسحب إصبعك في النص الشمال", "الكاميرا: اسحب في النص اليمين", "الركوب: قرّب من جمل واضغط «اركب الجمل»", "الخريطة: المسها، واختار وجهتك", "الدرب: اتبع أثر خُف الجمل المنوّر في الأرض"] if hud.touch \
+		else ["المشي: WASD أو الأسهم، والجري Shift، والقفز Space", "الكاميرا: اسحب بالماوس، والعجلة للتقريب", "الركوب: قرّب من جمل واضغط E", "الخريطة: M، واضغط على وجهتك", "الدرب: اتبع أثر خُف الجمل المنوّر في الأرض"]
+	for i in lines.size(): UiKit.put(_help, UiKit.label(lines[i], 25), Rect2(40, 100 + i * 58, 720, 50))
+	var ok := UiKit.button("تمام", true, 28)
+	ok.pressed.connect(func(): _help.visible = false)
+	UiKit.put(_help, ok, Rect2(290, 422, 220, 70))
+	_help.visible = false
+	return p
+
+var _upd_tag := ""
+func update_found(url: String, tag: String) -> void:
+	_upd_url = url; _upd_tag = tag
+	if _upd == null: return
+	_upd.text = "في نسخة جديدة %s — نزّلها" % tag.trim_prefix("native-v")
+	_upd.visible = true
+
+# ------------------------------------------------------------------ الشخصية
+func _nav(p: Control, title: String, next: String, on_next: Callable) -> Button:
+	var r: float = _vs.x - hud.SAFE_X
+	UiKit.put(p, UiKit.bold(UiKit.label(title, 38, UiKit.GOLD), hud.font), Rect2(r - 560, hud.SAFE_Y - 6, 560, 62))
+	var b := UiKit.button("رجوع", false, 24)
+	b.pressed.connect(back)
+	UiKit.put(p, b, Rect2(hud.SAFE_X, hud.SAFE_Y + 8, 140, 62))
+	var n := UiKit.button(next, true, 30)
+	n.pressed.connect(on_next)
+	UiKit.put(p, n, Rect2(r - 400, _vs.y - hud.SAFE_Y - 88, 400, 78))
+	return n
+
+func _char_page() -> Control:
+	var p := _page()
+	_nav(p, "اختار شخصيتك", "التالي: مكان البداية", func(): show_step(PLACE))
+	var r: float = _vs.x - hud.SAFE_X
+	var ch: Dictionary = CHARACTERS[character]
+	UiKit.put(p, UiKit.bold(UiKit.label(ch["name"], 36), hud.font, 0.6), Rect2(r - 560, 98, 560, 56))
+	var ls: PackedStringArray = ch["desc"].split("\n")
+	for i in ls.size(): UiKit.put(p, UiKit.label(ls[i], 22, Color(UiKit.SAND, 0.92)), Rect2(r - 560, 154 + i * 38, 560, 38))
+	for i in CHARACTERS.size():
+		var c: Dictionary = CHARACTERS[i]
+		var locked: bool = c.get("locked", false)
+		var b := UiKit.button("", false)
+		b.disabled = locked
+		if i == character:
+			var sb := UiKit.box(Color(0.35, 0.19, 0.08, 0.92), UiKit.GOLD, 18, 4)
+			for k in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(k, sb)
+		UiKit.put(p, b, Rect2(r - 176 - i * 192, 278, 176, 250))
+		if locked:
+			UiKit.put(b, UiKit.label("؟", 84, Color(UiKit.SAND, 0.28), HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 34, 176, 130))
+		else:
+			var t := TextureRect.new()
+			t.texture = load(c["pic"]) if ResourceLoader.exists(c["pic"]) else null
+			t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			UiKit.put(b, t, Rect2(8, 8, 160, 184))
+			b.pressed.connect(func(): character = i; _rebuild())
+		UiKit.put(b, UiKit.label(c["name"], 24, Color(UiKit.SAND, 0.5) if locked else UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 198, 176, 44))
+	return p
+
+# ------------------------------------------------------------------ المكان
+func _place_page() -> Control:
+	var p := _page()
+	_go = _nav(p, "تبدا من وين؟", "", _start)
+	var r: float = _vs.x - hud.SAFE_X
+	for i in GROUPS.size():
+		var g: Array = GROUPS[i]
+		var b := UiKit.button(g[1], false, 25)
+		b.pressed.connect(func(): _pick_group(g[0]))
+		UiKit.put(p, b, Rect2(r - 176 - i * 188, 104, 176, 60))
+		_tabs[g[0]] = b
+	for g in GROUPS:
+		var n := 0
+		for s in WorldData.start_places():
+			if s["group"] != g[0]: continue
+			var b := UiKit.button("", false)
+			b.pressed.connect(func(): _pick(s))
+			UiKit.put(p, b, Rect2(r - 272 - (n % 2) * 284, 176 + (n / 2) * 88, 272, 78))
+			UiKit.put(b, UiKit.label(s["name"], 24), Rect2(12, 6, 248, 38))
+			UiKit.put(b, UiKit.label(s["sub"], 16, Color(UiKit.SAND, 0.7)), Rect2(12, 42, 248, 28))
+			_cards[s["id"]] = [b, s]
+			n += 1
+	_map = Control.new()
+	var ms := minf(_vs.y - 190.0, r - 580.0 - hud.SAFE_X)
+	UiKit.put(p, _map, Rect2(hud.SAFE_X + maxf(0.0, (r - 580.0 - hud.SAFE_X - ms) * 0.5), 96, ms, ms))
+	_map.clip_contents = true
+	_map.draw.connect(_draw_map)
+	_map.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: _tap_map(e.position))
+	_place_info = UiKit.label("", 21, UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER)
+	UiKit.put(p, _place_info, Rect2(_map.position.x, _map.position.y + ms + 8, ms, 40))
+	_busy = UiKit.label("", 40, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_busy.add_theme_stylebox_override("normal", UiKit.box(Color(0.08, 0.04, 0.02, 0.94)))
+	UiKit.put(p, _busy, Rect2(Vector2.ZERO, _vs))
+	_busy.visible = false
+	_pick(place if not place.is_empty() else WorldData.start_places()[0])
+	return p
+
+func _pick_group(g: String) -> void:
+	for s in WorldData.start_places():
+		if s["group"] == g: _pick(s); return
+
+func _pick(s: Dictionary) -> void:
+	place = s; group = s["group"]
+	for g in _tabs: UiKit.style(_tabs[g], g == group)
+	for id in _cards:
+		var b: Button = _cards[id][0]
+		b.visible = _cards[id][1]["group"] == group
+		if id == s["id"]:
+			var sb := UiKit.box(Color(0.42, 0.23, 0.09, 0.95), UiKit.GOLD, 16, 4)
+			for k in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(k, sb)
+		else: UiKit.style(b, false)
+	_go.text = "ابدأ من " + str(s["name"])
+	_go.add_theme_font_size_override("font_size", 30 if _go.text.length() < 22 else 25)
+	_place_info.text = "إبلك هنا" if s["id"] == "home" else "جمل من إبلك بيستناك هناك"
+	_map.queue_redraw()
+
+func _map_k() -> float: return _map.size.x / (WorldData.max_x - WorldData.min_x)
+func _on_map(w: Vector2) -> Vector2: return (w - Vector2(WorldData.min_x, WorldData.min_z)) * _map_k()
+
+func _tap_map(p: Vector2) -> void:
+	var best := {}
+	var bd := 44.0
+	for s in WorldData.start_places():
+		var d := _on_map(s["pos"]).distance_to(p)
+		if d < bd: bd = d; best = s
+	if not best.is_empty(): _pick(best)
+
+func _draw_map() -> void:
+	var sz := _map.size
+	if hud.map_tex: _map.draw_texture_rect(hud.map_tex, Rect2(Vector2.ZERO, sz), false)
+	for r in WorldData.roads:
+		if r["kind"] == "lane" or r["kind"] == "town_street": continue
+		var out := PackedVector2Array()
+		for q in r["pts"]: out.append(_on_map(q))
+		_map.draw_polyline(out, Color(Hud.ROAD_COL[r["kind"]], 0.8), 1.6 if r["kind"] == "arterial" else 1.0)
+	for s in WorldData.start_places():
+		var q := _on_map(s["pos"])
+		if s["group"] == group and s["id"] != place["id"]:
+			_map.draw_circle(q, 7, UiKit.INK); _map.draw_circle(q, 5, UiKit.SAND)
+		elif s["group"] != group: _map.draw_circle(q, 3, Color(UiKit.SAND, 0.55))
+	var at := _on_map(place["pos"])
+	_map.draw_arc(at, 12.0 + 5.0 * sin(_t * 3.0), 0, TAU, 28, UiKit.GOLD, 2.0, true)
+	UiKit.pin(_map, at, 1.35)
+	_map.draw_string_outline(hud.font, Vector2(sz.x - 118, sz.y - 8), "© OpenStreetMap", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, UiKit.INK)
+	_map.draw_string(hud.font, Vector2(sz.x - 118, sz.y - 8), "© OpenStreetMap", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UiKit.SAND)
+	_map.draw_rect(Rect2(Vector2.ZERO, sz), Color(UiKit.GOLD, 0.8), false, 3)
+
+func _start() -> void:
+	if _busy.visible: return
+	_busy.text = "ماشين على %s..." % place["name"]
+	_busy.visible = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	begin.emit(place)
+
+# ------------------------------------------------------------------ الخلفية والكاميرا
+func _draw() -> void:
+	var w := _vs.x
+	var h := _vs.y
+	# تعتيم متدرّج من اليمين (مكان الكلام)
+	var dark := Color(0.09, 0.045, 0.02, 0.0)
+	var from := w * (0.36 if step != PLACE else 0.0)
+	var full := Color(0.09, 0.045, 0.02, 0.88)
+	draw_polygon(PackedVector2Array([Vector2(from, 0), Vector2(w, 0), Vector2(w, h), Vector2(from, h)]), PackedColorArray([dark if step != PLACE else Color(full, 0.7), full, full, dark if step != PLACE else Color(full, 0.7)]))
+	var r: float = w - hud.SAFE_X
+	if step == LOADING or step == TITLE:
+		UiKit.pattern(self, Vector2(r - 360, 288), 360)
+	else:
+		UiKit.pattern(self, Vector2(r - 560, hud.SAFE_Y + 62), 560, 9.0, 0.8)
+	if step == LOADING:
+		var y := h - 70.0
+		draw_style_box(UiKit.box(Color(0, 0, 0, 0.5), Color(UiKit.SAND, 0.4), 9), Rect2(r - 520, y, 520, 18))
+		if _bar > 0.02: draw_style_box(UiKit.box(UiKit.GOLD, Color.TRANSPARENT, 7), Rect2(r - 517, y + 3, 514 * _bar, 12))
+
+func _process(dt: float) -> void:
+	_t += dt
+	if hud.player == null or step == LOADING: return
+	var pl = hud.player
+	pl.herd.update(dt, pl.pos.x, pl.pos.z)          # القطيع بيتحرّك ورا الشاشة
+	pl.human.animate(dt, 0.0)
+	var cam: Camera3D = pl.cam
+	var want: Vector3
+	var look: Vector3
+	if step == CHARACTER:
+		var a := 0.8                                # الشمس على وشو
+		var f := Vector3(sin(a), 0, cos(a))
+		var side := Vector3(f.z, 0, -f.x)           # الراعي في النص الشمال من الشاشة
+		pl.human.rotation.y = a + 0.35 + _spin + sin(_t * 0.4) * 0.25
+		want = pl.pos + f * 4.3 + Vector3(0, 1.45, 0)
+		look = pl.pos + Vector3(0, 1.02, 0) + side * 1.15
+	else:
+		var a := _t * 0.045 + 0.9
+		var mid: Vector3 = pl.pos + Vector3(4, 0, -2)
+		want = mid + Vector3(sin(a) * 19.0, 5.2, cos(a) * 19.0)
+		look = mid + Vector3(0, 1.8, 0)
+	want.y = maxf(want.y, WorldData.get_height(want.x, want.z) + 0.8)
+	cam.position = cam.position.lerp(want, 1.0 - exp(-dt * 3.0))
+	cam.look_at(look)
+	if step == PLACE and Engine.get_process_frames() % 3 == 0: _map.queue_redraw()

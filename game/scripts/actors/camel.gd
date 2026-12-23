@@ -48,6 +48,8 @@ var ridden := false:
 	set(v):
 		ridden = v
 		_on_ridden(v)
+var lag := 0.0           # وقت متجمّع من آخر حركة للعضام (Herd)
+var skip := 0
 var rideable := true     # الحوار ما بيتركب
 var owner_id := "camp"   # "player" = جمل الراعي
 

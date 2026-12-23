@@ -1,0 +1,88 @@
+class_name RoadGraph
+extends RefCounted
+## شبكة كل الدروب (طرق + شوارع + أزقة) لحساب أقصر درب بين نقطتين — بيستعملها NavGuide.
+## نقطة كل STEP متر على كل شارع، والشوارع اللي نقاطها قريبة من بعض (تقاطع) بتتوصّل.
+
+const STEP := 12.0
+const JOIN := 10.0            # تقاطع خطين نقاطهم كل 12 م: أبعد نقطتين 8.5 م
+const END_JOIN := 26.0        # راس الزقاق بيقيف قبل نص الشارع
+const COST := {"lane": 1.25, "town_street": 1.05}
+
+var star := AStar2D.new()
+var _cells := {}
+var ms := 0
+
+func build(W) -> void:
+	var t0 := Time.get_ticks_msec()
+	var road_of := PackedInt32Array()
+	var ends: Array = []
+	for ri in W.roads.size():
+		var r: Dictionary = W.roads[ri]
+		var pts: PackedVector2Array = WorldData.densify(r["pts"], STEP)
+		var first := star.get_available_point_id() if road_of.is_empty() else road_of.size()
+		for i in pts.size():
+			var id := first + i
+			star.add_point(id, pts[i], COST.get(r["kind"], 1.0))
+			road_of.append(ri)
+			if i > 0: star.connect_points(id - 1, id)
+			var k := _cell(pts[i])
+			if not _cells.has(k): _cells[k] = PackedInt32Array()
+			_cells[k].append(id)
+		ends.append(first); ends.append(first + pts.size() - 1)
+	for id in road_of.size():
+		var p := star.get_point_position(id)
+		for o in _near(p):
+			if o > id and road_of[o] != road_of[id] and star.get_point_position(o).distance_squared_to(p) <= JOIN * JOIN: star.connect_points(id, o)
+	for id: int in ends:
+		var p := star.get_point_position(id)
+		var best := -1
+		var bd := END_JOIN
+		for o in _near(p):
+			if road_of[o] == road_of[id]: continue
+			var d := star.get_point_position(o).distance_to(p)
+			if d < bd: bd = d; best = o
+		if best >= 0: star.connect_points(id, best)
+	ms = Time.get_ticks_msec() - t0
+
+func _cell(p: Vector2) -> Vector2i: return Vector2i((p / 32.0).floor())
+func _near(p: Vector2) -> PackedInt32Array:
+	var c := _cell(p)
+	var out := PackedInt32Array()
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			if _cells.has(c + Vector2i(dx, dy)): out.append_array(_cells[c + Vector2i(dx, dy)])
+	return out
+
+static func length(p: PackedVector2Array) -> float:
+	var s := 0.0
+	for i in range(1, p.size()): s += p[i].distance_to(p[i - 1])
+	return s
+
+## الدرب من a لـ b: بالشوارع، أو خط مستقيم في الخلا لو أقصر وما فيهو بيوت (الجمل بيمشي في أي حتة)
+func path(W, a: Vector2, b: Vector2) -> PackedVector2Array:
+	var direct := PackedVector2Array([a, b])
+	var dl := a.distance_to(b)
+	var ids := star.get_id_path(star.get_closest_point(a), star.get_closest_point(b)) if star.get_point_count() > 0 else PackedInt64Array()
+	var clear := true
+	var n := int(dl / 8.0)
+	for i in range(1, n):
+		var q := a.lerp(b, float(i) / n)
+		if W.in_town(q.x, q.y, 1.0): clear = false; break
+	if ids.is_empty(): return direct
+	var road := PackedVector2Array([a])
+	for id in ids: road.append(star.get_point_position(id))
+	# ما نرجع لورا عشان نصل أول نقطة: نبدأ من أقرب مكان في الخط
+	road = _trim_start(road)
+	road.reverse()
+	road[0] = b if road[0].distance_to(b) < 0.1 else road[0]
+	if road[0] != b: road.insert(0, b)
+	road = _trim_start(road)
+	road.reverse()
+	if clear and dl * 1.15 < length(road): return direct
+	return road
+
+static func _trim_start(p: PackedVector2Array) -> PackedVector2Array:
+	if p.size() < 3: return p
+	var q := Geometry2D.get_closest_point_to_segment(p[0], p[1], p[2])
+	p[1] = q
+	return p

@@ -12,9 +12,11 @@ func rr(a: float, b: float) -> float: return R.randf_range(a, b)
 func spawn() -> void:
 	R.seed = 99
 	var W = WorldData
+	# الجمل القديم (Poly by Google) احتياط بس: لو ملف البشاري مافي، أو --oldcamels للمقارنة
+	var old := not BishariCamel.available() or DebugShot.args.has("oldcamels")
 	for c in W.camps:
 		var pen: Dictionary = c["pen"]
-		var n: int = c.get("camels", 5)
+		var n: int = c.get("camels", 5) if old else 0
 		for i in n:
 			var cm := Camel.new(R.randi())
 			var s := rr(0.9, 1.1)
@@ -33,9 +35,7 @@ func spawn() -> void:
 	var gm := Props.goat()
 	var mats: Array = []
 	for hex in ["f2ece0", "2a2420", "8a5a36", "d8c8a8"]:
-		var m: StandardMaterial3D = MeshKit.material().duplicate()
-		m.albedo_color = Color(hex)
-		mats.append(m)
+		mats.append(Looks.surface(Color(hex), 0.7, 0.0, 0.0))
 	var homes: Array = []
 	for v in W.villages: homes.append([v["x"], v["z"], float(v["r"]) * 0.6, 6])
 	for c in W.camps: homes.append([c["x"], c["z"], 16.0, c.get("goats", 8)])
@@ -52,18 +52,18 @@ func spawn() -> void:
 			add_child(mi)
 			goats.append({"node": mi, "home": Vector3(h[0], 0, h[1]), "range": h[2], "speed": rr(1.2, 2), "wait": rr(0, 4), "target": null, "bob": R.randf() * 6})
 
-	_spawn_bishari()
+	_spawn_bishari(old)
 
-## الجمال البشارية جنب إبل كل فريق (العدد من world.json). ليها عشوائية براها عشان أماكن الباقين ما تتغيّر.
+## كل إبل اللعبة بشارية (العدد من world.json: camels + bishari). ليها عشوائية براها عشان أماكن الباقين ما تتغيّر.
 ## إبل الراعي بتمشي على الألوان بالترتيب عشان يكون فيها تنوّع أكيد؛ وفي كل فريق حوار واحد.
-func _spawn_bishari() -> void:
+func _spawn_bishari(old: bool) -> void:
 	if not BishariCamel.available() or DebugShot.args.has("nobishari"): return   # --nobishari لقياس الأداء
 	var B := RandomNumberGenerator.new()
 	B.seed = 2412
 	var camp_i := 0
 	for c in WorldData.camps:
 		var pen: Dictionary = c["pen"]
-		var n: int = c.get("bishari", 0)
+		var n: int = int(c.get("bishari", 0)) + (0 if old else int(c.get("camels", 0)))
 		for i in n:
 			var calf := i == n - 1 and n > 2
 			var number := camp_i * 100 + i
@@ -140,7 +140,14 @@ func update(dt: float, px: float, pz: float) -> void:
 		if absf(c.position.x - px) > 200 or absf(c.position.z - pz) > 200: continue
 		var moving := _wander(c, dt)
 		if c is BishariCamel: _keep_apart(c, dt)
-		c.step(dt, c.speed if moving else 0.0)
+		# البعيد بنحرّك عضامو كل كم فريم (العين ما بتفرق، والتلفون بيرتاح)
+		c.lag += dt
+		c.skip -= 1
+		if c.skip <= 0:
+			var far := maxf(absf(c.position.x - px), absf(c.position.z - pz))
+			c.skip = 1 if far < 18.0 else (3 if far < 60.0 else 6)
+			c.step(c.lag, c.speed if moving else 0.0)
+			c.lag = 0.0
 		c.position.y = W.get_height(c.position.x, c.position.z)
 	for g in goats:
 		var n: Node3D = g["node"]

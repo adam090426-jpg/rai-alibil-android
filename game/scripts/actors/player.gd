@@ -63,6 +63,38 @@ func place_at(x: float, z: float) -> void:
 	cam.position = pos + Vector3(6, 4, 6)
 	herd.update(0.0, x, z)
 
+## بداية من مكان مختار: نقطة فاضية (برّه الحيطان والخيران والحيشان)، وجمل من إبل الراعي واقف جنبها
+func start_at(place: Dictionary) -> void:
+	var c: Vector2 = place["pos"]
+	var p := _free_near(c, 0.6)
+	pos = Vector3(p.x, 0, p.y)
+	if place["id"] != "home":
+		for cm in herd.camels:
+			if cm.owner_id != "player" or not cm.rideable: continue
+			var q := _free_near(p + Vector2(2.6, 1.2), 1.3, 1.8)
+			cm.position = Vector3(q.x, WorldData.get_height(q.x, q.y), q.y)
+			cm.home = cm.position; cm.range_r = 1.5; cm.target = null; cm.wait = 40.0
+			break
+	place_at(p.x, p.y)
+	yaw = atan2(p.x - c.x, p.y - c.y) if p.distance_to(c) > 3.0 else PI * 0.25
+	heading = yaw + PI
+
+func _free_near(c: Vector2, r: float, from := 0.0) -> Vector2:
+	var W = WorldData
+	for i in 700:
+		var d := from + sqrt(float(i)) * 3.2
+		var a := i * 2.39996
+		var q := c + Vector2(cos(a), sin(a)) * d
+		if not W.in_play(q.x, q.y) or W.khor_dist(q.x, q.y) < 14.0 or W.in_hafir(q.x, q.y, 3.0): continue
+		if W.plot_at(q.x, q.y).z < 0.0 and not W.rect_sd(q.x, q.y, W.market) < 0.0: continue
+		var ok := true
+		for t in [Vector2.ZERO, Vector2(1.4, 0), Vector2(-1.4, 0), Vector2(0, 1.4), Vector2(0, -1.4)]:      # فسحة حواليهو
+			var v := Vector3(q.x + t.x, 0, q.y + t.y)
+			var w: Vector3 = Collision.collide(v, r)
+			if Vector2(w.x - v.x, w.z - v.z).length() > 0.01: ok = false; break
+		if ok: return q
+	return c
+
 # ------------------------------------------------------------------ إدخال الـ PC
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.device != InputEvent.DEVICE_ID_EMULATION:

@@ -20,6 +20,7 @@ var load_r := 650.0
 var budget_us := 5000
 var _stream_t := 0.0
 var district: DistrictBuilder
+var stadium: StadiumBuilder
 
 func rr(a: float, b: float) -> float: return R.randf_range(a, b)
 func rand() -> float: return R.randf()
@@ -69,6 +70,7 @@ func build(start: Vector2) -> void:
 	add_child(far)
 	_make_scatters()
 	district = DistrictBuilder.new(self)
+	stadium = StadiumBuilder.new(self)
 	_build_signs()
 	_build_villages()
 	_build_camps()
@@ -191,6 +193,7 @@ func _build_tile(k: Vector2i, sync: bool) -> void:
 	var col_on := not collided.has(k)
 	await _tile_vegetation(k, node, sync, t0)
 	await district.build_tile(k, node, col_on, sync)
+	stadium.build_tile(k, node, col_on)
 	if live.has(k): live[k].queue_free()
 	add_child(node)
 	live[k] = node
@@ -271,7 +274,7 @@ func _make_scatters() -> void:
 		"rock": Scatter.new(Props.rock(), 400, far + 80, true),
 		"tukul": Scatter.new(Props.tukul(), 400, far + 40, true),
 		"rakuba": Scatter.new(Props.rakuba(), 400, 300, true),
-		"stallRoof": Scatter.new(Props.stall_roof(), 400, 300, true),
+		"stallRoof": Scatter.new(Props.stall_roof(), 400, 300, true, Looks.surface(Color.WHITE, 0.8, 0.0, 0.0)),
 		"stallPosts": Scatter.new(Props.stall_posts(), 400, 300, true),
 		"stick": Scatter.new(Props.stick(), 200, 220, true),
 		"well": Scatter.new(Props.well(), 400, 300, true),
@@ -288,7 +291,7 @@ func _make_scatters() -> void:
 		"mosque": Scatter.new(Props.mosque(), 400, far + 120, true),
 		"tank": Scatter.new(Props.tank(), 400, far + 120, true),
 		"shops": Scatter.new(Props.shops(), 400, far + 40, true),
-		"matHut": Scatter.new(Props.mat_hut(), 400, far + 40, true),
+		"matHut": Scatter.new(Props.mat_hut(), 400, far + 40, true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
 		"stubble": Scatter.new(Props.stubble(), 120, 170, false, Looks.foliage(0.05, 1.0, 0.5)),
 		"sesame": Scatter.new(Props.sesame(), 200, 320, true),
 		"trough": Scatter.new(Props.trough(), 400, 250, true),
@@ -301,7 +304,7 @@ func _tint() -> Color: return lin_hsl(0.08, 0.12, rr(0.86, 1.0))
 func _single(mesh: Mesh, pos: Vector3, ry: float) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.material_override = MeshKit.material()
+	mi.material_override = Looks.surface()
 	mi.position = pos
 	mi.rotation.y = ry
 	add_child(mi)
@@ -359,7 +362,7 @@ func _sign(text: String, x: float, z: float, ry: float) -> void:
 	k.box(Vector3(3.0, 0.82, 0.09), Color("f2ead8"), MeshKit.T(Vector3(0, 2.4, 0)))
 	k.box(Vector3(2.9, 0.72, 0.1), Color("2f6a46"), MeshKit.T(Vector3(0, 2.4, 0)))
 	for s in [-1.3, 1.3]: k.cyl(0.06, 0.06, 2.4, 5, Color("777777"), MeshKit.T(Vector3(s, 1.2, 0)))
-	var mi := MeshInstance3D.new(); mi.mesh = k.commit(); mi.material_override = MeshKit.material()
+	var mi := MeshInstance3D.new(); mi.mesh = k.commit(); mi.material_override = Looks.surface()
 	root.add_child(mi)
 	for side in [0.0, PI]:
 		var lb := Label3D.new()

@@ -42,7 +42,7 @@ void fragment() {
 		col *= mix(0.62, 1.22, t.r);
 		ALPHA = t.a;
 		// بالبعد الـ mipmaps بتخفف الألفا → نقلل حد القص عشان الشجرة ما «تتفرتق»
-		ALPHA_SCISSOR_THRESHOLD = mix(0.5, 0.22, clamp(length(VERTEX) / 140.0, 0.0, 1.0));
+		ALPHA_SCISSOR_THRESHOLD = mix(0.5, 0.3, clamp(length(VERTEX) / 140.0, 0.0, 1.0));
 		// النورمال الكروية لازم تفضل لبرّه من الوشين (عشان ما في جنب مظلم)
 		if (!FRONT_FACING) NORMAL = -NORMAL;
 	} else if (!FRONT_FACING) {

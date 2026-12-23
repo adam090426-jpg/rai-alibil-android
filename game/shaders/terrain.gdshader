@@ -1,12 +1,13 @@
 // الأرض: لون الرؤوس (من WorldData) + تفاصيل بإحداثيات العالم (ما بتتمطط أبداً) + طبقات حسب نوع الأرض:
 //   UV.x  = حشيش ناشف   UV.y  = قاع الخور/الوادي (حصى ورمل)
 //   UV2.x = تراب الطريق UV2.y = صخر الجبل
-// التفاصيل بتختفي بالبعد (عشان الأفق يكون نضيف وما في «رجفة»). detail=1: نورمال دقيقة + صخر ثلاثي الاتجاه.
+// التفاصيل بتختفي بالبعد (عشان الأفق يكون نضيف وما في «رجفة»). detail=1: صخر ثلاثي الاتجاه للمنحدرات.
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled;
 
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D grain_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D ground_tex : filter_linear_mipmap, repeat_enable;   // detail_ground.png: سطوع، حصى، نورمال
 uniform int detail = 1;
 uniform float fade_start = 35.0;
 uniform float fade_end = 140.0;
@@ -33,7 +34,6 @@ float tri(vec3 p, vec3 n, float s) {
 void fragment() {
 	float dist = length(VERTEX);
 	float near = 1.0 - smoothstep(fade_start, fade_end, dist);        // 1 قريب، 0 بعيد
-	float mid_f = 1.0 - smoothstep(fade_start * 2.0, fade_end * 2.2, dist);
 	float grass = UV.x;
 	float khor = UV.y;
 	float path = UV2.x;
@@ -42,52 +42,47 @@ void fragment() {
 
 	vec3 base = to_linear(COLOR.rgb);
 	vec2 p = wpos.xz;
-	float big = texture(noise_tex, p * 0.012).r;
-	float mid = texture(noise_tex, p * 0.09 + 0.37).r;
-	float fine = texture(grain_tex, p * 0.55).r;
+	float big = texture(noise_tex, p * 0.011).r;
+	float mid = texture(noise_tex, p * 0.083 + 0.37).r;
+	// الملمس الحقيقي بمقاسين ملفوفين (عشان التكرار ما يبين): 2.6 م و 9 م
+	vec4 a = texture(ground_tex, p * 0.385);
+	vec4 b = texture(ground_tex, vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * 0.111);
+	float fine = a.r;
 	float steep = smoothstep(0.18, 0.5, slope) * float(detail);
 	if (steep > 0.01) fine = mix(fine, tri(wpos, wnor, 0.45), steep);
-	// الطريق والقاع أنعم شوية
-	float fine_amt = 0.22 * (1.0 - path * 0.6);
-	float d = 1.0 + (big - 0.5) * 0.26 + (mid - 0.5) * 0.28 * mid_f + (fine - 0.5) * fine_amt * near;
-	vec3 col = base * d;
-	col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.7) * 0.92;
 
-	// حشيش ناشف: خطوط قش في اتجاه الهوا
-	float straw = texture(grain_tex, p * vec2(0.9, 0.22) + 0.13).r;
-	float straw_m = smoothstep(0.42, 0.7, straw) * grass * near;
-	col = mix(col, col * vec3(1.22, 1.14, 0.9), straw_m * 0.55);
+	// لون التربة: مناطق رمل فاتح ومناطق طين، من غير برتقالي صارخ
+	vec3 col = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, 0.60) * vec3(1.20, 1.20, 1.30);
+	col *= mix(vec3(0.86, 0.84, 0.84), vec3(1.14, 1.12, 1.06), smoothstep(0.32, 0.68, big * 0.6 + mid * 0.4));
+	float amt = 1.0 - path * 0.35;
+	col *= 1.0 + (b.r - 0.5) * (1.0 - b.g) * 0.6 * mix(0.4, 1.0, near) * amt + (fine - 0.5) * 1.0 * near * amt;
+	// حصى: رمادي وبني، أكتر في بقع معيّنة، وفي الخور والجبل
+	float where = clamp(smoothstep(0.5, 0.66, mid) + khor * 0.8 + rock * 0.8, 0.0, 1.0) * (1.0 - path * 0.8);
+	float peb = a.g * where * near;
+	col = mix(col, vec3(0.30, 0.235, 0.18) * (0.55 + fine * 1.1), peb * 0.85);
+	float peb2 = b.g * max(khor, rock) * mix(0.4, 1.0, near);
+	col = mix(col, vec3(0.33, 0.28, 0.23) * (0.5 + b.r), peb2 * 0.7);
 
-	// قاع الخور: رمل فاتح + حصى بمقاسين + تموج خفيف
+	// حشيش ناشف: قش على الأرض
+	float straw_m = smoothstep(0.44, 0.66, b.r * 0.6 + mid * 0.4) * grass;
+	col = mix(col, vec3(0.42, 0.32, 0.15) * (0.55 + fine * 0.9), straw_m * 0.5);
+
+	// قاع الخور: رمل فاتح وتموج خفيف
 	if (khor > 0.01) {
-		float g1 = smoothstep(0.7, 0.78, texture(grain_tex, p * 0.36 + 0.21).r);
-		float g2 = smoothstep(0.74, 0.8, texture(grain_tex, p * 1.3 + 0.7).r);
 		float ripple = sin(p.x * 0.55 + p.y * 0.35 + big * 9.0) * 0.5 + 0.5;
-		vec3 sand = col * (1.0 + 0.06 * ripple * near);
-		sand = mix(sand, sand * vec3(0.72, 0.68, 0.64), g1 * 0.55 * near);
-		sand = mix(sand, sand * 1.28, g2 * 0.4 * near);
-		col = mix(col, sand, khor);
+		col = mix(col, col * (1.06 + 0.1 * ripple * near), khor);
 	}
-	// تراب الطريق: حبيبات أفتح
-	col = mix(col, col * (1.04 + (fine - 0.5) * 0.12), path * 0.6);
-
-	// حصى صغير عام
-	float peb = smoothstep(0.72, 0.8, texture(grain_tex, p * 0.21 + 0.5).r);
-	col = mix(col, col * 1.32 + vec3(0.02, 0.015, 0.01), peb * 0.3 * near * (1.0 - khor));
 	// الجبال: أغمق ومحببة
 	col *= 1.0 - smoothstep(0.15, 0.6, slope) * 0.22 * (0.7 + fine * 0.6);
 	col = mix(col, col * vec3(0.95, 0.96, 1.0) * (0.85 + fine * 0.3), rock * 0.5);
 	ALBEDO = col;
 
-	// نورمال دقيقة (تراب وحصى) — قريب بس
-	if (detail == 1 && near > 0.01) {
-		float e = 0.35;
-		float h0 = texture(grain_tex, p * 0.55).r;
-		float hx = texture(grain_tex, (p + vec2(e, 0.0)) * 0.55).r;
-		float hz = texture(grain_tex, (p + vec2(0.0, e)) * 0.55).r;
-		float k = (0.9 + khor * 1.2 + rock * 0.8 - path * 0.5) * near;
-		vec3 n = normalize(wnor + vec3(h0 - hx, 0.0, h0 - hz) * k);
-		NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	// نورمال من نفس الصورة (من غير قراءة زيادة): الحبيبات والحصى بتمسك الضوء
+	if (near > 0.01) {
+		vec2 nb = b.ba - 0.5;
+		nb = vec2(nb.x * 0.8 + nb.y * 0.6, -nb.x * 0.6 + nb.y * 0.8);
+		vec2 n2 = ((a.ba - 0.5) * (0.7 + where * 0.7) + nb * (1.0 - b.g) * 0.5) * near * (1.0 - path * 0.4);
+		NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wnor + vec3(n2.x, 0.0, n2.y)), 0.0)).xyz);
 	}
 	ROUGHNESS = 1.0;
 }

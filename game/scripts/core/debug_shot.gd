@@ -15,8 +15,13 @@ func _ready() -> void:
 			args[kv[0]] = kv[1] if kv.size() > 1 else "1"
 
 func on_world_ready(main: Node) -> void:
+	if args.has("marketdump"): FacilityShots.dump_market(main, args["marketdump"]); return
+	if args.has("stadiumtest"): FacilityShots.stadium_test(main); return
+	if args.has("districtshots"): FacilityShots.district_shots(main, args["districtshots"]); return
 	if args.has("touchtest"): _touch_test(main); return
 	if args.has("cameltest"): _camel_test(main); return
+	if args.has("menutest"): _menu_test(main); return
+	if args.has("navtest"): _nav_test(main); return
 	if args.has("lanetest"): _lane_test(main); return
 	if args.has("costtest"): _cost_test(main); return
 	if args.has("maptest"): _map_test(main); return
@@ -28,7 +33,12 @@ func on_world_ready(main: Node) -> void:
 	var hud = main.hud
 	var pl = main.player
 	if args.has("title"): return
+	if args.has("menu"):                 # --menu=title | char | place (مع --place=market مثلاً)
+		for s in WorldData.start_places(): if s["id"] == args.get("place", ""): hud.menu.place = s
+		hud.menu._rebuild()
+		hud.menu.show_step({"title": 1, "char": 2, "place": 3}[args["menu"]]); return
 	hud.start_game()
+	if args.has("clean"): hud.root.visible = false
 	if args.has("pos"):
 		var p: PackedStringArray = args["pos"].split(",")
 		pl.place_at(float(p[0]), float(p[1]))
@@ -43,6 +53,14 @@ func on_world_ready(main: Node) -> void:
 			for c in pl.herd.camels: if c is BishariCamel: pl.near_camel = c; break
 		pl.toggle_mount()
 		if args.has("pos"): pl.ride.position = pl.pos   # الجمل نفسه ينتقل للمكان المطلوب (للاختبار برّه الزريبة)
+	if args.has("nav"):                  # --nav=x,z : وجهة
+		var q: PackedStringArray = args["nav"].split(",")
+		hud.guide.set_dest(Vector2(float(q[0]), float(q[1])), WorldData.place_name(float(q[0]), float(q[1])))
+		if args.has("along"):                 # --along=60 : ننزل على الدرب بعد 60 متر ونبصّ قدام
+			var at: Vector2 = hud.guide.point_at(float(args["along"]))
+			var dv: Vector2 = hud.guide.point_at(float(args["along"]) + 6.0) - at
+			main.world.load_around(at); main.player.place_at(at.x, at.y)
+			main.player.heading = atan2(dv.x, dv.y); main.player.yaw = main.player.heading + PI
 	if args.has("map"):
 		for i in maxi(1, int(args["map"])): hud.toggle_map()
 	if args.has("walk"): hud.joy = Vector2(0, 1)
@@ -61,7 +79,12 @@ func _process(dt: float) -> void:
 	_frames -= 1
 	if _frames == 0:
 		var img := get_viewport().get_texture().get_image()
-		img.save_png(_path)
+		if args.has("crop"):               # --crop=x,y,w,h (من 0 لـ 1)
+			var c: PackedStringArray = args["crop"].split(",")
+			var iz := Vector2(img.get_size())
+			img = img.get_region(Rect2i(Rect2(float(c[0]) * iz.x, float(c[1]) * iz.y, float(c[2]) * iz.x, float(c[3]) * iz.y)))
+		if _path.ends_with(".jpg"): img.save_jpg(_path, 0.86)
+		else: img.save_png(_path)
 		print("shot saved: ", _path)
 		get_tree().quit()
 
@@ -151,12 +174,36 @@ func _touch_test(main: Node) -> void:
 	# 5) الخريطة
 	var mc: Vector2 = hud.minimap.get_global_rect().get_center()
 	_t(4, mc, true); _t(4, mc, false); await _wait(0.05)
-	_ok("minimap tap with joystick held", hud.map_mode == 1)
-	mc = hud.minimap.get_global_rect().get_center()
-	_t(4, mc, true); _t(4, mc, false); await _wait(0.05)
-	_t(4, mc, true); _t(4, mc, false); await _wait(0.05)
-	_ok("minimap cycles back", hud.map_mode == 0)
+	_ok("minimap tap with joystick held opens the big map", hud.map_mode == 1 and hud.big.visible)
+	_ok("opening the map lets go of the joystick", hud.joy == Vector2.ZERO)
 	_t(0, j0, false); await _wait(0.1)
+	for b: Button in hud.big._buttons:
+		if b.visible: _ok("map button inside screen: " + b.text, Rect2(Vector2.ZERO, vs).encloses(Rect2(b.position, b.size)))
+	# لمسة = وجهة
+	var tp := Vector2(vs.x * 0.36, vs.y * 0.6)
+	var want: Vector2 = hud.big.to_world(tp)
+	_t(4, tp, true); _t(4, tp, false); await _wait(0.1)
+	_ok("tap sets a destination there", hud.guide.has_dest and hud.guide.dest.distance_to(want) < 40.0 / hud.big.ppm, "%.0f m away" % hud.guide.dest.distance_to(want))
+	_ok("a route is drawn", hud.guide.route.size() >= 2)
+	# سحب = تحريك، من غير وجهة جديدة
+	var d0: Vector2 = hud.guide.dest
+	var c0: Vector2 = hud.big.c
+	_t(4, tp, true); await _wait(0.03)
+	for k in 5: _d(4, tp + Vector2(30 * (k + 1), 0), Vector2(30, 0)); await _wait(0.02)
+	_t(4, tp + Vector2(150, 0), false); await _wait(0.05)
+	_ok("drag pans the map and keeps the destination", hud.big.c.x < c0.x - 50.0 and hud.guide.dest == d0)
+	# إصبعين = تقريب
+	var z0: float = hud.big.ppm
+	_t(4, tp, true); _t(5, tp + Vector2(100, 0), true); await _wait(0.03)
+	for k in 5: _d(5, tp + Vector2(100 + 30 * (k + 1), 0), Vector2(30, 0)); await _wait(0.02)
+	_t(4, tp, false); _t(5, tp + Vector2(250, 0), false); await _wait(0.05)
+	_ok("pinch zooms in", hud.big.ppm > z0 * 1.5 and hud.guide.dest == d0, "%.3f -> %.3f" % [z0, hud.big.ppm])
+	var bc: Vector2 = hud.big.close_btn.position + hud.big.close_btn.size / 2
+	_t(4, bc, true); _t(4, bc, false); await _wait(0.1)
+	_ok("close button closes the map", hud.map_mode == 0 and not hud.big.visible and hud.jump_btn.visible)
+	_ok("direction bar shows while playing", hud.guide_bar.visible)
+	_ok("direction bar clear of the minimap", hud.guide_bar.get_global_rect().position.x >= hud.minimap.get_global_rect().end.x)
+	hud.guide.clear()
 	_ok("joystick released", hud.joy == Vector2.ZERO and hud.joy_id == -1)
 	# 6) محاذاة الكاميرا: قطري (30°) بتلف بعد المهلة بس؛ على الجنب وناحية الكاميرا ما بتلف
 	var diag := Vector2(sin(0.5), cos(0.5)) * 70.0
@@ -199,8 +246,8 @@ func _camel_test(main: Node) -> void:
 	await _wait(1.0)
 	var mine: Array = pl.herd.camels.filter(func(c): return c is BishariCamel and c.owner_id == "player")
 	var all: Array = pl.herd.camels.filter(func(c): return c is BishariCamel)
-	_ok("bishari camels spawned", mine.size() == 6 and all.size() == 18, "%d / %d" % [mine.size(), all.size()])
-	_ok("old camels still there", pl.herd.camels.size() - all.size() == 17)
+	_ok("bishari camels spawned", mine.size() == 11 and all.size() == 35, "%d / %d" % [mine.size(), all.size()])
+	_ok("no old camels left", pl.herd.camels.size() == all.size())
 	var hides := {}
 	for c in mine: hides[c.hide_name] = true
 	_ok("my camels have different coats", hides.size() >= 5, str(hides.keys()))
@@ -211,7 +258,7 @@ func _camel_test(main: Node) -> void:
 	var was := {}
 	for m in pl.herd.camels: was[m] = m.position
 	await _wait(6.0)
-	_ok("the herd wanders", pl.herd.camels.any(func(m): return m is BishariCamel and m.position.distance_to(was[m]) > 0.5) and pl.herd.camels.any(func(m): return not m is BishariCamel and m.position.distance_to(was[m]) > 0.5))
+	_ok("the herd wanders", pl.herd.camels.any(func(m): return m.position.distance_to(was[m]) > 0.5))
 	pl.near_camel = c; pl.toggle_mount()
 	_ok("saddle appears when mounting", c._saddle.visible and c.ridden)
 	await _wait(0.8)
@@ -511,3 +558,114 @@ func _run_test(main) -> void:
 		if moving and pl.pos.distance_to(from) < 230.0: print("RUN   INVALID: blocked by a wall, moved only %d m" % pl.pos.distance_to(from))
 		print("RUN   now at %s, speed %.1f m/s, draws %d, tris %d" % [str(pl.pos.round()), pl.speed, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
 	get_tree().quit()
+
+## --navtest (بيشتغل --headless): الشبكة، الدروب بين كل الأماكن، ماشي صاح/غلط، الوصول، وأماكن البداية
+func _nav_test(main) -> void:
+	var W = WorldData
+	var pl = main.player
+	var hud = main.hud
+	var g: NavGuide = hud.guide
+	hud.start_game()
+	pl.set_process(false); g.set_process(false)
+	g.set_dest(Vector2(-916, 1560), "test")
+	print("graph: %d points, built in %d ms" % [g.graph.star.get_point_count(), g.graph.ms])
+	var P: Array = W.start_places()
+	_ok("places", P.size() == 17, str(P.size()))
+	var worst := 0.0; var bad := 0; var slow := 0
+	for a in P:
+		for b in P:
+			if a == b: continue
+			var t0 := Time.get_ticks_msec()
+			var r: PackedVector2Array = g.graph.path(W, a["pos"], b["pos"])
+			slow = maxi(slow, Time.get_ticks_msec() - t0)
+			var k: float = RoadGraph.length(r) / a["pos"].distance_to(b["pos"])
+			worst = maxf(worst, k)
+			if r[0].distance_to(a["pos"]) > 0.5 or r[r.size() - 1].distance_to(b["pos"]) > 0.5 or k > 2.6:
+				bad += 1; print("  odd route %s -> %s: x%.2f" % [a["name"], b["name"], k])
+	_ok("routes between all places", bad == 0, "longest detour x%.2f, slowest %d ms" % [worst, slow])
+	# نمشي على الدرب كلو من الفريق للسوق
+	pl.pos = Vector3(W.start_pos().x, 0, W.start_pos().y)
+	var got := [""]
+	g.arrived.connect(func(n): got[0] = n)
+	g.set_dest(Vector2(-916, 1560), "السوق")
+	var len0 := g.total()
+	pl.speed = 5.0
+	var prev := INF
+	var up := 0
+	var wrong := 0
+	for i in 2000:
+		if not g.has_dest: break
+		var q := g.point_at(g.at + 5.0)
+		var d := q - Vector2(pl.pos.x, pl.pos.z)
+		pl.heading = atan2(d.x, d.y); pl.pos = Vector3(q.x, 0, q.y)
+		g.step(0.2)
+		if g.has_dest:
+			if g.left_m > prev + 1.0: up += 1
+			if g.state != NavGuide.OK: wrong += 1
+			prev = g.left_m
+	_ok("walking the route arrives", got[0] == "السوق" and not g.has_dest, "%.0f m" % len0)
+	_ok("distance only goes down, always 'right way'", up == 0 and wrong == 0, "%d / %d" % [up, wrong])
+	# غلط: عكس الدرب، وبعدين برّه الدرب
+	pl.pos = Vector3(-1000, 0, 300)
+	g.set_dest(Vector2(-554, 1970), "الإستاد")
+	pl.pos = Vector3(g.point_at(200.0).x, 0, g.point_at(200.0).y); g.step(0.2)
+	var b2 := g.point_at(g.at - 20.0) - g.point_at(g.at)
+	pl.heading = atan2(b2.x, b2.y)
+	for i in 9: g.step(0.2)
+	_ok("walking backwards is noticed", g.state == NavGuide.BACK)
+	pl.speed = 0.0
+	var away := (g.point_at(g.at + 5.0) - g.point_at(g.at)).normalized()
+	pl.pos += Vector3(-away.y, 0, away.x) * 70.0
+	g.step(0.2)
+	var was_off := g.state == NavGuide.OFF_ROUTE or g.gap < NavGuide.OFF
+	for i in 16: g.step(0.2)
+	_ok("leaving the route makes a new one", was_off and g.state == NavGuide.OK and g.gap < 5.0, "reroutes %d" % g.reroutes)
+	g.clear()
+	# أماكن البداية
+	for s in P:
+		main.world.load_around(s["pos"])
+		pl.start_at(s)
+		var free: bool = Collision.collide(pl.pos, 0.5).distance_to(pl.pos) < 0.01
+		var near := false
+		for c in pl.herd.camels: if c.rideable and c.owner_id == "player" and c.position.distance_to(pl.pos) < 30.0: near = true
+		_ok("start: " + str(s["name"]), free and near and Vector2(pl.pos.x, pl.pos.z).distance_to(s["pos"]) < 75.0, "%.0f m from its middle, on ground %.2f" % [Vector2(pl.pos.x, pl.pos.z).distance_to(s["pos"]), pl.pos.y - W.get_height(pl.pos.x, pl.pos.z)])
+	print("NAVTEST DONE  fails=", _fails)
+	get_tree().quit(1 if _fails > 0 else 0)
+
+## --menutest: لمس حقيقي على شاشات البداية لحدي ما اللعبة تبدأ من قرية
+func _tap(c: Control) -> void:
+	var m: Vector2 = c.get_global_rect().get_center()
+	_t(0, m, true); await _wait(0.12); _t(0, m, false); await _wait(0.25)
+
+func _find_btn(n: Node, text: String) -> Button:
+	for b in n.find_children("*", "Button", true, false):
+		if b.is_visible_in_tree() and b.text.begins_with(text): return b
+	return null
+
+func _menu_test(main) -> void:
+	_main = main
+	var hud = main.hud
+	var m: FrontMenu = hud.menu
+	await _wait(1.0)
+	_ok("title first", m.step == FrontMenu.TITLE)
+	await _tap(_find_btn(m, "كيف")); _ok("help opens", m._help.visible)
+	await _tap(_find_btn(m, "تمام")); _ok("help closes", not m._help.visible)
+	await _tap(_find_btn(m, "ابدأ")); _ok("then the character", m.step == FrontMenu.CHARACTER)
+	await _tap(_find_btn(m, "رجوع")); _ok("back works", m.step == FrontMenu.TITLE)
+	await _tap(_find_btn(m, "ابدأ")); await _tap(_find_btn(m, "التالي")); _ok("then the place", m.step == FrontMenu.PLACE)
+	await _tap(_find_btn(m, "القرى")); _ok("villages tab", m.group == "village")
+	var s: Dictionary = WorldData.start_places()[-1]
+	await _tap(m._cards[s["id"]][0]); _ok("place card", m.place["id"] == s["id"])
+	var scr := Rect2(Vector2.ZERO, hud.root.get_viewport_rect().size)
+	var out := 0
+	for step in [1, 2, 3]:
+		m.show_step(step)
+		for b in m.find_children("*", "Button", true, false):
+			if b.is_visible_in_tree() and not scr.encloses(b.get_global_rect()): out += 1; print("  outside: ", b.text, b.get_global_rect())
+	_ok("all buttons inside the screen", out == 0)
+	await _tap(_find_btn(m, "ابدأ من")); await _wait(4.0)
+	_ok("game starts there", hud.started and not m.visible and Vector2(main.player.pos.x, main.player.pos.z).distance_to(s["pos"]) < 75.0)
+	_ok("camel button offered nearby", main.player.herd.camels.any(func(c): return c.rideable and c.position.distance_to(main.player.pos) < 6.0))
+	hud.go_back(); _ok("back button asks first", hud.started and hud._back_t > 0.0)
+	print("MENUTEST DONE  fails=", _fails)
+	get_tree().quit(1 if _fails > 0 else 0)

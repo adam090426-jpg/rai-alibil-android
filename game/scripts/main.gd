@@ -11,8 +11,18 @@ var cam: Camera3D
 var stage: SubViewport
 var stage_box: SubViewportContainer
 var rotated := false
+## دقة الرسم في التلفون: بنبدا من النص، والتلفون القوي بيطلع والضعيف بينزل براهو حسب الفريمات
+const LINES := [540.0, 640.0, 720.0, 810.0, 900.0]
+var lines := 100000.0
+var _lv := 2
+var _top := 4
+var _res_t := -8.0                    # أول 8 ثواني العالم لسه بيتحمّل، ما بنحكم عليها
+var _res_n := 0
+var _good := 0
 
 func _ready() -> void:
+	get_tree().quit_on_go_back = false
+	if Quality.mobile(): lines = float(DebugShot.args.get("lines", LINES[_lv]))
 	stage_box = SubViewportContainer.new()
 	stage_box.stretch = false
 	stage_box.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -36,6 +46,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var t0 := Time.get_ticks_msec()
 	WorldData.build()
+	await hud.loading(0.35, "بنرسم الدروب والخيران...")
 	var t1 := Time.get_ticks_msec()
 	world = WorldBuilder.new()
 	world.name = "World"
@@ -43,6 +54,7 @@ func _ready() -> void:
 	var start: Vector2 = WorldData.start_pos()
 	world.build(start)
 	var t2 := Time.get_ticks_msec()
+	await hud.loading(0.85, "بنلمّ الإبل...")
 	herd = Herd.new()
 	stage.add_child(herd)
 	herd.spawn()
@@ -50,12 +62,45 @@ func _ready() -> void:
 	stage.add_child(player)
 	player.setup(cam, herd, hud)
 	hud.player = player
+	hud.guide.player = player
+	stage.add_child(hud.guide)
+	hud.menu.begin.connect(_begin)
 	player.place_at(start.x, start.y)
 	world.focus = player
 	hud.build_map()
 	print("data %d ms, world %d ms, total %d ms" % [t1 - t0, t2 - t1, Time.get_ticks_msec() - t0])
 	hud.world_ready()
 	DebugShot.on_world_ready(self)
+
+## اللاعب اختار مكانو: نبني الأرض حواليهو وننزّلو فيها
+func _begin(place: Dictionary) -> void:
+	world.load_around(place["pos"])
+	player.start_at(place)
+	hud.start_game()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and hud: hud.go_back()      # زرار الرجوع في أندرويد
+
+func _process(dt: float) -> void:
+	if not Quality.mobile() or player == null or (not DebugShot.args.is_empty() and not DebugShot.args.has("adapt")): return
+	_res_t += dt
+	_res_n += 1
+	if _res_t < 0.0: _res_n = 0
+	if _res_t < 3.0: return
+	var fps := _res_n / _res_t
+	_res_t = 0.0; _res_n = 0
+	if fps < maxf(30.0, float(DebugShot.args.get("adapt", "0"))) and _lv > 0:      # --adapt=100 بيجبرها تنزل (للتجربة)
+		_lv -= 1; _top = _lv; _good = 0       # المستوى الفوق طلع تقيل: ما بنرجع ليهو
+	elif fps > 54.0 and _lv < _top:
+		_good += 1
+		if _good < 3: return
+		_lv += 1; _good = 0
+	else:
+		_good = 0
+		return
+	lines = LINES[_lv]
+	print("render lines %d (%.0f fps)" % [int(lines), fps])
+	_layout()
 
 func _layout() -> void:
 	var vs := get_viewport().get_visible_rect().size
@@ -65,7 +110,7 @@ func _layout() -> void:
 	# دقة الرسم = بكسلات الشاشة الحقيقية × نسبة (أقل في التلفون عشان السرعة)
 	var px := get_window().get_final_transform().get_scale().x
 	var q := px * Quality.render_scale()
-	q = minf(q, Quality.render_max_h() / h)          # التلفون: ما نرسم أكتر من ~640 سطر (الواجهة بتفضل حادة)
+	q = minf(q, lines / h)                           # التلفون: عدد السطور حسب قوتو (الواجهة بتفضل حادة)
 	stage.size = Vector2i(maxi(64, int(w * q)), maxi(64, int(h * q)))
 	stage_box.size = Vector2(stage.size)
 	stage_box.scale = Vector2(1.0 / q, 1.0 / q)
@@ -98,13 +143,13 @@ func _setup_environment() -> void:
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	# تدريج ألوان دافي (عصر كردفاني)
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 0.98
-	env.adjustment_contrast = 1.0
+	env.adjustment_saturation = 1.06
+	env.adjustment_contrast = 1.04
 	# غبار/هوا بعيد
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	# نفس لون أفق السما (sky.gdshader horizon_color) → آخر البلاطات بتدوب في السما بدون خط
-	env.fog_light_color = Color(0.93, 0.81, 0.64)
+	env.fog_light_color = Color(0.86, 0.81, 0.71)
 	env.fog_light_energy = 1.0
 	env.fog_depth_begin = 40
 	env.fog_depth_end = Quality.fog_end()
@@ -114,7 +159,7 @@ func _setup_environment() -> void:
 	var we := WorldEnvironment.new(); we.environment = env
 	stage.add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("ffe4c2")
+	sun.light_color = Color("fff0da")
 	sun.light_energy = 1.2
 	sun.shadow_enabled = true
 	sun.shadow_opacity = 0.78                     # الظل ما بيقفل الضوء كله (زي الغبار في الجو)

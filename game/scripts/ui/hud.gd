@@ -27,9 +27,10 @@ const LOOK_SENS := 1.15
 const LOOK_DAMP := 16.0      # نعومة لف الكاميرا (أكبر = أسرع استجابة)
 
 var root: Control
-var start_panel: Control
-var loading_lbl: Label
-var play_btn: Button
+var menu: FrontMenu        # شاشات البداية
+var big: BigMap            # الخريطة الكبيرة
+var guide := NavGuide.new() # الوجهة والدرب
+var guide_bar: Control     # لوحة الاتجاه فوق في النص
 var place_lbl: Label
 var info_lbl: Label
 var fps_lbl: Label
@@ -38,9 +39,11 @@ var run_btn: Button
 var jump_btn: Button
 var minimap: Control
 var map_world := Control.new()
+var map_route := Control.new()  # الدرب
+var map_pin := Control.new()    # دبوس الوجهة
 var map_arrow := Control.new()
 var map_frame := Control.new()
-var map_mode := 0          # 0 صغيرة، 1 كل المنطقة، 2 مقرّبة
+var map_mode := 0          # 0 صغيرة، 1 كبيرة (BigMap)
 var map_tex: ImageTexture
 var font: Font
 
@@ -82,10 +85,12 @@ func _ready() -> void:
 	minimap.clip_contents = true
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE if touch else Control.MOUSE_FILTER_STOP
 	# 3 طبقات: map_world (الشوارع والأسماء، بتترسم مرة وبتتحرّك)، السهم (بيتحرّك ويلف بس)، والإطار
-	for l: Control in [map_world, map_arrow, map_frame]:
+	for l: Control in [map_world, map_route, map_pin, map_arrow, map_frame]:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		minimap.add_child(l)
 	map_world.draw.connect(_draw_map)
+	map_route.draw.connect(_draw_route)
+	map_pin.draw.connect(func(): UiKit.pin(map_pin, Vector2.ZERO, 1.5 if map_mode == 1 else 0.95))
 	map_arrow.draw.connect(_draw_map_arrow)
 	map_frame.draw.connect(_draw_map_frame)
 	minimap.gui_input.connect(func(e):
@@ -118,7 +123,22 @@ func _ready() -> void:
 	_read_safe_area()
 	_layout()
 
-	_build_start()
+	guide_bar = Control.new()
+	guide_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	guide_bar.visible = false
+	guide_bar.draw.connect(_draw_guide)
+	root.add_child(guide_bar)
+	_anchor(guide_bar, 0.5, 0.0, Rect2(-190, SAFE_Y, 380, 64))
+	root.move_child(minimap, -1)          # الخريطة الكبيرة فوق كل الأزرار
+	big = BigMap.new(self)
+	root.add_child(big)
+	guide.changed.connect(func(): map_route.queue_redraw(); map_pin.queue_redraw(); big.refresh())
+	guide.arrived.connect(func(n): _say("وصلت: " + n))
+	menu = FrontMenu.new(self)
+	root.add_child(menu)
+	var uc := UpdateCheck.new()            # زرار التحديث بيظهر بس لو GitHub فيه نسخة أحدث
+	add_child(uc)
+	uc.update_found.connect(menu.update_found)
 
 ## يرتّب الأزرار والكلام حسب الهوامش الآمنة الحالية
 func _layout() -> void:
@@ -129,6 +149,7 @@ func _layout() -> void:
 	_anchor(mount_btn, 1, 1, Rect2(bx - 262, by - 132 - 20 - 84, 262, 84))
 	_anchor(info_lbl, 1.0, 0.0, Rect2(-SAFE_X - 220, SAFE_Y, 220, 36))
 	_anchor(fps_lbl, 0.0, 0.0, Rect2(SAFE_X + 2, SAFE_Y + MAP_S + 4, 200, 22))
+	if guide_bar: _anchor(guide_bar, 0.5, 0.0, Rect2(-190, SAFE_Y, 380, 64))
 	if map_mode == 0: minimap.position = Vector2(SAFE_X, SAFE_Y)
 
 ## في الويب: الهوامش الآمنة الحقيقية للتلفون (النوتش) من CSS env(safe-area-inset-*)
@@ -188,72 +209,18 @@ func _button(text: String, pos: Vector2, sz: Vector2, toggle := false) -> Button
 	b.offset_left = pos.x; b.offset_top = pos.y; b.offset_right = pos.x + sz.x; b.offset_bottom = pos.y + sz.y
 	return b
 
-func _build_start() -> void:
-	start_panel = ColorRect.new()
-	start_panel.color = Color(0.12, 0.06, 0.03, 0.86)
-	start_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(start_panel)
-	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 16)
-	box.custom_minimum_size = Vector2(760, 0)
-	box.position = Vector2(-380, -200)
-	start_panel.add_child(box)
-	var title := Label.new(); title.text = "كردفان"; title.add_theme_font_size_override("font_size", 84)
-	title.add_theme_color_override("font_color", Color("f2c46a")); title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var sub := Label.new(); sub.text = "راعي الإبل — من أبو جبيهة"; sub.add_theme_font_size_override("font_size", 30)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(sub)
-	loading_lbl = Label.new(); loading_lbl.text = "بنبني في العالم..."; loading_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(loading_lbl)
-	play_btn = Button.new(); play_btn.text = "  ابدأ الرحلة  "; play_btn.add_theme_font_size_override("font_size", 36)
-	play_btn.visible = false; play_btn.focus_mode = Control.FOCUS_NONE
-	play_btn.pressed.connect(start_game)
-	box.add_child(play_btn)
-	var help := Label.new()
-	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.add_theme_font_size_override("font_size", 20)
-	help.modulate = Color(1, 1, 1, 0.8)
-	help.text = "اسحب في النص الشمال للمشي • اسحب في اليمين عشان تلف الكاميرا\nقرّب من جمل واضغط «اركب الجمل» • اضغط الخريطة عشان تكبر" if touch \
-		else "WASD أو الأسهم للمشي • Shift للجري • Space للقفز • E لركوب الجمل\nاسحب بالماوس عشان تلف الكاميرا • العجلة للتقريب • M للخريطة"
-	box.add_child(help)
-	var credit := Label.new()   # ترخيص CC BY للجمل — لازم يفضل ظاهر (docs/CREDITS.md)
-	credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	credit.add_theme_font_size_override("font_size", 14)
-	credit.modulate = Color(1, 1, 1, 0.55)
-	credit.text = "Camel model: Poly by Google (CC BY 3.0) • Map: © OpenStreetMap contributors"
-	box.add_child(credit)
-	var ver := Label.new()
-	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ver.add_theme_font_size_override("font_size", 14)
-	ver.modulate = Color(1, 1, 1, 0.45)
-	ver.text = UpdateCheck.version_text()
-	box.add_child(ver)
-	# زرار التحديث: بيظهر بس لو GitHub فيه Release أحدث (scripts/core/update_check.gd)
-	var upd_btn := Button.new()
-	upd_btn.text = "  في نسخة جديدة — نزّل  "
-	upd_btn.add_theme_font_size_override("font_size", 24)
-	upd_btn.add_theme_color_override("font_color", Color("f2c46a"))
-	upd_btn.focus_mode = Control.FOCUS_NONE
-	upd_btn.visible = false
-	start_panel.add_child(upd_btn)    # فوق في النص (برّه الصندوق عشان ما يدفّر الكلام لتحت)
-	_anchor(upd_btn, 0.5, 0.0, Rect2(-260, SAFE_Y + 10, 520, 56))
-	var uc := UpdateCheck.new()
-	add_child(uc)
-	uc.update_found.connect(func(url: String, tag: String):
-		upd_btn.text = "  في نسخة جديدة %s — نزّل  " % tag.trim_prefix("native-v")
-		upd_btn.visible = true
-		upd_btn.pressed.connect(func(): OS.shell_open(url)))
+## شاشة التحميل: بنسيب فريمين عشان الشريط يترسم قبل الشغل التقيل
+func loading(k: float, text: String) -> void:
+	menu.progress(k, text)
+	await get_tree().process_frame
+	await get_tree().process_frame
 
-func world_ready() -> void:
-	loading_lbl.visible = false
-	play_btn.visible = true
+func world_ready() -> void: menu.ready_to_play()
 
 func start_game() -> void:
-	start_panel.visible = false
+	for g in player.herd.goats: g["node"].visible = true
+	menu.visible = false
+	menu.set_process(false)
 	started = true
 	minimap.visible = true
 	joy_draw.queue_redraw()
@@ -261,23 +228,53 @@ func start_game() -> void:
 		run_btn.visible = true; jump_btn.visible = true
 	play_pressed.emit()
 
+## زرار الرجوع (أندرويد): يقفل الخريطة، أو يرجع خطوة في القائمة، أو يطلع لو اتضغط مرتين
+var _back_t := 0.0
+func go_back() -> void:
+	if map_mode == 1: close_map(); return
+	if not started and menu.back(): return
+	if not started or _back_t > 0.0: get_tree().quit(); return
+	_back_t = 2.5
+	_say("اضغط رجوع تاني عشان تطلع")
+
+## جملة قصيرة في نص الشاشة (مكان اسم المكان)
+func _say(t: String) -> void:
+	place_lbl.text = t
+	_place_hide = 3.5; _place_t = 3.5
+
 func set_mount_label(t: String) -> void:
 	if mount_btn.text != t:
 		mount_btn.text = t + ("" if touch or t == "" else "  (E)")
-		mount_btn.visible = t != ""
+	mount_btn.visible = mount_btn.text != "" and map_mode == 0
 
 func jump_visible(v: bool) -> void:
-	if touch: jump_btn.visible = v
+	if touch: jump_btn.visible = v and map_mode == 0
 
 func toggle_map() -> void:
-	map_mode = (map_mode + 1) % 3
+	if map_mode == 1: close_map()
+	else: open_map()
+
+func open_map() -> void:
+	map_mode = 1
+	joy = Vector2.ZERO; joy_id = -1; look_ids.clear(); btn_ids.clear()      # نفك أي إصبع ماسك
+	jump_btn.modulate = Color.WHITE; mount_btn.modulate = Color.WHITE
+	big.open()
+	_fit_map()
+
+func close_map() -> void:
+	map_mode = 0
+	big.shut()
+	_fit_map()
+
+func _fit_map() -> void:
+	var on := map_mode == 1
 	var vs := root.get_viewport_rect().size
-	if map_mode > 0:
-		var s := minf(minf(vs.y - 2 * SAFE_Y - 24, vs.x - 2 * SAFE_X), 620.0)
-		minimap.size = Vector2(s, s); minimap.position = Vector2((vs.x - s) / 2, (vs.y - s) / 2)
-	else:
-		minimap.size = Vector2(MAP_S, MAP_S); minimap.position = Vector2(SAFE_X, SAFE_Y)
-	fps_lbl.visible = map_mode == 0
+	minimap.size = vs if on else Vector2(MAP_S, MAP_S)
+	minimap.position = Vector2.ZERO if on else Vector2(SAFE_X, SAFE_Y)
+	if on: big.layout()
+	for c: Control in [fps_lbl, info_lbl, place_lbl, joy_draw]: c.visible = not on
+	if touch: run_btn.visible = not on
+	map_pin.queue_redraw()
 
 # ------------------------------------------------------------------ لمس: جويستيك + تدوير الكاميرا
 func _joy_rest() -> Vector2:
@@ -305,6 +302,18 @@ func _press(c: Control, down: bool) -> void:
 
 func _input(e: InputEvent) -> void:
 	if not started: return
+	if map_mode == 1:
+		if e is InputEventScreenTouch: big.pointer(e.index, e.position, 1 if e.pressed else -1)
+		elif e is InputEventScreenDrag: big.pointer(e.index, e.position, 0)
+		elif e is InputEventMouse and e.device != InputEvent.DEVICE_ID_EMULATION:
+			if e is InputEventMouseMotion: big.pointer(-1, e.position, 0)
+			elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT: big.pointer(-1, e.position, 1 if e.pressed else -1)
+			elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_UP: big.zoom(1.2, e.position)
+			elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_DOWN: big.zoom(1.0 / 1.2, e.position)
+		elif e is InputEventKey and e.pressed and e.physical_keycode == KEY_ESCAPE: close_map()
+		else: return
+		get_viewport().set_input_as_handled()
+		return
 	if e is InputEventScreenTouch:
 		var vs := root.get_viewport_rect().size
 		if e.pressed:
@@ -365,7 +374,7 @@ func _draw_joy() -> void:
 
 # ------------------------------------------------------------------ الخريطة
 ## الخلفية صورة صغيرة (لون الأرض بس). الطرق والخيران بتترسم خطوط فوقها كل فريم — بالمقاس الحقيقي.
-## الضغط على الخريطة: صغيرة → كل المنطقة (18.6 كم) → مقرّبة حول الراعي (5 كم) → صغيرة.
+## الضغط على الخريطة بيفتح الكبيرة (BigMap): سحب وتقريب وتحديد وجهة.
 const MAP_R := 160
 const ROAD_COL := {"arterial": Color("f6dfb0"), "connector": Color("efd2a0"), "outskirt_track": Color("d9bb8a"), "town_street": Color("f1d6a8"), "lane": Color("e6c89a")}
 const ROAD_PX := {"arterial": 3.2, "connector": 2.4, "outskirt_track": 1.6, "town_street": 1.2, "lane": 1.0}
@@ -378,6 +387,8 @@ func build_map() -> void:
 	for y in MAP_R:
 		for x in MAP_R:
 			lo.set_pixel(x, y, W.map_color(W.min_x + (x + 0.5) * sx, W.min_z + (y + 0.5) * sz))
+	lo.resize(MAP_R / 3, MAP_R / 3, Image.INTERPOLATE_LANCZOS)       # نعومة: ألوان الأرض بس، والدروب بتترسم فوقها
+	lo.resize(MAP_R, MAP_R, Image.INTERPOLATE_CUBIC)
 	map_tex = ImageTexture.create_from_image(lo)
 	_build_plot_mesh()
 
@@ -408,6 +419,17 @@ func _build_plot_mesh() -> void:
 		var col := Color(0.5, 0.3, 0.18) if W.plots[o + 5] >= 0.0 else Color(0.75, 0.55, 0.25)
 		for i in [0, 1, 2, 0, 2, 3]:
 			v.append(q[i]); cl.append(col)
+	# الملاعب: السور ثم الميدان
+	for f in W.sports_fields:
+		for part in [[float(f["w"]), float(f["d"]), Color(0.72, 0.6, 0.42)], [float(f["pitch"]["w"]), float(f["pitch"]["d"]), Color(0.36, 0.55, 0.36)]]:
+			var fc := cos(float(f["ry"]))
+			var fs := sin(float(f["ry"]))
+			var q := []
+			for e in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]:
+				var p := Vector2(float(f["x"]) + e.x * part[0] * fc + e.y * part[1] * fs, float(f["z"]) - e.x * part[0] * fs + e.y * part[1] * fc)
+				q.append(p)
+				plot_rect = plot_rect.expand(p)
+			for i in [0, 1, 2, 0, 2, 3]: v.append(q[i]); cl.append(part[2])
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v
 	arr[Mesh.ARRAY_COLOR] = cl
@@ -415,18 +437,13 @@ func _build_plot_mesh() -> void:
 	plot_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 
 ## الوضع: [مركز الرؤية بالعالم، بكسل لكل متر]
-func _map_view(sz: Vector2) -> Array:
-	var W = WorldData
-	var p: Vector3 = player.pos
-	match map_mode:
-		1: return [Vector2((W.min_x + W.max_x) / 2, (W.min_z + W.max_z) / 2), sz.x / (W.max_x - W.min_x)]
-		2: return [Vector2(p.x, p.z), sz.x / 5000.0]
-	return [Vector2(p.x, p.z), 0.42]
+func _map_view(_sz: Vector2) -> Array:
+	return [big.c, big.ppm] if map_mode == 1 else [Vector2(player.pos.x, player.pos.z), 0.42]
 
 const MAP_MARGIN := 60.0       # بكسل زيادة حوالين الخريطة: بنعيد الرسم لما اللاعب يتحرّك أكتر منها
 var _map_c := Vector2.ZERO     # مركز آخر رسمة (متر)
 var _map_sz := Vector2.ZERO
-var _map_drawn := -1           # وضع الخريطة في آخر رسمة (-1 = لسه)
+var _map_drawn := -1.0         # مقياس الخريطة في آخر رسمة (-1 = لسه)
 
 ## كل فريم: بس نحرّك الطبقات. الرسم الكامل كان بياخد ~12 ملي ثانية في كل فريم جوه الأحياء
 func _update_map() -> void:
@@ -436,12 +453,20 @@ func _update_map() -> void:
 	var c: Vector2 = v[0]
 	var ppm: float = v[1]
 	var off: Vector2 = (_map_c - c) * ppm
-	if _map_drawn != map_mode or _map_sz != sz or maxf(absf(off.x), absf(off.y)) > MAP_MARGIN:
-		_map_drawn = map_mode; _map_sz = sz; _map_c = c; off = Vector2.ZERO
-		map_world.queue_redraw(); map_frame.queue_redraw()
+	if _map_drawn != ppm or _map_sz != sz or maxf(absf(off.x), absf(off.y)) > MAP_MARGIN:
+		_map_drawn = ppm; _map_sz = sz; _map_c = c; off = Vector2.ZERO
+		map_world.queue_redraw(); map_frame.queue_redraw(); map_route.queue_redraw()
 	# الطبقة بمقاسها الحقيقي (الخريطة + الهامش): لو مقاسها صفر، Godot بيخفيها كلها لما بدايتها تطلع من الشاشة
 	map_world.size = sz + Vector2.ONE * MAP_MARGIN * 2.0
 	map_world.position = off - Vector2.ONE * MAP_MARGIN
+	map_route.size = map_world.size
+	map_route.position = map_world.position
+	map_pin.visible = guide.has_dest
+	if guide.has_dest:                    # الوجهة برّه الخريطة الصغيرة: الدبوس بيقعد على الحافة في اتجاهها
+		var q := (guide.dest - c) * ppm
+		var lim := sz / 2 - Vector2(16, 16)
+		var k := minf(1.0, minf(lim.x / maxf(absf(q.x), 0.01), lim.y / maxf(absf(q.y), 0.01)))
+		map_pin.position = sz / 2 + q * k + (Vector2(0, 14) if k < 1.0 and q.y < 0.0 else Vector2.ZERO)
 	map_arrow.position = sz / 2 + (Vector2(player.pos.x, player.pos.z) - c) * ppm
 	map_arrow.rotation = PI - player.heading
 
@@ -480,9 +505,9 @@ func _draw_map() -> void:
 		minimap.draw_mesh(plot_mesh, null)
 		minimap.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 	for r in W.roads:
-		if map_mode == 1 and (r["kind"] == "town_street" or r["kind"] == "lane"): continue
+		if ppm < 0.055 and (r["kind"] == "town_street" or r["kind"] == "lane"): continue
 		if r["kind"] == "lane" and ppm < 0.1: continue
-		if view.intersects(_bbox(r)): line.call(r["pts"], ROAD_COL[r["kind"]], ROAD_PX[r["kind"]] * zoom)
+		if view.intersects(_bbox(r)): line.call(r["pts"], ROAD_COL[r["kind"]], maxf(ROAD_PX[r["kind"]] * zoom, float(r["hw"]) * 1.7 * ppm))
 	# بس الحاجات اللي جوه الشاشة (رسم الدواير غالي — 10 حفاير و 11 حلّة/فريق في الخريطة كلها)
 	for h in W.hafirs:
 		if not view.has_point(Vector2(h["x"], h["z"])): continue
@@ -503,11 +528,54 @@ func _draw_map() -> void:
 		minimap.draw_string(font, q - Vector2(wdt / 2, 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	var fs_big := 18 if map_mode > 0 else 15
 	lab.call(W.town["short"], W.town["x"], float(W.town["z"]) - 120, fs_big + 4)
-	if map_mode != 1:
+	if ppm >= 0.09:
 		for s in W.settle: lab.call(s["name"], s["x"], float(s["z"]) - 22 / maxf(ppm, 0.05) * 0.4, fs_big)
+		if ppm >= 0.15:
+			for f in W.sports_fields: lab.call(f["name"], f["x"], f["z"], 14)
 		if not W.market.is_empty() and ppm >= 0.15: lab.call(W.market["name"], W.market["x"], W.market["z"], 14)
 	else:
 		for s in W.settle: lab.call(s["name"], s["x"], float(s["z"]) - 6 / maxf(ppm, 0.01), 13)
+
+## الدرب على الخريطة: القدامك دهبي، والورا باهت
+func _draw_route() -> void:
+	if not guide.has_dest or guide.route.size() < 2: return
+	var sz := map_route.size
+	var done := PackedVector2Array()
+	var todo := PackedVector2Array()
+	var me := guide.point_at(guide.at)
+	for i in guide.route.size():
+		var q := sz / 2 + (guide.route[i] - _map_c) * _map_drawn
+		if guide.cum[i] <= guide.at: done.append(q)
+		else: todo.append(q)
+	var m := sz / 2 + (me - _map_c) * _map_drawn
+	done.append(m); todo.insert(0, m)
+	var w := 7.0 if map_mode == 1 else 5.0
+	if done.size() > 1: map_route.draw_polyline(done, Color(UiKit.SAND, 0.35), w * 0.6)
+	if todo.size() > 1:
+		map_route.draw_polyline(todo, UiKit.INK, w + 4.0)
+		map_route.draw_polyline(todo, Color("ffb52e") if guide.state == NavGuide.OK else UiKit.WARN, w)
+
+## لوحة الاتجاه: سهم بيلف ناحية الدرب + المسافة + ماشي صاح ولا لا
+func _draw_guide() -> void:
+	var g := guide_bar
+	var col := UiKit.GREEN if guide.state == NavGuide.OK else UiKit.WARN
+	g.draw_style_box(UiKit.box(Color(0.11, 0.06, 0.03, 0.82), Color(col, 0.9), 32, 3), Rect2(Vector2.ZERO, g.size))
+	var o := Vector2(38, 32)
+	g.draw_circle(o, 25, Color(col, 0.2))
+	var d := (guide.aim() - Vector2(player.pos.x, player.pos.z)).normalized()
+	var f := Vector2(-sin(player.yaw), -cos(player.yaw))
+	var a := atan2(d.dot(Vector2(-f.y, f.x)), d.dot(f))
+	g.draw_set_transform(o, a)
+	g.draw_colored_polygon(PackedVector2Array([Vector2(0, -20), Vector2(13, 13), Vector2(0, 6)]), col)
+	g.draw_colored_polygon(PackedVector2Array([Vector2(0, -20), Vector2(0, 6), Vector2(-13, 13)]), col.darkened(0.25))
+	g.draw_set_transform(Vector2.ZERO, 0)
+	var t := "ماشي صاح"
+	if guide.state == NavGuide.BACK: t = "لف وارجع، الدرب وراك"
+	elif guide.state == NavGuide.OFF_ROUTE: t = "طلعت من الدرب"
+	elif d.dot(f) < -0.3: t = "الدرب وراك"
+	elif guide.turn != 0: t = "لف %s بعد %s" % ["يمين" if guide.turn > 0 else "شمال", UiKit.dist(guide.turn_m)] if guide.turn_m > 22.0 else "لف %s" % ["يمين" if guide.turn > 0 else "شمال"]
+	g.draw_string(font, Vector2(74, 27), t, HORIZONTAL_ALIGNMENT_RIGHT, 284, 22, col)
+	g.draw_string(font, Vector2(74, 53), "%s  •  %s" % [guide.dest_name, UiKit.dist(guide.left_m)], HORIZONTAL_ALIGNMENT_RIGHT, 284, 17, UiKit.SAND)
 
 func _draw_map_arrow() -> void:
 	var pts := PackedVector2Array([Vector2(0, -14), Vector2(10, 10), Vector2(0, 5), Vector2(-10, 10)])
@@ -521,16 +589,20 @@ func _draw_map_frame() -> void:
 	var ppm: float = _map_view(sz)[1]
 	var minimap := map_frame
 	if map_mode > 0:
-		# مقياس رسم + حقوق بيانات الخريطة
-		var km := 1000.0 if map_mode == 2 else 5000.0
-		var y := sz.y - 14
-		minimap.draw_line(Vector2(14, y), Vector2(14 + km * ppm, y), Color.WHITE, 3)
-		minimap.draw_string(font, Vector2(14, y - 6), "%d كم" % int(km / 1000), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
+		# مقياس رسم
+		var km := 5000.0
+		for q in [100.0, 200.0, 500.0, 1000.0, 2000.0]:
+			if q * ppm > 90.0: km = q; break
+		var y := sz.y - SAFE_Y - 26
+		minimap.draw_line(Vector2(SAFE_X, y), Vector2(SAFE_X + km * ppm, y), UiKit.INK, 7)
+		minimap.draw_line(Vector2(SAFE_X, y), Vector2(SAFE_X + km * ppm, y), Color.WHITE, 3)
+		minimap.draw_string_outline(font, Vector2(SAFE_X, y - 8), UiKit.dist(km), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, UiKit.INK)
+		minimap.draw_string(font, Vector2(SAFE_X, y - 8), UiKit.dist(km), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
 	# حقوق بيانات الخريطة — ظاهرة في كل أحجام الخريطة
 	var cr := "© OpenStreetMap"
 	var cfs := 12 if map_mode > 0 else 10
 	var cw := font.get_string_size(cr, HORIZONTAL_ALIGNMENT_LEFT, -1, cfs).x
-	var cp := Vector2(sz.x - cw - (10 if map_mode > 0 else 6), sz.y - (8 if map_mode > 0 else 5))
+	var cp := Vector2(SAFE_X, sz.y - SAFE_Y) if map_mode > 0 else Vector2(sz.x - cw - 6, sz.y - 5)
 	minimap.draw_string_outline(font, cp, cr, HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, 3, Color(0.15, 0.07, 0.02, 0.8))
 	minimap.draw_string(font, cp, cr, HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, Color(1, 1, 1, 0.85))
 	minimap.draw_rect(Rect2(Vector2.ZERO, sz), Color(1, 0.94, 0.82, 0.8), false, 3)
@@ -553,7 +625,7 @@ func _process(dt: float) -> void:
 	if vs != _last_vs:          # لفّيت التلفون: نعيد ترتيب الخريطة والجويستيك
 		_last_vs = vs
 		_read_safe_area(); _layout()
-		map_mode = (map_mode + 2) % 3; toggle_map()
+		_fit_map()
 		# شاشة ضيقة: اسم المكان ينزل تحت الخريطة عشان ما يغطيها
 		var py := SAFE_Y + 62.0 if vs.x >= 2.0 * (SAFE_X + MAP_S) + 520.0 else SAFE_Y + MAP_S + 34.0
 		place_lbl.offset_top = py; place_lbl.offset_bottom = py + 48
@@ -565,9 +637,14 @@ func _process(dt: float) -> void:
 		_read_safe_area()
 		if ox != SAFE_X or oy != SAFE_Y: _layout(); joy_draw.queue_redraw()
 	_update_map()
+	_back_t -= dt
+	guide_bar.visible = guide.has_dest and map_mode == 0
+	if guide_bar.visible: guide_bar.queue_redraw()
 	_info_t -= dt
 	if _info_t <= 0:            # 4 مرات في الثانية كفاية (تغيير النص في كل فريم غالي)
 		_info_t = 0.25
+		if guide.has_dest: map_route.queue_redraw()
+		if map_mode == 1: big.refresh()
 		fps_lbl.text = "%d fps  ·  %d, %d" % [Engine.get_frames_per_second(), player.pos.x, player.pos.z]
 		info_lbl.text = "إبلك: %d" % player.herd.player_camels()
 	_place_t -= dt

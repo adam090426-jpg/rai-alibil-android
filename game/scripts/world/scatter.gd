@@ -44,7 +44,7 @@ func build(parent: Node3D) -> void:
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		mi.position = center
-		mi.material_override = mat if mat else MeshKit.material()
+		mi.material_override = mat if mat else Looks.surface()
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = max_dist + chunk * 0.71
 		parent.add_child(mi)
