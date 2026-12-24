@@ -81,29 +81,52 @@ static func _acacia(c: Rect2i) -> void:
 				var lp: Vector2 = m + nrm * side * rng.randf_range(3, 6)
 				_leaf(lp.x, lp.y, rng.randf_range(2.6, 4.0), rng.randf_range(1.2, 1.8), atan2(nrm.y, nrm.x) + rng.randf_range(-0.4, 0.4), rng.randf_range(0.55, 1.0), c)
 
-## أوراق عريضة متكدسة في دايرة بحواف متكسرة
+## غصون نيم/مانجو: عيدان طالعة من النص لبرّه وعلى الجنبين وريقات طويلة، والحافة مكسّرة (ما دايرة)
 static func _broad(c: Rect2i) -> void:
 	var o := Vector2(c.position) + Vector2(H, H) / 2
-	for k in 620:
-		var a := rng.randf() * TAU
-		var r := sqrt(rng.randf()) * 112.0
-		var p := o + Vector2(cos(a), sin(a)) * r
-		var sh := 0.45 + 0.55 * (1.0 - r / 112.0)           # الوسط أنور شوية (ضوء من فوق)
-		_leaf(p.x, p.y, rng.randf_range(6, 10), rng.randf_range(2.8, 4.5), rng.randf() * TAU, rng.randf_range(0.5, 1.0) * (0.75 + sh * 0.35), c)
+	var twigs := 34
+	for k in twigs:
+		var inner := k >= 22                                       # أول 22 للحافة، والباقي بيملا النص
+		var a := (TAU * k / 22.0 if not inner else rng.randf() * TAU) + rng.randf_range(-0.12, 0.12)
+		var reach := rng.randf_range(84, 122) if not inner else rng.randf_range(38, 80)
+		var p := o + Vector2(cos(a), sin(a)) * rng.randf_range(2, 26)
+		var bend := rng.randf_range(-0.45, 0.45)
+		var dir := Vector2(cos(a), sin(a))
+		var q := p
+		var n := int(reach / 7.5)
+		for s in n:
+			var t := float(s) / n
+			dir = dir.rotated(bend / n)
+			var nx := q + dir * 7.5
+			_stroke(q, nx, 1.5 * (1.0 - t) + 0.6, 1.2 * (1.0 - t) + 0.5, 0.4, 0.45, c)
+			var len := lerpf(13.0, 8.0, t) * rng.randf_range(0.85, 1.15)
+			for side: float in [-1.0, 1.0]:
+				var la := dir.angle() + side * rng.randf_range(0.65, 1.0)
+				var lp := nx + Vector2(cos(la), sin(la)) * len * 0.95
+				if lp.distance_to(o) < 124.0 - len: _leaf(lp.x, lp.y, len, len * 0.3, la, rng.randf_range(0.5, 0.78) + 0.25 * t, c)
+			q = nx
+		if q.distance_to(o) < 114.0: _leaf(q.x + dir.x * 6.0, q.y + dir.y * 6.0, 9.0, 3.0, dir.angle(), 1.0, c)
 
-## حشيش ناشف: أعواد من تحت لفوق، أغمق في الجذر
+## حزمة حشيش: الأعواد طالعة من قاعدة ضيقة ومنحنية لبرّه، والطرفانية أقصر (ما صف مستقيم زي السور)
 static func _grass(c: Rect2i) -> void:
 	var x0 := float(c.position.x)
 	var yb := float(c.position.y + H - 2)
-	for k in 60:
-		var bx := x0 + rng.randf_range(20, H - 20)
-		var h := rng.randf_range(110, 240)
-		var lean := rng.randf_range(-45, 45)
-		var mid := Vector2(bx + lean * 0.35, yb - h * 0.55)
-		var top := Vector2(bx + lean, yb - h)
-		_stroke(Vector2(bx, yb), mid, 2.6, 1.8, 0.35, 0.75, c)
-		_stroke(mid, top, 1.8, 0.5, 0.75, 1.0, c)
-		if rng.randf() < 0.35:                                # سبلة
+	for k in 78:
+		var u := rng.randf_range(-1.0, 1.0)
+		u = signf(u) * pow(absf(u), 1.3)                       # أكترها في النص
+		var bx := x0 + H * 0.5 + u * 46.0
+		var h := rng.randf_range(120, 242) * (1.0 - 0.5 * absf(u))
+		var lean := u * rng.randf_range(35, 78) + rng.randf_range(-16, 16)
+		var a := Vector2(bx, yb)
+		var ctrl := Vector2(bx + lean * 0.25, yb - h * 0.7)
+		var top := Vector2(clampf(bx + lean, x0 + 6, x0 + H - 6), yb - h)
+		var last := a
+		for s in range(1, 9):
+			var t := s / 8.0
+			var q := a.lerp(ctrl, t).lerp(ctrl.lerp(top, t), t)
+			_stroke(last, q, lerpf(2.7, 0.7, (s - 1) / 8.0), lerpf(2.7, 0.7, t), lerpf(0.32, 1.0, (s - 1) / 8.0), lerpf(0.32, 1.0, t), c)
+			last = q
+		if rng.randf() < 0.3:                                 # سبلة
 			for s in 6: _leaf(top.x + rng.randf_range(-3, 3), top.y + s * 4.0, 3.5, 1.6, PI / 2 + rng.randf_range(-0.5, 0.5), 0.95, c)
 
 ## سعفة دوم: مروحة من الوريقات الطويلة من نقطة تحت

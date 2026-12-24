@@ -52,6 +52,18 @@ var lag := 0.0           # وقت متجمّع من آخر حركة للعضام
 var skip := 0
 var rideable := true     # الحوار ما بيتركب
 var owner_id := "camp"   # "player" = جمل الراعي
+# يوم الجمل (Herd بيحسبو من الساعة، وما بيتحفظ)
+var lie := 0.0           # 0 واقف .. 1 راقد
+var want_lie := false
+var graze := 0.0         # 0 راسو فوق .. 1 راسو في القش
+var want_graze := false
+var day_phase := -1
+var placed := false      # في مكانو الصاح للساعة دي
+var path: Array[Vector2] = []
+var stuck := 0.0
+var camp := -1
+var num := 0             # رقمو في الفريق
+var day_k := 0.0
 
 static func _load_scene() -> PackedScene:
 	if not _scene_tried:
@@ -117,6 +129,9 @@ func _swing(p: float, duty: float, amp: float, knee: float) -> Vector2:
 
 func _body_height(bob_y: float, _gallop: float) -> float: return bob_y
 
+## الرقاد والرعي: BishariCamel بس. true = الجمل راقد أو بيقوم، فما في خطوة
+func _rest_step(_dt: float) -> bool: return false
+
 ## مكان القعدة في العالم (فوق الحوية) — بيتحرك مع هزّة الجسم
 ## (بنحسبها من مكان الجمل الحالي + هزّته، مش من الـ BoneAttachment اللي بيتأخر فريم — في الجري ده 20 سم)
 func seat_position() -> Vector3:
@@ -140,6 +155,7 @@ const G_OFF := {"FL": 0.0, "FR": 0.12, "HR": 0.45, "HL": 0.57}    # عدو
 ## الخطوة: v = السرعة الحقيقية (م/ث). بتتنادى كل فريم من Herd أو Player.
 func step(dt: float, v: float) -> void:
 	_v = lerpf(_v, v, 1.0 - exp(-dt * 6.0))
+	if _rest_step(dt): return
 	var sp := _v
 	var freq := (0.55 + 0.12 * sp) * freq_k                         # خطوات/ث: 0.7 مشي، 1.05 خبب، 2 جري
 	if sp > 0.05: phase = fposmod(phase + dt * freq, 1.0)

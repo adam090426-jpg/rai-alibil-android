@@ -57,19 +57,25 @@ func _init(number: int = 0, hide := "", build := "") -> void:
 
 func _dress() -> void:
 	if not _mats.has(hide_name): _mats[hide_name] = _make_materials()
-	var near := Quality.fur_range()
-	var ends := [near, near * 2.5, 0.0]
 	for i in 3:
 		var m: MeshInstance3D = model.find_child("Bishari_Camel_LOD%d" % i, true, false)
 		m.material_override = _mats[hide_name][0]
-		m.visibility_range_begin = 0.0 if i == 0 else ends[i - 1]
-		m.visibility_range_end = ends[i] if i < 2 else Quality.fog_end()
 	var fur: MeshInstance3D = model.find_child("Bishari_Camel_Fur", true, false)
 	fur.material_override = _mats[hide_name][1]
-	fur.visibility_range_end = near
 	fur.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_saddle = model.find_child("Bishari_Saddle", true, false)
 	_saddle.visible = false
+	apply_quality()
+
+## أبعاد مستويات التفاصيل (بتتنادى تاني لو مستوى الجودة اتغيّر)
+func apply_quality() -> void:
+	var near := Quality.fur_range()
+	var ends := [near, near * 2.5, Quality.fog_end()]
+	for i in 3:
+		var m: MeshInstance3D = model.find_child("Bishari_Camel_LOD%d" % i, true, false)
+		m.visibility_range_begin = 0.0 if i == 0 else ends[i - 1]
+		m.visibility_range_end = ends[i]
+	(model.find_child("Bishari_Camel_Fur", true, false) as MeshInstance3D).visibility_range_end = near
 
 func _make_materials() -> Array:
 	var body_mi: MeshInstance3D = model.find_child("Bishari_Camel_LOD0", true, false)
@@ -141,3 +147,74 @@ static func _tilt(v: Vector2) -> float: return atan2(v.x, -v.y)
 
 func _body_height(bob_y: float, gallop: float) -> float:
 	return lerpf(-_drop(), bob_y, gallop)
+
+# ------------------------------------------------------------------ الرقاد (زي الجمل الحقيقي: يبرك بالقدام أول، وبعدو الورا)
+## عضام الرجل في الوقفة (قدام، فوق) من LEGS في 04_rig_export.py، وميلها وهو بارك (راديان، موجب = لقدام)
+const SEG := ["Leg_Upper.", "Leg_Mid.", "Leg_Lower.", "Leg_Foot."]
+const BONES := {"F": [Vector2(0.015, -0.27), Vector2(0.022, -0.595), Vector2(-0.017, -0.40), Vector2(0.16, -0.125)],
+	"H": [Vector2(0.105, -0.34), Vector2(-0.307, -0.435), Vector2(0.05, -0.51), Vector2(0.167, -0.125)]}
+const COUCH := {"F": [-0.95, 1.30, -1.62, -1.75], "H": [1.25, -1.05, 1.52, 1.62]}
+const HIP := {"F": 1.42, "H": 1.44}
+const LIE_TIME := 2.4
+const RISE_RIDDEN := 0.8              # لو الراعي ركب: بيقوم بسرعة
+
+func _rest_step(dt: float) -> bool:
+	if ridden: want_lie = false; want_graze = false
+	var g := 1.0 if want_graze and _v < 0.3 else 0.0
+	if graze != g:
+		graze = move_toward(graze, g, dt / 1.6)
+		if graze <= 0.0: for n: String in ["Neck2", "Neck3", "Neck4", "Head", "Jaw"]: _rot(n, Vector3.RIGHT, 0.0)
+	var was := lie
+	var to := 1.0 if want_lie else 0.0
+	if lie != to: lie = move_toward(lie, to, dt / (RISE_RIDDEN if ridden else LIE_TIME))
+	if lie <= 0.0:
+		if was > 0.0: _couch(0.0)
+		return false
+	if lie != was: _couch(lie); bob += dt; return true
+	bob += dt
+	chew()
+	return true
+
+## اجترار: الحنك بيلف والراس بيتحرّك شوية (3 عضام بس)
+func chew() -> void:
+	var on := 1.0 if fposmod(bob * 0.05 + day_k, 1.0) < 0.7 else 0.0
+	_rot("Jaw", Vector3(1, 0.5, 0).normalized(), (0.05 + 0.05 * sin(bob * 6.0)) * on)
+	_rot("Neck1", Vector3.RIGHT, 0.04 * sin(bob * 0.5 + day_k * 6.0))
+	_rot("Head", Vector3.UP, 0.25 * sin(bob * 0.21 + day_k * 9.0))
+
+## k = 1 راقد في الأرض. الجسم بينزل على قدر ما الرجلين انطوت، فما بيغطس وما بيطير
+func _couch(k: float) -> void:
+	var drop := {}
+	for f: String in ["F", "H"]:
+		var kk := _ss(0.0, 0.7, k) if f == "F" else _ss(0.22, 1.0, k)
+		var y := 0.0
+		var deep := 0.0
+		var prev := 0.0
+		for i in 4:
+			var b: Vector2 = BONES[f][i]
+			var turn: float = (float(COUCH[f][i]) - _tilt(b)) * kk
+			y += b.length() * cos(_tilt(b) + turn)
+			deep = maxf(deep, y)
+			for sd: String in ["L", "R"]: _rot(SEG[i] + f + sd, Vector3.RIGHT, -(turn - prev))
+			prev = turn
+		drop[f] = float(HIP[f]) - 0.03 - deep + 0.03 * kk
+	var df: float = drop["F"] if k > 0.0 else 0.0
+	var dh: float = drop["H"] if k > 0.0 else 0.0
+	model.position.y = -(df * 0.56 + dh * 0.42) / 0.98
+	model.rotation.x = atan((df - dh) / 0.98)
+	for n: String in ["Jaw", "Head"]: _rot(n, Vector3.RIGHT, 0.0)
+	_rot("Neck1", Vector3.RIGHT, maxf(model.rotation.x, 0.0) * 1.2)            # بيرفع رقبتو والقدام نازل
+
+## راسو في القش وهو واقف (بعد ما step تخلص من الرقبة)
+func step(dt: float, v: float) -> void:
+	super.step(dt, v)
+	if graze <= 0.0 or lie > 0.0: return
+	var e := _ss(0.0, 1.0, graze)
+	bob += dt
+	_rot("Neck1", Vector3.RIGHT, GRAZE_NECK[0] * e)
+	_rot("Neck2", Vector3.RIGHT, GRAZE_NECK[1] * e)
+	_rot("Neck3", Vector3.RIGHT, GRAZE_NECK[2] * e)
+	_rot("Neck4", Vector3.RIGHT, GRAZE_NECK[3] * e)
+	_rot("Head", Vector3.RIGHT, (GRAZE_NECK[4] + 0.06 * sin(bob * 2.3)) * e)
+	_rot("Jaw", Vector3.RIGHT, (0.06 + 0.06 * sin(bob * 7.0)) * e)
+const GRAZE_NECK := [-0.62, -0.90, -0.64, -0.28, 0.95]

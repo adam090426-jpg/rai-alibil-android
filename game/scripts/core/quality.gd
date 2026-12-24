@@ -1,11 +1,25 @@
 class_name Quality
 extends RefCounted
-## مستوى الجودة: «تلفون» أو «كمبيوتر». كل الأرقام اللي بتأثر على السرعة هنا في مكان واحد.
-## مهم: نسخة الويب ما بتعرف نفسها «mobile» حتى لو فاتحة في تلفون — عشان كدا بنشوف web_android / web_ios واللمس.
-## للتجربة على الكمبيوتر:  godot --path game -- --mobile
+## مستوى الجودة: كل الأرقام اللي بتأثر على السرعة هنا في مكان واحد، جدول بأربع مستويات.
+## MEDIUM = أرقام التلفون القديمة بالظبط، ULTRA = أرقام الكمبيوتر القديمة بالظبط.
+## مين بيختار المستوى؟ GraphicsSettings (تخمين من الرام وكرت الشاشة، أو اختيار اللاعب).
+## mobile() حاجة تانية: «هل ده تلفون باللمس؟» — الواجهة بتعتمد عليها، والمستوى ما بيغيّرها.
+## للتجربة على الكمبيوتر:  godot --path game -- --mobile --tier=0
+
+enum {LOW, MEDIUM, HIGH, ULTRA}
+const NAMES := ["خفيف", "متوسط", "عالي", "أعلى حاجة"]
 
 static var _mobile := -1
+static var _tier := -1
 
+## المستوى الحالي 0..3. (التغيير وقت اللعب: GraphicsSettings.set_mode، ما من هنا مباشرة)
+static var tier: int:
+	get:
+		if _tier < 0: _tier = GraphicsSettings.start_tier()
+		return _tier
+	set(x): _tier = clampi(x, LOW, ULTRA)
+
+## مهم: نسخة الويب ما بتعرف نفسها «mobile» حتى لو فاتحة في تلفون — عشان كدا بنشوف web_android / web_ios واللمس.
 static func mobile() -> bool:
 	if _mobile < 0:
 		var m := OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") \
@@ -15,32 +29,56 @@ static func mobile() -> bool:
 		_mobile = 1 if m else 0
 	return _mobile == 1
 
+## قيمتين بس: phone للمستويين الخفيف والمتوسط، و pc للفوق
 static func v(phone, pc):
-	return phone if mobile() else pc
+	return phone if tier <= MEDIUM else pc
 
-# ------------------------------------------------------------------ الأرقام
-## عدد سطور الـ 3D في التلفون: main.gd (LINES) — بيتغيّر براهو حسب الفريمات. للتجربة: --lines=640
+# ------------------------------------------------------------------ الجدول:   خفيف، متوسط، عالي، أعلى حاجة
+const FOG_END := [240.0, 320.0, 400.0, 480.0]
+const LOAD_RADIUS := [320.0, 420.0, 540.0, 650.0]       # البلاطات حوالين اللاعب (لازم > FOG_END)
+const FAR_TREES := [200.0, 260.0, 370.0, 480.0]
+const TOWN_FAR := [150.0, 220.0, 9999.0, 9999.0]         # بيوت وحيطان المدينة: أبعد من كده الغبار مغطيها (بيتزاد عليها نص القطعة، حوالي 106 م)
+const GRASS_RANGE := [50.0, 80.0, 110.0, 140.0]
+const SHRUB_RANGE := [100.0, 140.0, 185.0, 230.0]
+const SMALL_PROPS := [45.0, 60.0, 85.0, 110.0]          # أزيار وعناقريب ومصاطب الأحياء
+const PEOPLE_RANGE := [28.0, 42.0, 80.0, 110.0]         # ناس السوق والحيشان (بيتزاد عليها نص القطعة، حوالي 21 م)
+const FUR_RANGE := [5.0, 9.0, 11.0, 14.0]               # الجمل البشاري: لحدي وين يظهر الشعر البارز وأعلى تفاصيل
+const BUDGET_US := [2500, 3000, 4000, 5000]             # شغل البلاطات في الفريم
+const SHADOW_DISTANCE := [0.0, 45.0, 70.0, 110.0]       # 0 = من غير ظل شمس (ظل دائري رخيص تحت الناس والحيوانات)
+const GROUND_FADE_START := [15.0, 25.0, 30.0, 35.0]     # ملمس الأرض القريب
+const GROUND_FADE_END := [60.0, 90.0, 115.0, 140.0]
+const VEG := {
+	"grass": [0.5, 0.8, 0.9, 1.0],
+	"shrub": [0.45, 0.6, 0.8, 1.0],
+	"tree": [0.55, 0.7, 0.85, 1.0],
+	"scrub": [0.3, 0.5, 0.75, 1.0],
+}
+## سطور الـ 3D في التلفون: بنبدا من LINES_START، و main.gd بيطلع وينزل براهو حسب الفريمات. للتجربة: --lines=640
+const LINES := [[432.0, 480.0], [540.0, 640.0, 720.0, 810.0, 900.0], [540.0, 640.0, 720.0, 810.0, 900.0, 1080.0], [720.0, 900.0, 1080.0, 1440.0]]
+const LINES_START := [1, 2, 3, 2]
+
 static func render_scale() -> float: return 1.0
-static func fog_end() -> float: return v(320.0, 480.0)
-static func load_radius() -> float: return v(420.0, 650.0)       # البلاطات حوالين اللاعب (لازم > fog_end)
-static func far_trees() -> float: return v(260.0, 480.0)
-static func grass_range() -> float: return v(80.0, 140.0)
+static func fog_end() -> float: return FOG_END[tier]
+static func load_radius() -> float: return LOAD_RADIUS[tier]
+static func far_trees() -> float: return FAR_TREES[tier]
+static func town_far() -> float: return TOWN_FAR[tier]
+static func grass_range() -> float: return GRASS_RANGE[tier]
+static func shrub_range() -> float: return SHRUB_RANGE[tier]
+static func small_props() -> float: return SMALL_PROPS[tier]
+static func people_range() -> float: return PEOPLE_RANGE[tier]
+static func fur_range() -> float: return FUR_RANGE[tier]
+static func budget_us() -> int: return BUDGET_US[tier]
+static func msaa() -> int:
+	return Viewport.MSAA_DISABLED if tier == LOW or OS.has_feature("web") else Viewport.MSAA_2X
+static func shadows() -> bool: return tier > LOW
+static func shadow_distance() -> float: return SHADOW_DISTANCE[tier]
+static func shadow_splits() -> bool: return tier == ULTRA
+static func shadow_atlas() -> int: return 2048 if shadows() else 256
+static func shrub_shadows() -> bool: return tier == ULTRA
+static func terrain_detail() -> int: return v(0, 1)               # 1 = نورمال دقيقة + صخر ثلاثي الاتجاه
+static func glow() -> bool: return tier == ULTRA
+static func veg_scale(kind: String) -> float: return VEG[kind][tier] if VEG.has(kind) else 1.0
 ## الراعي: النسخة الخفيفة (33 عضمة، مجسم واحد) للتلفون. للمقارنة: --hero=full أو --hero=lite
 static func hero_lite() -> bool:
 	if DebugShot.args.has("hero"): return DebugShot.args["hero"] == "lite"
-	return v(true, false)
-static func fur_range() -> float: return v(9.0, 14.0)            # الجمل البشاري: لحدي وين يظهر الشعر البارز وأعلى تفاصيل
-static func shrub_range() -> float: return v(140.0, 230.0)
-static func small_props() -> float: return v(60.0, 110.0)        # أزيار وعناقريب ومصاطب الأحياء
-static func budget_us() -> int: return v(3000, 5000)             # شغل البلاطات في الفريم
-static func shadow_distance() -> float: return v(45.0, 110.0)
-static func shadow_atlas() -> int: return 2048
-static func terrain_detail() -> int: return v(0, 1)               # 1 = نورمال دقيقة + صخر ثلاثي الاتجاه
-static func glow() -> bool: return v(false, true)
-static func veg_scale(kind: String) -> float:
-	match kind:
-		"grass": return v(0.8, 1.0)
-		"shrub": return v(0.6, 1.0)
-		"tree": return v(0.7, 1.0)
-		"scrub": return v(0.5, 1.0)
-	return 1.0
+	return tier < ULTRA

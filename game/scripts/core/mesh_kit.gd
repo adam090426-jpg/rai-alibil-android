@@ -129,6 +129,29 @@ func card_random(center: Vector3, size: float, rect: Rect2, color: Color, nc: Ve
 	var b := Basis.from_euler(Vector3(rng.randf_range(-1.2, 1.2), rng.randf() * TAU, rng.randf_range(-0.5, 0.5)))
 	card(Transform3D(b.scaled(Vector3(size, size, 1)), center), rect, color, nc, up_bias)
 
+## بطاقة لازقة على سطح التاج: وشها لبرّه (out) مع ميلة بسيطة — بتغطي أكتر من العشوائية بنفس العدد
+func card_out(center: Vector3, out: Vector3, size: float, rect: Rect2, color: Color, nc: Vector3, up_bias := 0.4, tilt := 0.45) -> void:
+	var z := (out.normalized() + Vector3(rng.randf_range(-tilt, tilt), rng.randf_range(-tilt, tilt), rng.randf_range(-tilt, tilt))).normalized()
+	var x := z.cross(Vector3.UP if absf(z.y) < 0.95 else Vector3.RIGHT).normalized().rotated(z, rng.randf() * TAU)
+	card(Transform3D(Basis(x * size, z.cross(x) * size, z), center), rect, color, nc, up_bias)
+
+## قلب التاج: كرة صماء بملمس الأوراق (UV.x + 2 = «ورق من غير قص» في foliage.gdshader)، عشان البطاقات تكون قليلة
+func leaf_ball(center: Vector3, r: Vector3, seg: int, rings: int, rect: Rect2, color: Color, nc: Vector3, up_bias := 0.4) -> void:
+	var P := func(i: int, j: int) -> Vector3:
+		var th := PI * j / rings
+		var ph := TAU * i / seg
+		return center + Vector3(cos(ph) * sin(th) * r.x, cos(th) * r.y, sin(ph) * sin(th) * r.z)
+	var mid := rect.get_center()
+	for j in rings:
+		for i in seg:
+			for q: Array in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
+				var v: Vector3 = P.call(i + q[0], j + q[1])
+				c_verts.append(v); c_cols.append(color)
+				# كل مربع بياخد حتة من نص الورق (مراية عشان ما يبان فاصل)
+				var uv := Vector2(((i + q[0]) % 2) * 0.22 - 0.05, ((j + q[1]) % 2) * 0.22 - 0.16)
+				c_uvs.append(mid + uv * rect.size + Vector2(2, 0))
+				c_nors.append(((v - nc).normalized() + Vector3.UP * up_bias).normalized())
+
 ## n مربعات واقفة متقاطعة (حشيش) — تحتها على الأرض
 func cross(pos: Vector3, w: float, h: float, n: int, rect: Rect2, color: Color, up_bias := 2.0) -> void:
 	var a0 := rng.randf() * TAU

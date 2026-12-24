@@ -38,6 +38,7 @@ func on_world_ready(main: Node) -> void:
 		hud.menu._rebuild()
 		hud.menu.show_step({"title": 1, "char": 2, "place": 3}[args["menu"]]); return
 	hud.start_game()
+	if args.has("settings"): hud.open_settings()
 	if args.has("clean"): hud.root.visible = false
 	if args.has("pos"):
 		var p: PackedStringArray = args["pos"].split(",")
@@ -53,6 +54,14 @@ func on_world_ready(main: Node) -> void:
 			for c in pl.herd.camels: if c is BishariCamel: pl.near_camel = c; break
 		pl.toggle_mount()
 		if args.has("pos"): pl.ride.position = pl.pos   # الجمل نفسه ينتقل للمكان المطلوب (للاختبار برّه الزريبة)
+	if args.has("moto"):                 # --moto : راكب الموتر.  --moto=park : واقف جنبو.  --gas --turn=0.5
+		pl.moto.place(Vector2(pl.pos.x, pl.pos.z) + (Vector2(2.2, 0) if args["moto"] == "park" else Vector2.ZERO), pl.heading)
+		if args["moto"] != "park":
+			pl.near_moto = true; pl.toggle_mount()
+			pl.mount_t = 0.0; pl._mt_t = 1.0; pl.ride_k = 1.0
+			hud.set_moto(true, pl.moto)
+			if args.has("gas"): hud.gas_on = true
+			if args.has("turn"): hud.joy = Vector2(float(args["turn"]), 0)
 	if args.has("nav"):                  # --nav=x,z : وجهة
 		var q: PackedStringArray = args["nav"].split(",")
 		hud.guide.set_dest(Vector2(float(q[0]), float(q[1])), WorldData.place_name(float(q[0]), float(q[1])))
@@ -224,8 +233,61 @@ func _touch_test(main: Node) -> void:
 	await _wait(0.5); y0 = pl.yaw; await _wait(2.0)
 	_ok("walking toward camera: camera does not swing", absf(pl.yaw - y0) < 0.01, "%.3f" % (pl.yaw - y0))
 	_t(0, j0, false)
+	# الموتر: جويستيك + بنزين بإصبعين، والفرامل والبوري والسرعة والنزول
+	await _wait(0.3)
+	var road: Vector2 = WorldData.roads[-1]["dense"][20]
+	main.world.load_around(road)
+	pl.place_at(road.x, road.y); pl.moto.place(road + Vector2(1.6, 0), pl.heading)
+	await _wait(0.2)
+	_ok("walk button hidden parts are back on foot", hud.run_btn.visible and hud.jump_btn.visible and not hud.moto_hud.visible)
+	_ok("bike offers itself", hud.mount_btn.visible and hud.mount_btn.text == "اركب الموتر", hud.mount_btn.text)
+	var bc2: Vector2 = hud.mount_btn.get_global_rect().get_center()
+	_t(1, bc2, true); _t(1, bc2, false); await _wait(1.0)
+	var mh = hud.moto_hud
+	_ok("on the bike: gas, brake, speed, horn shown; run and jump hidden", pl.on_moto and mh.gas.is_visible_in_tree() and mh.brake.is_visible_in_tree() and mh.mode.is_visible_in_tree() and mh.horn.is_visible_in_tree() and not hud.run_btn.visible and not hud.jump_btn.visible)
+	var rects: Array = []
+	for b in mh.buttons + [hud.mount_btn, hud.set_btn]:
+		var r: Rect2 = b.get_global_rect()
+		_ok("bike button inside safe area: " + b.text, r.position.x >= hud.SAFE_X - 1 and r.end.x <= vs.x - hud.SAFE_X + 1 and r.end.y <= vs.y - hud.SAFE_Y + 1, str(r))
+		_ok("bike button not on top of another: " + b.text, not rects.any(func(q: Rect2) -> bool: return q.grow(6).intersects(r)))
+		rects.append(r)
+	_ok("speed dial clear of buttons and joystick", not rects.any(func(q: Rect2) -> bool: return q.intersects(mh.dial.get_global_rect())) and mh.dial.get_global_rect().position.x > hud._joy_rest().x + hud.JOY_R)
+	var gc: Vector2 = mh.gas.get_global_rect().get_center()
+	_t(0, j0, true); _t(2, gc, true); await _wait(1.2)
+	_ok("gas button drives while the joystick is held", pl.moto.v > 2.5 and hud.joy_id == 0, "%.1f m/s" % pl.moto.v)
+	var h1: float = pl.moto.heading()
+	_d(0, j0 + Vector2(75, 0), Vector2(75, 0)); await _wait(0.8)
+	_ok("joystick right steers right", angle_difference(h1, pl.moto.heading()) < -0.1, "%.2f" % angle_difference(h1, pl.moto.heading()))
+	_t(0, j0, false)
+	var mc2: Vector2 = mh.mode.get_global_rect().get_center()
+	_t(4, mc2, true); _t(4, mc2, false); await _wait(0.2); await get_tree().process_frame
+	_ok("speed button switches to low with gas held", not pl.moto.high and mh.mode.text == "واطي" and hud.gas_on, "high=%s text=%s gas=%s" % [pl.moto.high, mh.mode.text, hud.gas_on])
+	var hc: Vector2 = mh.horn.get_global_rect().get_center()
+	_t(4, hc, true); await _wait(0.1)
+	_ok("horn sounds while pressed", pl.moto.sound._p["horn"].playing)
+	_t(4, hc, false); await _wait(0.1)
+	_ok("horn stops", not pl.moto.sound._p["horn"].playing)
+	_ok("engine is running", pl.moto.sound._p["engine_low"].playing or pl.moto.sound._p["engine_high"].playing)
+	_t(2, gc, false); await _wait(0.05)
+	_ok("letting go of the gas", not hud.gas_on)
+	var kc: Vector2 = mh.brake.get_global_rect().get_center()
+	_t(2, kc, true); await _wait(1.0)
+	_ok("brake stops the bike", pl.moto.v < 0.5, "%.1f m/s" % pl.moto.v)
+	# الخريطة وهو ماسك الفرامل: كل شي ينفك
+	hud.open_map(); await _wait(0.1)
+	_ok("map lets go of the bike buttons", not hud.brake_on and not mh.visible)
+	_t(2, kc, false); hud.close_map(); await _wait(0.1)
+	_ok("bike buttons come back after the map", mh.visible and not hud.run_btn.visible)
+	GraphicsSettings.moto_ctl = "stick"; await _wait(0.1)
+	_ok("stick mode: no gas button", not mh.gas.visible and mh.brake.is_visible_in_tree())
+	_t(0, j0, true); _d(0, j0 + Vector2(0, -75), Vector2(0, -75)); await _wait(1.2)
+	_ok("stick mode: joystick forward drives", pl.moto.v > 2.0, "%.1f m/s" % pl.moto.v)
+	_t(0, j0, false); GraphicsSettings.moto_ctl = "buttons"
+	await _wait(0.1)
+	_t(1, bc2, true); _t(1, bc2, false); await _wait(3.0)
+	_ok("getting off stops first, then walking buttons are back", not pl.on_moto and hud.run_btn.visible and hud.jump_btn.visible and not mh.visible)
 	# 7) الراعي في نص الصورة
-	await _wait(0.5)
+	await _wait(0.8)
 	var sp: Vector2 = pl.cam.unproject_position(pl.pos + Vector3(0, 1.0, 0))
 	_ok("herder near frame centre", absf(sp.x / get_viewport().get_visible_rect().size.x - 0.5) < 0.12, str(sp))
 	print("TOUCHTEST DONE  fails=", _fails)
@@ -310,7 +372,13 @@ func _lane_test(main) -> void:
 	var W = WorldData
 	var fails := 0
 	var loaded := {}
-	for d in W.districts:
+	# --part=1/4: المدينة بقت حوالي 100 مربع، فالاختبار بيتقسم على كذا تشغيلة. من غيرها بيمشي كل الأزقة
+	var part: PackedStringArray = str(args.get("part", "1/1")).split("/")
+	var mine: Array = []
+	for i in W.districts.size():
+		if i % int(part[1]) == int(part[0]) - 1: mine.append(W.districts[i])
+	print("LANETEST part %s: %d of %d districts" % ["/".join(part), mine.size(), W.districts.size()])
+	for d in mine:
 		var n := 0
 		var hit_man := 0
 		var hit_camel := 0
@@ -344,7 +412,7 @@ func _lane_test(main) -> void:
 	# الحد بين الأحياء: مشوار عمودي على كل ضلع (30 م من كل جهة)
 	var seam := 0.0
 	var seam_at := Vector2.ZERO
-	for d in W.districts:
+	for d in mine:
 		var r: Dictionary = d["rect"]
 		var c := cos(float(r["ry"]))
 		var s := sin(float(r["ry"]))
@@ -570,7 +638,7 @@ func _nav_test(main) -> void:
 	g.set_dest(Vector2(-916, 1560), "test")
 	print("graph: %d points, built in %d ms" % [g.graph.star.get_point_count(), g.graph.ms])
 	var P: Array = W.start_places()
-	_ok("places", P.size() == 17, str(P.size()))
+	_ok("places", P.size() == 29, str(P.size()))
 	var worst := 0.0; var bad := 0; var slow := 0
 	for a in P:
 		for b in P:
@@ -580,7 +648,7 @@ func _nav_test(main) -> void:
 			slow = maxi(slow, Time.get_ticks_msec() - t0)
 			var k: float = RoadGraph.length(r) / a["pos"].distance_to(b["pos"])
 			worst = maxf(worst, k)
-			if r[0].distance_to(a["pos"]) > 0.5 or r[r.size() - 1].distance_to(b["pos"]) > 0.5 or k > 2.6:
+			if r[0].distance_to(a["pos"]) > 0.5 or r[r.size() - 1].distance_to(b["pos"]) > 0.5 or (k > 2.6 and RoadGraph.length(r) - a["pos"].distance_to(b["pos"]) > 650.0):   # جار ورا الحيطة: لفّة قصيرة عادي
 				bad += 1; print("  odd route %s -> %s: x%.2f" % [a["name"], b["name"], k])
 	_ok("routes between all places", bad == 0, "longest detour x%.2f, slowest %d ms" % [worst, slow])
 	# نمشي على الدرب كلو من الفريق للسوق
@@ -666,6 +734,36 @@ func _menu_test(main) -> void:
 	await _tap(_find_btn(m, "ابدأ من")); await _wait(4.0)
 	_ok("game starts there", hud.started and not m.visible and Vector2(main.player.pos.x, main.player.pos.z).distance_to(s["pos"]) < 75.0)
 	_ok("camel button offered nearby", main.player.herd.camels.any(func(c): return c.rideable and c.position.distance_to(main.player.pos) < 6.0))
+	# الإعدادات وقت اللعب، بلمس حقيقي
+	await _tap(hud.set_btn); _ok("settings open while playing", hud.settings.visible)
+	var yaw0: float = main.player.yaw
+	_ok("all settings buttons inside the screen", hud.settings.find_children("*", "Button", true, false).all(func(b): return not b.is_visible_in_tree() or scr.encloses(b.get_global_rect())))
+	await _tap(_find_btn(hud.settings, "خفيف")); await _wait(0.5)
+	_ok("light level applies live", Quality.tier == 0)
+	await _tap(_find_btn(hud.settings, "30")); _ok("30 fps cap applies live", Engine.max_fps == 30, str(Engine.max_fps))
+	_ok("touches do not turn the camera", is_equal_approx(main.player.yaw, yaw0) and hud.joy == Vector2.ZERO)
+	await _tap(_find_btn(hud.settings, "تمام")); _ok("settings close", not hud.settings.visible)
+	# الراحة لحدي المغرب
+	await _tap(hud.time_btn); _ok("rest panel opens from the clock", hud.rest.visible)
+	_ok("rest buttons inside the screen", hud.rest.buttons.all(func(b: Button) -> bool: return scr.encloses(b.get_global_rect())))
+	WorldClock.frozen = false
+	await _tap(_find_btn(hud.rest, "المغرب")); await _wait(2.8)
+	_ok("rested until sunset", not hud.rest.visible and absf(WorldClock.hour - 17.8) < 0.2, WorldClock.clock_text())
+	var clock0: float = WorldClock.t
+	# حفظ ثم «كمّل»
+	SaveGame.path = "user://menutest_save.json"
+	hud.guide.set_dest(Vector2(-916, 1560), "سوق أبو جبيهة")
+	var was: Vector3 = main.player.pos
+	_ok("save written", SaveGame.write(SaveGame.capture(main.player, hud.guide)))
+	hud.guide.clear(); main.player.place_at(243.0, -860.0); WorldClock.new_game()
+	hud.started = false; hud.menu.visible = true; hud.menu.set_process(true); hud.menu.ready_to_play(); await _wait(0.3)
+	await _tap(_find_btn(m, "رحلة")); _ok("new journey asks first", m._confirm.visible)
+	await _tap(_find_btn(m, "لا")); _ok("keeps the saved one", not m._confirm.visible and m.step == FrontMenu.TITLE)
+	await _tap(_find_btn(m, "كمّل")); await _wait(4.0)
+	_ok("continue brings the journey back", hud.started and not m.visible and main.player.pos.distance_to(was) < 3.0 and hud.guide.has_dest)
+	_ok("and the time of day", absf(WorldClock.t - clock0) < 0.4, "%.2f %.2f" % [WorldClock.t, clock0])
+	for x in ["", ".bak", ".tmp"]:
+		if FileAccess.file_exists(SaveGame.path + x): DirAccess.remove_absolute(SaveGame.path + x)
 	hud.go_back(); _ok("back button asks first", hud.started and hud._back_t > 0.0)
 	print("MENUTEST DONE  fails=", _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

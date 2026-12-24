@@ -30,6 +30,10 @@ var speed := 0.0
 var move_dir := Vector2.ZERO
 var ride: Camel = null
 var near_camel: Camel = null
+var moto: Motorbike             # موتر الراعي (واحد في العالم)
+var on_moto := false
+var near_moto := false
+var _get_off := false           # طلب النزول وهو ماشي: بنفرمل أول
 var mount_t := 0.0
 const MOUNT_DUR := 0.5
 var _mt_from := Vector3.ZERO   # مكان الراعي لما بدا يركب/ينزل (عشان ينط بالراحة بدل ما «يتنقل»)
@@ -56,11 +60,14 @@ func setup(camera: Camera3D, h: Herd, ui) -> void:
 	cam = camera; herd = h; hud = ui
 	human = ShepherdModel.new()
 	add_child(human)
+	moto = Motorbike.new(h)
+	add_child(moto)
 
 func place_at(x: float, z: float) -> void:
 	pos = Vector3(x, WorldData.get_height(x, z), z)
 	human.position = pos
 	cam.position = pos + Vector3(6, 4, 6)
+	if not on_moto and not hud.started: park_moto(Vector2(x, z), heading)
 	herd.update(0.0, x, z)
 
 ## بداية من مكان مختار: نقطة فاضية (برّه الحيطان والخيران والحيشان)، وجمل من إبل الراعي واقف جنبها
@@ -76,8 +83,17 @@ func start_at(place: Dictionary) -> void:
 			cm.home = cm.position; cm.range_r = 1.5; cm.target = null; cm.wait = 40.0
 			break
 	place_at(p.x, p.y)
+	park_moto(p, heading)
 	yaw = atan2(p.x - c.x, p.y - c.y) if p.distance_to(c) > 3.0 else PI * 0.25
 	heading = yaw + PI
+
+## الموتر واقف جنب النقطة دي في مكان فاضي
+func park_moto(c: Vector2, ry: float) -> void:
+	var q := _free_near(c, 0.9, 3.4)
+	moto.place(q, ry + 0.6)
+
+## السرعة الحالية (ماشي، فوق جمل، أو فوق موتر)
+func cur_speed() -> float: return absf(moto.v) if on_moto else (ride_speed if ride else speed)
 
 func _free_near(c: Vector2, r: float, from := 0.0) -> Vector2:
 	var W = WorldData
@@ -108,6 +124,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_E: toggle_mount()
 			KEY_M: if hud: hud.toggle_map()
 			KEY_SPACE: if hud: hud.jump_pressed = true
+			KEY_SHIFT: if on_moto: moto.high = not moto.high
 
 func manual_look() -> void:
 	_since_look = 0.0
@@ -128,7 +145,10 @@ func _camel_target(mag: float, running: bool) -> float:
 
 func toggle_mount() -> void:
 	if mount_t > 0: return
-	if ride:
+	if on_moto:
+		if absf(moto.v) > 1.5: _get_off = true; return       # يفرمل ويقيف، وبعدها ينزل
+		_leave_moto()
+	elif ride:
 		# النزول على الجنب اليمين للجمل
 		var h := ride.rotation.y
 		var side := Vector3(cos(h), 0, -sin(h))
@@ -137,6 +157,10 @@ func toggle_mount() -> void:
 		heading = h; vy = 0
 		ride.ridden = false; ride.home = ride.position; ride.wait = randf_range(4, 9); ride.target = null
 		ride = null; speed = 0
+	elif near_moto:
+		on_moto = true; near_moto = false; _get_off = false
+		moto.mount()
+		if hud: hud.run_on = false
 	elif near_camel:
 		ride = near_camel; ride.ridden = true; ride.target = null
 		ride_speed = 0.0
@@ -144,6 +168,54 @@ func toggle_mount() -> void:
 	else: return
 	mount_t = MOUNT_DUR
 	_mt_from = human.position; _mt_t = 0.0
+
+func _leave_moto() -> void:
+	on_moto = false; _get_off = false
+	moto.dismount()
+	heading = moto.heading()
+	var left := Vector3(cos(heading), 0, -sin(heading))
+	pos = moto.position + left * 0.95
+	var free := Collision.collide(pos, 0.4)
+	if free.distance_to(pos) > 0.3: pos = Collision.collide(moto.position - left * 0.95, 0.4)
+	else: pos = free
+	pos.y = WorldData.get_height(pos.x, pos.z)
+	speed = 0.0; vy = 0.0; on_ground = true
+	human.rotation = Vector3(0, heading, 0)
+	human.set_moto(moto, 0.0)
+
+## الموتر: طريقتين للتحكم (GraphicsSettings.moto_ctl):
+##   buttons: الجويستيك يمين وشمال بس، والبنزين والفرامل أزرار باليد التانية
+##   stick:   الجويستيك لوحدو: تمشي في الاتجاه البتأشر عليهو، وتسحبو لورا يفرمل
+func _drive_moto(dt: float, inp: Vector2) -> void:
+	var gas := 1.0 if hud.gas_on else 0.0
+	var brake := 1.0 if hud.brake_on or Input.is_physical_key_pressed(KEY_SPACE) else 0.0
+	var turn := 0.0
+	if hud.touch and GraphicsSettings.moto_ctl == "stick":
+		var mag := minf(1.0, inp.length())
+		if mag > 0.05:
+			var diff := angle_difference(moto.heading(), yaw + PI - atan2(inp.x, inp.y))
+			if absf(diff) > 2.2 and moto.v > 1.0: brake = maxf(brake, mag)
+			elif absf(diff) > 2.2 and moto.v <= 1.0 and inp.y < -0.7: brake = maxf(brake, mag)
+			else:
+				gas = mag * lerpf(1.0, 0.35, clampf(absf(diff) / 1.6, 0.0, 1.0))
+				# رخّيت الجويستيك: المكنة بتمسك أكتر من العادي، لأنو ما في زرار بنزين ترفع منو
+				if brake <= 0.0 and moto.v > moto.limit * gas + 1.0: brake = clampf((moto.v - moto.limit * gas) / 8.0, 0.0, 0.45)
+				turn = clampf(-diff * 1.8, -1.0, 1.0)
+				turn = signf(turn) * lerpf(absf(turn), turn * turn, 0.5)       # وسطو هادي
+	else:
+		# وسط الجويستيك هادي عشان التعديلات الصغيرة، والطرف للّفات
+		turn = signf(inp.x) * lerpf(absf(inp.x), inp.x * inp.x, 0.5)
+		if not hud.touch: gas = maxf(gas, maxf(0.0, inp.y)); brake = maxf(brake, maxf(0.0, -inp.y))
+	if _get_off: gas = 0.0; brake = 1.0 if moto.v > 0.05 else 0.0
+	if brake > 0.0: gas = 0.0
+	moto.sound.horn(hud.horn_on or Input.is_physical_key_pressed(KEY_H))
+	moto.drive(dt, gas, brake, clampf(turn, -1.0, 1.0))
+	pos = moto.position; heading = moto.heading()
+	human.global_transform.basis = moto.global_transform.basis
+	human.animate(dt, 0.0, false, true)
+	human.position = _mount_blend(moto.seat_position() - human.global_transform.basis * human.ride_hip_offset())
+	human.set_moto(moto, ride_k, dt)
+	if _get_off and absf(moto.v) <= 1.5: _get_off = false; toggle_mount()
 
 ## الركوب/النزول: الراعي بيتحرك في قوس من مكانه القديم للمكان الجديد بدل ما يتنقل فجأة
 func _mount_blend(target: Vector3) -> Vector3:
@@ -164,14 +236,18 @@ func _process(dt: float) -> void:
 	var target_speed := _camel_target(mag, running) if ride else (RUN if running else WALK) * mag
 	mount_t = maxf(0, mount_t - dt)
 	_mt_t = minf(1.0, _mt_t + dt / MOUNT_DUR)
-	ride_k = move_toward(ride_k, 1.0 if ride else 0.0, dt / 0.6)
+	ride_k = move_toward(ride_k, 1.0 if ride or on_moto else 0.0, dt / 0.6)
 	var sy := sin(yaw)
 	var cy := cos(yaw)
 	var m := Vector2(-sy * inp.y + cy * inp.x, -cy * inp.y - sy * inp.x)
 	var ml := m.length()
 	var P := pos
 
-	if ride:
+	if on_moto:
+		_drive_moto(dt, inp)
+		hud.jump_pressed = false
+		P = pos
+	elif ride:
 		# التحكم في الجمل: يلف ببطء ويمشي في اتجاهه
 		var c := ride
 		var want := 0.0
@@ -206,6 +282,7 @@ func _process(dt: float) -> void:
 		P.x += move_dir.x * speed * dt
 		P.z += move_dir.y * speed * dt
 		P = Collision.collide(P, 0.4)
+		P = _around_moto(P)
 		P = WorldData.clamp_play(P)
 		var ground := WorldData.get_height(P.x, P.z)
 		if hud.jump_pressed and on_ground: vy = JUMP_V; on_ground = false
@@ -219,18 +296,47 @@ func _process(dt: float) -> void:
 		human.position = _mount_blend(P)
 		human.rotation.y = heading
 		human.animate(dt, speed, not on_ground and P.y - ground > 0.3)
+	if not on_moto: moto.idle(dt)
 
 	herd.update(dt, P.x, P.z)      # القطيع بيتجول ويقعد على الأرض
 	# البحث عن جمل قريب
-	near_camel = null if ride else herd.nearest_camel(P, 4.2)
+	near_camel = null if ride or on_moto else herd.nearest_camel(P, 4.2)
+	var md := Vector2(moto.position.x - P.x, moto.position.z - P.z).length()
+	near_moto = not ride and not on_moto and md < 2.8
+	if near_moto and near_camel and Vector2(near_camel.position.x - P.x, near_camel.position.z - P.z).length() < md: near_moto = false
 	if hud.mount_pressed: hud.mount_pressed = false; toggle_mount()
-	hud.set_mount_label("انزل من الجمل" if ride else ("اركب الجمل" if near_camel else ""))
-	hud.jump_visible(ride == null)
+	hud.set_moto(on_moto, moto)
+	hud.set_mount_label("انزل من الموتر" if on_moto else ("انزل من الجمل" if ride else ("اركب الموتر" if near_moto else ("اركب الجمل" if near_camel else ""))))
+	hud.jump_visible(ride == null and not on_moto)
 
-	# الكاميرا
+	_camera(dt, P)
+
+## الراعي ما بيمشي جوه الموتر الواقف
+func _around_moto(p: Vector3) -> Vector3:
+	var d := Vector2(p.x - moto.position.x, p.z - moto.position.z)
+	if d.length() > 0.75 or d.length() < 0.01 or mount_t > 0.0: return p
+	d = d.normalized() * 0.75
+	return Vector3(moto.position.x + d.x, p.y, moto.position.z + d.y)
+
+var _moto_cam := false
+const FOV := 62.0
+const FOV_FAST := 74.0           # الصورة بتوسع مع السرعة
+const MOTO_GRACE := 0.9
+var _cam_far := Vector3.ZERO     # مكانها لو ما في حيطان
+var _cam_out := Vector3.INF      # آخر مكان ختّيناها فيه (لو اتغيّر، يبقى القائمة أو البداية نقلتها)
+var _cam_k := 1.0                # كم من المسافة فاضي قبل الحيطة
+
+func _camera(dt: float, P: Vector3) -> void:
 	_since_look += dt
+	var fov := FOV
+	if on_moto:
+		# ورا الموتر طوالي، وبتلف معاهو بالراحة. السحب باليد بيوقفها شوية
+		fov = lerpf(FOV, FOV_FAST, smoothstep(6.0, Motorbike.ROAD, moto.v))
+		if not _mouse_drag and _since_look > MOTO_GRACE and moto.v > 0.5:
+			yaw += angle_difference(yaw, heading + PI) * (1.0 - exp(-dt * 2.6 * clampf(moto.v / 5.0, 0.2, 1.0) * minf(1.0, (_since_look - MOTO_GRACE) / 0.6)))
+	cam.fov = lerpf(cam.fov, fov, 1.0 - exp(-dt * 4.0))
 	var mv := ride_speed if ride else speed   # سرعة الحركة الحالية (راكب أو ماشي)
-	if AUTO_ALIGN and not _mouse_drag and _since_look > AUTO_GRACE and mv > 0.8:
+	if AUTO_ALIGN and not on_moto and not _mouse_drag and _since_look > AUTO_GRACE and mv > 0.8:
 		var behind := heading + PI                  # الكاميرا ورا الاتجاه اللي ماشي فيه
 		var diff := angle_difference(yaw, behind)
 		if absf(diff) < AUTO_MAX_DIFF:
@@ -238,9 +344,14 @@ func _process(dt: float) -> void:
 			var rate := (AUTO_RATE_RIDE if ride else AUTO_RATE_WALK) * w * clampf(mv / 5.0, 0.3, 1.0)
 			yaw += clampf(diff, -rate * dt, rate * dt)
 	var rk := smoothstep(0.0, 1.0, ride_k)
+	# بتتغيّر بس لما ride_k تكون صفر، عشان ركوب الجمل ونزولو يفضلو زي ما هم
+	if on_moto: _moto_cam = true
+	elif ride or ride_k <= 0.0: _moto_cam = false
+	if _moto_cam: rk *= 0.25       # الموتر واطي: الكاميرا أقرب من كاميرا الجمل
 	var look_h := lerpf(1.6, 3.0, rk)
 	var aspect := get_viewport().get_visible_rect().size.aspect()
 	var d := dist * (1.3 if aspect < 1 else 1.0) * lerpf(1.0, 1.45, rk)
+	if on_moto: d = maxf(d * 0.7, d - moto.v * 0.11)      # الكاميرا بتتأخر مع السرعة، فبنقرّبها بنفس القدر
 	var cpch := cos(pitch)
 	var look_at_p := Vector3(P.x, P.y + look_h, P.z)
 	var want := Vector3(P.x + sin(yaw) * cpch * d, P.y + look_h + sin(pitch) * d, P.z + cos(yaw) * cpch * d)
@@ -250,6 +361,23 @@ func _process(dt: float) -> void:
 		var q: Vector3 = look_at_p.lerp(want, f)
 		var lift: float = WorldData.get_height(q.x, q.z) + 0.7 - q.y
 		if lift > 0: want.y += lift / f
-	cam.position = cam.position.lerp(want, 1.0 - exp(-dt * 10))
-	cam.position.y = maxf(cam.position.y, WorldData.get_height(cam.position.x, cam.position.z) + 0.45)
-	cam.look_at(look_at_p)
+	if cam.position != _cam_out: _cam_far = cam.position; _cam_k = 1.0
+	_cam_far = _cam_far.lerp(want, 1.0 - exp(-dt * 10))
+	_cam_far.y = maxf(_cam_far.y, WorldData.get_height(_cam_far.x, _cam_far.z) + 0.45)
+	# الحيطان والبيوت: تقرّب منو طوالي عشان ما تدخل فيها، وترجع بعيد بالراحة. الزاوية والتحكم زي ما هم
+	var k := Collision.sight(look_at_p, _cam_far, 0.45)
+	_cam_k = k if k < _cam_k else lerpf(_cam_k, k, 1.0 - exp(-dt * 4.0))
+	var at := look_at_p.lerp(_cam_far, _cam_k)
+	var aim := look_at_p
+	# قربت شديد (ضهرو على الحيطة): تطلع فوق راسو وتبص لقدام، بدل ما تدخل في جسمو
+	var near := lerpf(1.9, 3.2, rk)
+	var short := near - at.distance_to(look_at_p)
+	if _cam_k < 0.999 and short > 0.0:
+		var up := at + Vector3(0, short * 1.1, 0)
+		at = at.lerp(up, Collision.sight(at, up, 0.3))
+		aim -= Vector3(sin(yaw), 0, cos(yaw)) * short * 0.6
+	cam.position = at
+	_cam_out = cam.position
+	cam.look_at(aim)
+	if on_moto and moto.shake > 0.0:
+		cam.rotate_object_local(Vector3.BACK, sin(Time.get_ticks_msec() * 0.05) * 0.03 * moto.shake)

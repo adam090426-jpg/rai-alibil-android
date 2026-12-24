@@ -11,29 +11,35 @@ var cam: Camera3D
 var stage: SubViewport
 var stage_box: SubViewportContainer
 var rotated := false
-## دقة الرسم في التلفون: بنبدا من النص، والتلفون القوي بيطلع والضعيف بينزل براهو حسب الفريمات
-const LINES := [540.0, 640.0, 720.0, 810.0, 900.0]
-var lines := 100000.0
-var _lv := 2
-var _top := 4
+## دقة الرسم (سطور الـ 3D) في التلفون: بتتبع هدف الفريمات (GraphicsSettings.Adapt)
+const NO_LIMIT := 100000.0
+const WINDOW := 3.0                   # ثواني القياس الواحد
+var lines := NO_LIMIT
+var adapt := GraphicsSettings.Adapt.new()
+var env: Environment
+var sun: DirectionalLight3D
+var blobs: BlobShadows
+var day_sky := DaySky.new()
+var weather := Weather.new()
+var night_lights := NightLights.new()
 var _res_t := -8.0                    # أول 8 ثواني العالم لسه بيتحمّل، ما بنحكم عليها
 var _res_n := 0
-var _good := 0
+var _play_t := 0.0                    # كم ثانية لعب من البداية (التلفون لسه بارد؟)
 
 func _ready() -> void:
 	get_tree().quit_on_go_back = false
-	if Quality.mobile(): lines = float(DebugShot.args.get("lines", LINES[_lv]))
+	GraphicsSettings.boot()
+	GraphicsSettings.on_change = apply_graphics
 	stage_box = SubViewportContainer.new()
 	stage_box.stretch = false
 	stage_box.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(stage_box)
 	stage = SubViewport.new()
 	stage.handle_input_locally = true
-	stage.msaa_3d = Viewport.MSAA_2X if not OS.has_feature("web") else Viewport.MSAA_DISABLED
 	stage_box.add_child(stage)
 	get_viewport().size_changed.connect(_layout)
-	_layout()
 	_setup_environment()
+	apply_graphics()
 	cam = Camera3D.new()
 	cam.fov = 62
 	cam.near = 0.3
@@ -65,42 +71,138 @@ func _ready() -> void:
 	hud.guide.player = player
 	stage.add_child(hud.guide)
 	hud.menu.begin.connect(_begin)
+	hud.menu.resume.connect(_resume)
+	SaveGame.start_autosave(self)
 	player.place_at(start.x, start.y)
 	world.focus = player
+	for n: Node3D in [day_sky, weather, night_lights]:
+		stage.add_child(n)
+		n.setup(self)
+	_apply_blobs()
 	hud.build_map()
 	print("data %d ms, world %d ms, total %d ms" % [t1 - t0, t2 - t1, Time.get_ticks_msec() - t0])
+	await _warm_up()
 	hud.world_ready()
 	DebugShot.on_world_ready(self)
 
+## أول ظهور لنور النار والمطر والغبار واللمبات بيجهّز شادرات (كان بيوقّف اللعبة 2.7 ثانية أول ليل).
+## بنعرضهم كم فريم ورا شاشة التحميل. فحص: day_test --hitch
+var warmed := false
+func _warm_up() -> void:
+	var t := Time.get_ticks_msec()
+	WorldClock.set_process(false)
+	for n: Node3D in [weather, night_lights]: n.set_process(false); n.warm(true)
+	# الكرت بيجهّز الحاجة لما تتشاف فعلاً: نعمل ليل ممطر
+	for k: Array in [["w_lamps", 1.0], ["w_hour", 20.0], ["w_wet", 1.0]]: RenderingServer.global_shader_parameter_set(k[0], k[1])
+	# الإبل والغنم والموتر كمان: أول ما يظهروا قريبين كان في وقفة
+	var show: Array[Node3D] = [player.moto]
+	for c in herd.camels.slice(0, 2): show.append(c)
+	for g: Dictionary in herd.goats.slice(0, 2): show.append(g["node"])
+	var was: Array = []
+	var ct := cam.global_transform
+	player.set_process(false)
+	for i in show.size():
+		was.append([show[i].global_transform, show[i].visible])
+		show[i].visible = true
+		show[i].global_position = ct.origin - ct.basis.z * 7.0 + ct.basis.x * (i - 2) * 1.5
+	for i in 4: await get_tree().process_frame
+	for i in show.size(): show[i].global_transform = was[i][0]; show[i].visible = was[i][1]
+	player.set_process(true)
+	for n: Node3D in [weather, night_lights]: n.warm(false); n.set_process(true)
+	WorldClock.set_process(true); WorldClock.refresh()
+	warmed = true
+	print("warm up %d ms" % (Time.get_ticks_msec() - t))
+
 ## اللاعب اختار مكانو: نبني الأرض حواليهو وننزّلو فيها
 func _begin(place: Dictionary) -> void:
+	SaveGame.new_game()
 	world.load_around(place["pos"])
 	player.start_at(place)
 	hud.start_game()
+	_settle()
+
+## «كمّل»: من آخر حفظ. لو الحفظة ما نفعت بنرجع للعنوان
+func _resume() -> void:
+	if SaveGame.restore(self, SaveGame.read()): hud.start_game()
+	else: hud.menu.ready_to_play()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and hud: hud.go_back()      # زرار الرجوع في أندرويد
+	elif what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_IN]:
+		_settle()                     # كان في الخلفية: ما بنقيس الزمن ده
+
+# ------------------------------------------------------------------ مستوى الرسوميات
+## بيطبّق المستوى والفريمات الحاليين (في البداية، ولما اللاعب يغيّر من الإعدادات، ولما التلفون ما يقدر)
+func apply_graphics() -> void:
+	var fps := GraphicsSettings.target_fps()
+	Engine.max_fps = fps
+	stage.msaa_3d = Quality.msaa() as Viewport.MSAA
+	env.glow_enabled = Quality.glow()
+	sun.shadow_enabled = Quality.shadows()
+	if sun.shadow_enabled:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if Quality.shadow_splits() else DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.directional_shadow_max_distance = Quality.shadow_distance()
+	RenderingServer.directional_shadow_atlas_set_size(Quality.shadow_atlas(), true)
+	day_sky.apply()                   # طاقة الضوء والمحيط والغبار حسب الساعة والمستوى
+	Looks.apply_quality()
+	if world: world.apply_quality()
+	if herd:
+		for c in herd.camels: if c is BishariCamel: (c as BishariCamel).apply_quality()
+	if player: player.moto.apply_quality()
+	_apply_blobs()
+	if DebugShot.args.has("lines"): lines = float(DebugShot.args["lines"])
+	elif Quality.mobile() or Quality.tier < Quality.ULTRA:
+		adapt.setup(Quality.tier, fps, _screen_lines())
+		lines = adapt.lines()
+	else: lines = NO_LIMIT
+	_settle()
+	_layout()
+
+func _apply_blobs() -> void:
+	if player == null: return
+	if blobs == null and not Quality.shadows():
+		blobs = BlobShadows.new(player, herd)
+		stage.add_child(blobs)
+	if blobs: blobs.visible = not Quality.shadows()
+
+func _screen_lines() -> float:
+	var s := Vector2(get_window().size)
+	return minf(s.x, s.y) if Quality.mobile() else s.y
+
+## نبدا القياس من جديد بعد كم ثانية (تحميل، تغيير إعدادات، رجوع من الخلفية)
+func _settle() -> void:
+	_res_t = minf(_res_t, -4.0); _res_n = 0
 
 func _process(dt: float) -> void:
+	WorldClock.running = hud != null and hud.started and hud.map_mode == 0 and not hud.settings.visible and not hud.rest.visible
 	if not Quality.mobile() or player == null or (not DebugShot.args.is_empty() and not DebugShot.args.has("adapt")): return
+	if not hud.started or hud.map_mode > 0: return       # القوائم والخريطة ما بتقيس اللعب
+	_play_t += dt
+	if dt > 0.7: _settle(); return                       # وقفة تحميل أو رجوع للعبة، ما سرعة تلفون
 	_res_t += dt
+	if _res_t < 0.0: _res_n = 0; return
 	_res_n += 1
-	if _res_t < 0.0: _res_n = 0
-	if _res_t < 3.0: return
+	if _res_t < WINDOW: return
 	var fps := _res_n / _res_t
 	_res_t = 0.0; _res_n = 0
-	if fps < maxf(30.0, float(DebugShot.args.get("adapt", "0"))) and _lv > 0:      # --adapt=100 بيجبرها تنزل (للتجربة)
-		_lv -= 1; _top = _lv; _good = 0       # المستوى الفوق طلع تقيل: ما بنرجع ليهو
-	elif fps > 54.0 and _lv < _top:
-		_good += 1
-		if _good < 3: return
-		_lv += 1; _good = 0
-	else:
-		_good = 0
-		return
-	lines = LINES[_lv]
-	print("render lines %d (%.0f fps)" % [int(lines), fps])
-	_layout()
+	var forced := float(DebugShot.args.get("adapt", "0"))
+	if forced > 1.0: fps *= 30.0 / forced                # --adapt=100 بيجبرها تنزل (للتجربة)
+	var target := GraphicsSettings.target_fps()
+	# الشاشة نفسها ممكن تكون أبطأ من الهدف (توفير بطارية بينزّلها 48 أو 50): دي ما بطء في التلفون
+	var hz := DisplayServer.screen_get_refresh_rate()
+	var reach := mini(target, roundi(hz)) if hz >= 24.0 else target
+	match adapt.feed(fps, reach):
+		GraphicsSettings.Adapt.LINES:
+			lines = adapt.lines()
+			_settle_short()
+			_layout()
+			print("render lines %d (%.0f/%d fps)" % [int(lines), fps, target])
+		GraphicsSettings.Adapt.TOO_SLOW:
+			if GraphicsSettings.step_down(_play_t < 180.0):
+				print("graphics step down: tier %d, %d fps (was %.0f/%d)" % [Quality.tier, GraphicsSettings.target_fps(), fps, target])
+
+func _settle_short() -> void:
+	_res_t = -0.5; _res_n = 0
 
 func _layout() -> void:
 	var vs := get_viewport().get_visible_rect().size
@@ -110,7 +212,10 @@ func _layout() -> void:
 	# دقة الرسم = بكسلات الشاشة الحقيقية × نسبة (أقل في التلفون عشان السرعة)
 	var px := get_window().get_final_transform().get_scale().x
 	var q := px * Quality.render_scale()
-	q = minf(q, lines / h)                           # التلفون: عدد السطور حسب قوتو (الواجهة بتفضل حادة)
+	# التلفون: عدد سطور الـ 3D حسب قوتو، والواجهة والكتابة بتفضل بدقة الشاشة (لحدي 1080)
+	if lines < NO_LIMIT: q = minf(q, maxf(1080.0, lines) / h)
+	stage.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	stage.scaling_3d_scale = clampf(lines / (h * q), 0.25, 1.0)
 	stage.size = Vector2i(maxi(64, int(w * q)), maxi(64, int(h * q)))
 	stage_box.size = Vector2(stage.size)
 	stage_box.scale = Vector2(1.0 / q, 1.0 / q)
@@ -121,22 +226,19 @@ func _layout() -> void:
 	stage_box.position = Vector2(vs.x, 0) if rotated else Vector2.ZERO
 
 func _setup_environment() -> void:
-	var env := Environment.new()
+	env = Environment.new()
 	var sky := Sky.new()
 	sky.sky_material = Looks.sky()
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	# إضاءة محيطة أقوى ودافية: الظل ما يبقى أسود أبداً
-	env.ambient_light_color = Color("c9b49a")
-	env.ambient_light_energy = 0.95
-	env.ambient_light_sky_contribution = 0.6
+	# لون ثابت ما من السما: لو من السما، Godot بيعيد حساب radiance مع كل حركة سحاب (غالي في التلفون)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_sky_contribution = 0.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.1
 	# توهّج خفيف حوالين الأماكن المنورة (الشمس، الحيطان البيضا)
-	env.glow_enabled = Quality.glow()
 	env.glow_intensity = 0.35
 	env.glow_bloom = 0.06
 	env.glow_hdr_threshold = 1.1
@@ -148,35 +250,22 @@ func _setup_environment() -> void:
 	# غبار/هوا بعيد
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	# نفس لون أفق السما (sky.gdshader horizon_color) → آخر البلاطات بتدوب في السما بدون خط
-	env.fog_light_color = Color(0.86, 0.81, 0.71)
+	# (لونو وبعدو من day_sky.gd، والسما بتحسب غبارها براها في sky.gdshader)
 	env.fog_light_energy = 1.0
-	env.fog_depth_begin = 40
-	env.fog_depth_end = Quality.fog_end()
 	env.fog_depth_curve = 1.4
-	env.fog_sky_affect = 0.35
+	env.fog_sky_affect = 0.0
 	env.fog_sun_scatter = 0.25
 	var we := WorldEnvironment.new(); we.environment = env
 	stage.add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("fff0da")
-	sun.light_energy = 1.2
-	sun.shadow_enabled = true
-	sun.shadow_opacity = 0.78                     # الظل ما بيقفل الضوء كله (زي الغبار في الجو)
-	if Quality.mobile():
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	else:
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_split_1 = 0.22
-		sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_max_distance = Quality.shadow_distance()
+	sun = DirectionalLight3D.new()
+	# (تشغيل الظل ونوعو وبعدو، والتوهّج، وآخر الغبار: في apply_graphics حسب المستوى)
+	sun.directional_shadow_split_1 = 0.22
+	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_fade_start = 0.75
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.6
 	sun.shadow_blur = 1.5
-	RenderingServer.directional_shadow_atlas_set_size(Quality.shadow_atlas(), true)
 	sun.light_angular_distance = 1.0
-	# شمس العصر: واطية شوية عشان الظلال تطول والضوء يبقى دافي
-	sun.look_at_from_position(Vector3.ZERO, -Vector3(-0.6, 0.48, 0.45), Vector3.UP)
 	stage.add_child(sun)
+	day_sky.attach(env, sun)          # مكان الشمس والقمر واللون والقوة: scripts/world/day_sky.gd
 	# (ما في ضوء تاني: في GL Compatibility كل ضوء زيادة = رسم المشهد مرة تانية. الإضاءة المحيطة بتملا الظل)

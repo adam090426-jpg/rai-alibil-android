@@ -63,11 +63,7 @@ func path(W, a: Vector2, b: Vector2) -> PackedVector2Array:
 	var direct := PackedVector2Array([a, b])
 	var dl := a.distance_to(b)
 	var ids := star.get_id_path(star.get_closest_point(a), star.get_closest_point(b)) if star.get_point_count() > 0 else PackedInt64Array()
-	var clear := true
-	var n := int(dl / 8.0)
-	for i in range(1, n):
-		var q := a.lerp(b, float(i) / n)
-		if W.in_town(q.x, q.y, 1.0): clear = false; break
+	var clear := _open(W, a, b)
 	if ids.is_empty(): return direct
 	var road := PackedVector2Array([a])
 	for id in ids: road.append(star.get_point_position(id))
@@ -77,9 +73,40 @@ func path(W, a: Vector2, b: Vector2) -> PackedVector2Array:
 	road[0] = b if road[0].distance_to(b) < 0.1 else road[0]
 	if road[0] != b: road.insert(0, b)
 	road = _trim_start(road)
+	road = _cut_across(W, road)      # من جهة الوجهة، وبعدها من جهة البداية
 	road.reverse()
+	road = _cut_across(W, road)
 	if clear and dl * 1.15 < length(road): return direct
 	return road
+
+## خلا مفتوح بين النقطتين؟ (ما فيهو بيوت)
+static func _open(W, a: Vector2, b: Vector2) -> bool:
+	var n := int(a.distance_to(b) / 8.0)
+	for i in range(5, n, 11):      # نظرة سريعة أول: أغلب الخطوط بتقع في بيت طوالي
+		var c := a.lerp(b, float(i) / n)
+		if W.in_town(c.x, c.y, 1.0): return false
+	for i in range(1, n):
+		var q := a.lerp(b, float(i) / n)
+		if W.in_town(q.x, q.y, 1.0): return false
+	return true
+
+## الدرب بيلف لفّة كبيرة (أكتر من مرة ونص) والخلا قدامك مفتوح؟ نقطع طوالي لآخر الدرب من أول نقطة بتشوفو
+static func _cut_across(W, p: PackedVector2Array) -> PackedVector2Array:
+	var e := p[p.size() - 1]
+	var left := length(p)
+	var next := 0.0
+	var gone := 0.0
+	for i in p.size() - 2:
+		if i > 0:
+			var d := p[i].distance_to(p[i - 1])
+			left -= d; gone += d
+		if gone < next: continue
+		next = gone + 96.0
+		if left > p[i].distance_to(e) * 1.6 and _open(W, p[i], e):
+			var out := p.slice(0, i + 1)
+			out.append(e)
+			return out
+	return p
 
 static func _trim_start(p: PackedVector2Array) -> PackedVector2Array:
 	if p.size() < 3: return p

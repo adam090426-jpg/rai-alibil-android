@@ -31,6 +31,7 @@ var sectors: Dictionary      # world.json.sectors (tools/build_settlements.js)
 var town: Dictionary         # sectors.town_core — نقطة المدينة في OSM
 var market: Dictionary       # sectors.market_district (مستطيل: x z w d ry)
 var districts: Array = []    # الأحياء المفصّلة (rect + plots + lanes)
+var facilities: Array = []   # مدارس ومباني عامة (مستطيل x z w d ry + blocks) — FacilityBuilder
 var sports_fields: Array = [] # الملاعب (مستطيل: x z w d ry + pitch) — StadiumBuilder
 var villages: Array = []     # الحِلَل الحقيقية (OSM)
 var camps: Array = []        # فرقان الرحّل (على حواف الخيران)
@@ -83,8 +84,8 @@ var n_dens: FastNoiseLite
 # ألوان الأرض (sRGB)
 const COL := {
 	"clay": Color("7d5c44"), "clay_dark": Color("5c4434"), "qoz": Color("a65a30"), "qoz_sand": Color("c98a50"),
-	"grass": Color("bfa255"), "green": Color("6c7b38"), "rock": Color("8d7d70"), "dust": Color("c89a6a"),
-	"yard": Color("b48656"), "town": Color("8a6142"), "mud": Color("6e523a"), "wet": Color("5f7a3a"),
+	"grass": Color("bfa255"), "green": Color("6c7b38"), "rock": Color("8d7d70"), "dust": Color("bca686"),
+	"yard": Color("ad9e82"), "town": Color("9a8c72"), "mud": Color("6e523a"), "wet": Color("5f7a3a"),
 	"khor": Color("dcb880"), "field": Color("5a4030"),
 }
 
@@ -122,6 +123,7 @@ func load_data() -> void:
 	town = sectors.get("town_core", {"name": "أبو جبيهة", "short": "أبو جبيهة", "x": 0.0, "z": 0.0})
 	market = sectors.get("market_district", {})
 	sports_fields = sectors.get("sports_fields", [])
+	facilities = sectors.get("facilities", [])
 	villages = sectors.get("villages", [])
 	camps = sectors.get("nomad_camps", [])
 	settle = villages + camps
@@ -140,11 +142,34 @@ func load_data() -> void:
 	for v in settle: v["h0"] = base_height(v["x"], v["z"])
 	for h in hafirs: h["h0"] = base_height(h["x"], h["z"])
 	for sf in sports_fields: sf["h0"] = base_height(sf["x"], sf["z"])
+	for fc in facilities: fc["h0"] = base_height(fc["x"], fc["z"])
 	for d in districts:
 		var r: Dictionary = d["rect"]
 		r["h0"] = base_height(r["x"], r["z"])
 		r["c"] = cos(float(r["ry"])); r["s"] = sin(float(r["ry"]))
+	_hash_rects()
 	_load_plots()
+
+## المدينة فيها حوالي 100 مربع: بدل ما نلفّ عليهم كلهم لكل نقطة، كل خلية (100 م) عندها قائمة القريبين بس
+const RC := 100.0
+var _dist_cells := {}        # Vector2i → [أحياء حافتها على بعد 30 م أو أقل من الخلية]
+var _fac_cells := {}         # Vector2i → [مرافق وملاعب على بعد 50 م أو أقل]
+const _NONE: Array = []
+
+func _hash_rects() -> void:
+	var put := func(cells: Dictionary, r: Dictionary, item: Dictionary, pad: float) -> void:
+		var rad := Vector2(float(r["w"]), float(r["d"])).length() * 0.5 + pad
+		for cj in range(floori((float(r["z"]) - rad) / RC), floori((float(r["z"]) + rad) / RC) + 1):
+			for ci in range(floori((float(r["x"]) - rad) / RC), floori((float(r["x"]) + rad) / RC) + 1):
+				if rect_sd((ci + 0.5) * RC, (cj + 0.5) * RC, r) > pad + RC * 0.71: continue
+				var key := Vector2i(ci, cj)
+				if not cells.has(key): cells[key] = []
+				cells[key].append(item)
+	for d in districts: put.call(_dist_cells, d["rect"], d, 30.0)
+	for f in sports_fields + facilities: put.call(_fac_cells, f, f, 50.0)
+
+func districts_near(x: float, z: float) -> Array: return _dist_cells.get(Vector2i(floori(x / RC), floori(z / RC)), _NONE)
+func flats_near(x: float, z: float) -> Array: return _fac_cells.get(Vector2i(floori(x / RC), floori(z / RC)), _NONE)
 
 ## الحسابات الخفيفة بس (الارتفاعات بتتحسب بلاطة بلاطة بعدين). main.gd بيناديها.
 func build() -> void:
@@ -163,6 +188,7 @@ func start_pos() -> Vector2:
 
 ## أماكن البداية (شاشة البداية) والأماكن المعروفة في الخريطة. كلها من world.json — ما في مكان مخترع.
 var _places: Array = []
+const FACILITY_KIND := {"school": "مدرسة", "health": "مستشفى", "mosque": "مسجد", "market": "سوق", "livestock": "سوق مواشي", "compound": "مؤسسة", "public": "مؤسسة"}
 func start_places() -> Array:
 	if not _places.is_empty(): return _places
 	var tc := Vector2(market["x"], market["z"])
@@ -176,8 +202,10 @@ func start_places() -> Array:
 		if not camps[i].get("home", false): add.call("camp_%d" % i, "camp", camps[i]["name"], "فريق رحّل", Vector2(camps[i]["x"], camps[i]["z"]))
 	add.call("market", "town", market["name"], "السوق الكبير", tc)
 	for f in sports_fields: add.call(f["id"], "town", f["name"], "ملعب", Vector2(f["x"], f["z"]))
+	for f in facilities:
+		if f["source"] == "user_confirmed": add.call(f["id"], "facility", f["name"], FACILITY_KIND.get(f["kind"], "مرفق"), Vector2(f["x"], f["z"]))
 	for d in districts:
-		if d["id"] == "district_5": continue            # حي السوق = السوق
+		if d["id"] == "district_5" or d.get("fill", false): continue            # حي السوق = السوق، والمربعات المكمّلة ما عندها اسم معروف
 		add.call(d["id"], "town", str(d["name"]).get_slice(" — ", 0), str(d["name"]).get_slice(" — ", 1), Vector2(d["rect"]["x"], d["rect"]["z"]))
 	for i in villages.size(): add.call("village_%d" % i, "village", villages[i]["name"], "قرية", Vector2(villages[i]["x"], villages[i]["z"]))
 	return _places
@@ -199,7 +227,7 @@ func district_mask(x: float, z: float) -> Vector2:
 	var wmax := 0.0
 	var sum := 0.0
 	var acc := 0.0
-	for d in districts:
+	for d in districts_near(x, z):
 		var r: Dictionary = d["rect"]
 		var dx: float = x - float(r["x"])
 		var dz: float = z - float(r["z"])
@@ -230,6 +258,14 @@ func _load_plots() -> void:
 	for l in lists: n += l.size()
 	var has_m := not market.is_empty()
 	plots.resize((n + (1 if has_m else 0)) * 6)
+	# الأوض الحقيقية (بصمات المباني) لكل حوش: [باب_x, نمط المنطقة, lx, lz, w, d, ...]
+	var room_lists: Array = districts.map(func(d): return d.get("rooms", [])) + districts.map(func(d): return d.get("infill_rooms", []))
+	_plot_rooms.resize(n)
+	var q := 0
+	for li in lists.size():
+		for pi in lists[li].size():
+			_plot_rooms[q] = PackedFloat32Array(room_lists[li][pi]) if pi < room_lists[li].size() else PackedFloat32Array()
+			q += 1
 	var i := 0
 	for l in lists:
 		for p in l:
@@ -257,6 +293,14 @@ func _load_plots() -> void:
 			plot_tiles[tk].append(j)
 	plot_count = n
 
+var _plot_rooms: Array[PackedFloat32Array] = []
+
+## أوض الحوش من بصمات المباني الحقيقية، بإحداثيات الحوش المحلية (+z = جهة الباب):
+## [0] مكان الباب على الواجهة (x)، [1] نمط المنطقة (0 وسط، 1 شمال، 2 أطراف)، وبعدها كل أوضة: lx, lz, w, d
+## فاضية = الحوش ما عنده بيانات (DistrictBuilder بيرجع للشكل القديم)
+func plot_rooms(j: int) -> PackedFloat32Array:
+	return _plot_rooms[j] if j < _plot_rooms.size() else PackedFloat32Array()
+
 var plot_count := 0    # عدد الحيشان (من غير السوق)
 
 ## أقرب حوش/سوق للنقطة: Vector3(الوزن 0..1 للتسطيح، الارتفاع، المسافة الموقّعة للحافة)
@@ -276,9 +320,9 @@ func plot_at(x: float, z: float) -> Vector3:
 
 ## جوه حي مفصّل أو السوق (للشجر والحشيش الطبيعي: ما بيطلع جوه البيوت)
 func in_town(x: float, z: float, pad := 0.0) -> bool:
-	for d in districts:
+	for d in districts_near(x, z):
 		if rect_sd(x, z, d["rect"]) < pad: return true
-	for f in sports_fields:
+	for f in flats_near(x, z):
 		if rect_sd(x, z, f) < pad + 2.0: return true
 	return false
 
@@ -497,7 +541,7 @@ func height_core(x: float, z: float, rd: float, kd: float) -> float:
 	if dm.x > 0.0 or not market.is_empty():
 		var pa := plot_at(x, z)
 		if pa.x > 0.0: h = lerpf(h, pa.y, pa.x)
-	for f in sports_fields:                      # الإستاد أرضه مستوية، وبتنزل بالراحة لحدي الشارع
+	for f in flats_near(x, z):                   # والمدارس والمستشفى والمرافق برضو، الإستاد أرضه مستوية، وبتنزل بالراحة لحدي الشارع
 		var sd := rect_sd(x, z, f)
 		if sd < 45.0: h = lerpf(h, float(f["h0"]), ss(45.0, 6.0, sd))
 	for hf in hafirs:
@@ -526,6 +570,12 @@ func tile_prepare(k: Vector2i) -> Dictionary:
 	_stamp(kd, o, khash, ks_a, ks_b, ks_off, KHOR_R)
 	var h := PackedFloat32Array(); h.resize(TA * TA)
 	return {"k": k, "o": o, "rd": rd, "kd": kd, "h": h, "row": 0}
+
+## الخطوتين مع بعض، عشان تشتغل في خيط تاني: بتقرا بيانات ثابتة بس، والنتيجة نفسها
+func tile_job(k: Vector2i, out: Dictionary) -> void:
+	var st := tile_prepare(k)
+	tile_compute_rows(st, TA)
+	out["st"] = st
 
 func _stamp(df: PackedFloat32Array, o: Vector2, h: Dictionary, A: PackedVector2Array, B: PackedVector2Array, OFF: PackedFloat32Array, R: float) -> void:
 	var span := (TA - 1) * CELL
@@ -577,12 +627,20 @@ func tile_commit(st: Dictionary) -> Dictionary:
 		if tiles.size() > MAX_TILES: _evict()
 	return tiles[k]
 
+## كم بلاطة اتحسبت كلها في فريم واحد (رجّة). لازم تكون 0 وقت اللعب — soak_test بيراقبها
+var sync_tiles := 0
+var sync_us := 0
+var sync_log := false
+
 func tile_data(k: Vector2i) -> Dictionary:
 	var t = tiles.get(k)
 	if t == null:
+		var t0 := Time.get_ticks_usec()
 		var st := tile_prepare(k)
 		tile_compute_rows(st, TA)
 		t = tile_commit(st)
+		if sync_log: print_stack()
+		sync_tiles += 1; sync_us += Time.get_ticks_usec() - t0
 	_tick += 1
 	t["t"] = _tick
 	return t
@@ -611,10 +669,11 @@ func get_height(x: float, z: float) -> float:
 	return d + (c - d) * (1.0 - u) + (b - d) * (1.0 - v)
 
 # ------------------------------------------------------------------ لون الأرض
-## بعد كل color_core: نوع الأرض للـ shader (حشيش، قاع خور، تراب طريق، صخر) من 0 لـ 1
-var last_mask := Vector4.ZERO
+## out[0] = نوع الأرض للـ shader (حشيش، قاع خور، تراب طريق، صخر) من 0 لـ 1. كل خيط بيدّي out بتاعو
+var _mask := [Vector4.ZERO]
 
-func color_core(x: float, z: float, rd: float, kd: float) -> Color:
+func color_core(x: float, z: float, rd: float, kd: float, out: Array = _mask) -> Color:
+	var last_mask: Vector4
 	var o: Color = COL["clay"].lerp(COL["clay_dark"], ss(0.4, 0.7, f01(n_clay, x - 20.0, z + 33.0)))
 	var q := ss(0.56, 0.72, f01(n_qoz, x + 50.0, z + 50.0))
 	if q > 0.0: o = o.lerp(COL["qoz"].lerp(COL["qoz_sand"], f01(n_qoz2, x, z)), q)
@@ -638,7 +697,7 @@ func color_core(x: float, z: float, rd: float, kd: float) -> Color:
 		var d := Vector2(x - v["x"], z - v["z"]).length()
 		var r: float = v["r"]
 		if d < r + 25.0: o = o.lerp(COL["yard"], ss(r + 25.0, r * 0.6, d) * 0.75)
-	for f in sports_fields:
+	for f in flats_near(x, z):
 		var sd := rect_sd(x, z, f)
 		if sd < 8.0:
 			o = o.lerp(COL["yard"], ss(8.0, 0.0, sd) * 0.8)
@@ -654,6 +713,7 @@ func color_core(x: float, z: float, rd: float, kd: float) -> Color:
 		if hd < hr + 30.0:
 			o = o.lerp(COL["wet"], ss(hr + 30.0, hr + 6.0, hd) * 0.7)
 			o = o.lerp(COL["mud"], ss(hr + 8.0, hr * 0.8, hd))
+	out[0] = last_mask
 	var jit := 0.93 + _hash(int(floor(x * 0.7)), int(floor(z * 0.7))) * 0.13
 	return Color(o.r * jit, o.g * jit, o.b * jit)
 
@@ -679,10 +739,10 @@ static func _hash(i: int, j: int) -> float:
 # ------------------------------------------------------------------ أسماء الأماكن
 func place_name(x: float, z: float) -> String:
 	if not market.is_empty() and rect_sd(x, z, market) < 6.0: return market["name"]
-	for d in districts:
-		if rect_sd(x, z, d["rect"]) < 0.0: return str(d["name"]).get_slice(" — ", 0) + " — " + str(town["short"])
-	for f in sports_fields:
+	for f in flats_near(x, z):
 		if rect_sd(x, z, f) < 6.0: return f["name"]
+	for d in districts_near(x, z):
+		if rect_sd(x, z, d["rect"]) < 0.0: return str(d["name"]).get_slice(" — ", 0) + " — " + str(town["short"])
 	for v in settle:
 		if Vector2(x - v["x"], z - v["z"]).length() < float(v["r"]) + 12.0: return v["name"]
 	var hf = hafir_at(x, z, 15.0)

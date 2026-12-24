@@ -54,11 +54,8 @@ func build(start: Vector2) -> void:
 	R.seed = 4242
 	Collision.clear()
 	# الكثافة الأساسية (زي النسخة الأولى) × مستوى الجودة (Quality)
-	Q = {"grass": 9000.0 * Quality.veg_scale("grass"), "acacia": 1100.0 * Quality.veg_scale("tree"),
-		"shrub": 2400.0 * Quality.veg_scale("shrub"), "baobab": 150.0 * Quality.veg_scale("tree"),
-		"scrub": 1.0 * Quality.veg_scale("scrub"), "far": Quality.far_trees()}
-	load_r = Quality.load_radius()
-	budget_us = Quality.budget_us()
+	Q = {"acacia": 1100.0 * Quality.veg_scale("tree"), "baobab": 150.0 * Quality.veg_scale("tree")}
+	_read_quality()
 	terrain_mat = Looks.terrain()
 	road_mat = Looks.road(_road_texture())
 	var far := MeshInstance3D.new()
@@ -78,9 +75,29 @@ func build(start: Vector2) -> void:
 	_build_jebel_rocks()
 	for k in S: S[k].build(self)
 	_build_water()
+	set_water(WorldClock.water)
 	# البلاطات اللي حول البداية (مرة واحدة قبل ما اللعبة تبدأ)
 	focus_xz = start
 	for k in _wanted(start, Quality.fog_end()): _build_tile(k, true)
+
+func _read_quality() -> void:
+	Q["grass"] = 9000.0 * Quality.veg_scale("grass")
+	Q["shrub"] = 2400.0 * Quality.veg_scale("shrub")
+	Q["scrub"] = 1.0 * Quality.veg_scale("scrub")
+	Q["far"] = Quality.far_trees()
+	load_r = Quality.load_radius()
+	budget_us = Quality.budget_us()
+
+## مستوى الجودة اتغيّر واللعبة شغالة: الأبعاد فوراً، والبلاطات بتتبني من جديد واحدة واحدة ورا الكواليس.
+## عدد الشجر بيفضل زي ما بدا: عوائقو مسجّلة في Collision بأماكنها، ولو اتغيّر بيتحرّك الشجر من عوائقو.
+func apply_quality() -> void:
+	if S.is_empty(): return
+	_read_quality()
+	for k in S:
+		var r := _range_of(k)
+		if r > 0.0: S[k].set_range(r)
+	S["shrub"].cast = Quality.shrub_shadows()
+	S["thorn"].cast = Quality.shrub_shadows()
 
 # ------------------------------------------------------------------ البلاطات (تحميل حسب مكان اللاعب)
 func _tile_dist(k: Vector2i, p: Vector2) -> float:
@@ -108,48 +125,127 @@ func load_around(p: Vector2) -> void:
 	for k in _wanted(p, Q["far"]):
 		if not live.has(k): _build_tile(k, true)
 
+var _last_xz := Vector2.ZERO
+var _since_xz := 0.0
+var _vel := Vector2.ZERO
+
 func _process(dt: float) -> void:
 	if focus != null: focus_xz = Vector2(focus.pos.x, focus.pos.z)
 	_stream_t -= dt
+	_since_xz += dt
 	if _stream_t > 0.0 or W == null: return
 	_stream_t = 0.25
+	# السرعة: البلاطات القدام أول، ومن غير انتظار بيناتهم
+	var vel := (focus_xz - _last_xz) / maxf(_since_xz, 0.001)
+	if vel.length() > 80.0: vel = Vector2.ZERO           # نقل مفاجئ
+	_vel = _vel.lerp(vel, 0.6)
+	_last_xz = focus_xz; _since_xz = 0.0
+	var quick := _vel.length() > 14.0
+	budget_us = int(Quality.budget_us() * (1.6 if quick else 1.0))
+	if quick: _stream_t = 0.06
 	for k in live.keys():
 		if _tile_dist(k, focus_xz) > load_r + 200.0:
 			live[k].queue_free(); live.erase(k)
 	if building: return
-	for k in _wanted(focus_xz, load_r):
+	var near := _wanted(focus_xz, load_r)
+	if quick:
+		var to := focus_xz + _vel.limit_length(40.0) * 6.0
+		var rank := func(q: Vector2i) -> float:
+			var c: Vector2 = W.tile_origin(q) + Vector2.ONE * WorldData.TILE * 0.5
+			return WorldData.seg_dist(c, focus_xz, to)
+		near.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return rank.call(a) < rank.call(b))
+	for k in near:
 		if not live.has(k):
 			_build_tile(k, false)
 			return
+	for k in near:                    # القديمة بعد تغيير الجودة
+		if int(live[k].get_meta("tier")) != Quality.tier:
+			_build_tile(k, false)
+			return
 
-## sync = true: كله مرة واحدة. false: بنوزّع الشغل على فريمات (budget_us في الفريم) عشان اللعبة ما تقيف.
-func _build_tile(k: Vector2i, sync: bool) -> void:
-	building = true
-	var t0 := Time.get_ticks_usec()
-	var td: Dictionary
-	if W.tiles.has(k):
-		td = W.tile_data(k)
-	else:
-		var st: Dictionary = W.tile_prepare(k)
-		while not W.tile_compute_rows(st, 3):
-			if not sync and Time.get_ticks_usec() - t0 > budget_us:
-				await get_tree().process_frame
-				t0 = Time.get_ticks_usec()
-		td = W.tile_commit(st)
-	# الألوان + المجسم
+## البلاطة نفسها + الجارات اللي حاجات البلاطة دي بتلمس أرضها
+func _ground_needed(k: Vector2i) -> Array:
+	var need := {k: true}
+	var touch := func(x: float, z: float, r: float) -> void:
+		for q: Vector2 in [Vector2(x - r, z - r), Vector2(x + r, z - r), Vector2(x - r, z + r), Vector2(x + r, z + r)]: need[W.tile_key(q.x, q.y)] = true
+	for j: int in W.plot_tiles.get(k, []):
+		touch.call(W.plots[j * 6], W.plots[j * 6 + 1], Vector2(W.plots[j * 6 + 2], W.plots[j * 6 + 3]).length() * 0.5 + 3.0)
+	for f: Dictionary in district.facility.in_tile(k): touch.call(float(f["x"]), float(f["z"]), Vector2(float(f["w"]), float(f["d"])).length() * 0.5 + 3.0)
+	for run: Array in W.khor_runs.get(k, []):
+		for i in range(int(run[1]), int(run[2]) + 1, 4):
+			var p: Vector2 = W.khors[run[0]]["dense"][i]
+			touch.call(p.x, p.y, float(W.khors[run[0]]["hw"]) + 17.0)
+	for run: Array in W.road_runs.get(k, []):
+		for i in range(int(run[1]), int(run[2]) + 1, 2):
+			var p: Vector2 = W.roads[run[0]]["dense"][i]
+			touch.call(p.x, p.y, float(W.roads[run[0]]["hw"]) + 2.0)
+	return need.keys()
+
+## المتصفح من غير خيوط: بنوزّع الشغل على الفريمات زي زمان
+static var THREADS := not OS.has_feature("web")
+var _tasks: Array[int] = []
+
+func _tasks_done() -> void:
+	while not _tasks.is_empty():
+		if WorkerThreadPool.is_task_completed(_tasks[0]): WorkerThreadPool.wait_for_task_completion(_tasks.pop_front())
+		else: await get_tree().process_frame
+
+func _exit_tree() -> void:
+	for t in _tasks: WorkerThreadPool.wait_for_task_completion(t)      # ما نقفل واللعبة لسه بتحسب
+	_tasks.clear()
+
+## الحِلَل والفرقان والحفاير القريبة من البلاطة (عشان _soil ما تلفّ عليهم كلهم لكل نقطة)
+func _soil_start(o: Vector2) -> Dictionary:
+	var c := o + Vector2.ONE * WorldData.TILE * 0.5
+	var near := func(l: Array) -> Array:
+		return l.filter(func(e: Dictionary) -> bool: return Vector2(float(e["x"]), float(e["z"])).distance_to(c) < float(e["r"]) + 20.0 + WorldData.TILE * 0.75)
+	return {"settle": near.call(W.settle), "hafirs": near.call(W.hafirs)}
+
+## x = وين حشيش الخريف بيقوم (1 خلا، 0 تراب مدقوق)، y = عمق حوض الحفير (0..1، نفس معادلة الارتفاع)
+func _soil(near: Dictionary, x: float, z: float) -> Vector2:
+	var open: float = 1.0 - 0.6 * W.district_mask(x, z).x
+	if not W.market.is_empty(): open *= WorldData.ss(0.0, 12.0, WorldData.rect_sd(x, z, W.market))
+	for f: Dictionary in W.flats_near(x, z): open *= 1.0 - 0.8 * WorldData.ss(8.0, 0.0, WorldData.rect_sd(x, z, f))
+	for v: Dictionary in near["settle"]:
+		var r: float = v["r"]
+		open *= 1.0 - 0.92 * WorldData.ss(r * 0.8, r * 0.3, Vector2(x - float(v["x"]), z - float(v["z"])).length())
+	var bowl := 0.0
+	for h: Dictionary in near["hafirs"]:
+		var hr: float = h["r"]
+		bowl = maxf(bowl, WorldData.ss(hr + 14.0, hr * 0.35, Vector2(x - float(h["x"]), z - float(h["z"])).length()))
+	return Vector2(open, bowl)
+
+## سطح البلاطة: النقاط والألوان. _surface_rows بترجّع true لما تخلص (وبتنفع في خيط تاني)
+func _surface_start(td: Dictionary) -> Dictionary:
+	var n := (WorldData.TN + 1) * (WorldData.TN + 1)
+	var v := PackedVector3Array(); v.resize(n)
+	var nr := PackedVector3Array(); nr.resize(n)
+	var c := PackedColorArray(); c.resize(n)
+	var a := PackedVector2Array(); a.resize(n)
+	var b := PackedVector2Array(); b.resize(n)
+	return {"td": td, "row": 0, "v": v, "n": nr, "c": c, "a": a, "b": b}
+
+func _surface_rows(sf: Dictionary, count: int) -> bool:
+	# (قراية بس: بتشتغل في خيط تاني)
 	var TA := WorldData.TA
 	var N := WorldData.TN + 1
 	var C := WorldData.CELL
+	var td: Dictionary = sf["td"]
 	var h: PackedFloat32Array = td["h"]
 	var rd: PackedFloat32Array = td["rd"]
 	var kd: PackedFloat32Array = td["kd"]
 	var o: Vector2 = td["o"]
-	var verts := PackedVector3Array(); verts.resize(N * N)
-	var nor := PackedVector3Array(); nor.resize(N * N)
-	var cols := PackedColorArray(); cols.resize(N * N)
-	var uv1 := PackedVector2Array(); uv1.resize(N * N)
-	var uv2 := PackedVector2Array(); uv2.resize(N * N)
-	for i in N:
+	var verts: PackedVector3Array = sf["v"]
+	var nor: PackedVector3Array = sf["n"]
+	var cols: PackedColorArray = sf["c"]
+	var uv1: PackedVector2Array = sf["a"]
+	var uv2: PackedVector2Array = sf["b"]
+	var mask := [Vector4.ZERO]
+	if not sf.has("soil"): sf["soil"] = _soil_start(o)
+	var soil: Dictionary = sf["soil"]
+	var r0: int = sf["row"]
+	var r1 := mini(r0 + count, N)
+	for i in range(r0, r1):
 		var ai := i + 1
 		var z := o.y + ai * C
 		for j in N:
@@ -158,12 +254,16 @@ func _build_tile(k: Vector2i, sync: bool) -> void:
 			var x := o.x + aj * C
 			verts[i * N + j] = Vector3(x, h[a], z)
 			nor[i * N + j] = Vector3(h[a - 1] - h[a + 1], 2.0 * C, h[a - TA] - h[a + TA]).normalized()
-			cols[i * N + j] = W.color_core(x, z, rd[a], kd[a])
-			var mk: Vector4 = W.last_mask
-			uv1[i * N + j] = Vector2(mk.x, mk.y); uv2[i * N + j] = Vector2(mk.z, mk.w)
-		if not sync and Time.get_ticks_usec() - t0 > budget_us:
-			await get_tree().process_frame
-			t0 = Time.get_ticks_usec()
+			var co: Color = W.color_core(x, z, rd[a], kd[a], mask)
+			var mk: Vector4 = mask[0]
+			var so := _soil(soil, x, z)
+			co.a = so.x
+			cols[i * N + j] = co
+			# UV.y: قاع الخور 0..1، ولحدي 2 في وسطو (الموية). سالب = حوض الحفير
+			uv1[i * N + j] = Vector2(mk.x, -so.y if so.y > 0.0 else mk.y + WorldData.ss(7.0, 0.5, kd[a])); uv2[i * N + j] = Vector2(mk.z, mk.w)
+	sf["v"] = verts; sf["n"] = nor; sf["c"] = cols; sf["a"] = uv1; sf["b"] = uv2
+	sf["row"] = r1
+	if r1 < N: return false
 	var idx := PackedInt32Array(); idx.resize((N - 1) * (N - 1) * 6)
 	var t := 0
 	for i in N - 1:
@@ -178,26 +278,81 @@ func _build_tile(k: Vector2i, sync: bool) -> void:
 	var arr := []; arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_NORMAL] = nor; arr[Mesh.ARRAY_COLOR] = cols; arr[Mesh.ARRAY_INDEX] = idx
 	arr[Mesh.ARRAY_TEX_UV] = uv1; arr[Mesh.ARRAY_TEX_UV2] = uv2
+	sf["arr"] = arr
+	return true
+
+## sync = true: كله مرة واحدة. false: بنوزّع الشغل على فريمات (budget_us في الفريم) عشان اللعبة ما تقيف.
+var phase := ""      # آخر خطوة في بنا البلاطات (soak_test بيطبعها مع الفريمات البطيئة)
+
+func _build_tile(k: Vector2i, sync: bool) -> void:
+	phase = "ground"
+	building = true
+	var began := Time.get_ticks_usec()
+	var q_tier := Quality.tier
+	var t0 := Time.get_ticks_usec()
+	var td: Dictionary
+	# الأرض بتاعة البلاطة، ومعاها أي جارة بتركب فيها حيشان أو دروب من هنا. لو ما جهّزناها هنا
+	# get_height بتحسبها كلها في فريم واحد (رجّة 170 مللي على اللابتوب)
+	# والحساب التقيل (الارتفاعات والألوان) في خيط تاني من المعالج، عشان الموتر السريع ما يسبق الأرض
+	var threaded := not sync and THREADS
+	if threaded:
+		var jobs := []
+		for q: Vector2i in _ground_needed(k):
+			if W.tiles.has(q): continue
+			var out := {}
+			jobs.append(out)
+			_tasks.append(WorkerThreadPool.add_task(W.tile_job.bind(q, out), false, "ground"))
+		await _tasks_done()
+		for out: Dictionary in jobs: W.tile_commit(out["st"])
+	else:
+		for q: Vector2i in _ground_needed(k):
+			if W.tiles.has(q): continue
+			var st: Dictionary = W.tile_prepare(q)
+			while not W.tile_compute_rows(st, 1):
+				if not sync and Time.get_ticks_usec() - t0 > budget_us:
+					await get_tree().process_frame
+					t0 = Time.get_ticks_usec()
+			W.tile_commit(st)
+	td = W.tile_data(k)
+	# الألوان + المجسم
+	var arr := []
+	var sf := _surface_start(td)
+	if threaded:
+		_tasks.append(WorkerThreadPool.add_task(_surface_rows.bind(sf, WorldData.TN + 1), false, "surface"))
+		await _tasks_done()
+	else:
+		while not _surface_rows(sf, 1):
+			if not sync and Time.get_ticks_usec() - t0 > budget_us:
+				await get_tree().process_frame
+				t0 = Time.get_ticks_usec()
+	arr = sf["arr"]
+	t0 = Time.get_ticks_usec()
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var node := Node3D.new()
 	node.name = "Tile_%d_%d" % [k.x, k.y]
+	node.set_meta("tier", q_tier)
 	var mi := MeshInstance3D.new()
 	mi.name = "Terrain"
 	mi.mesh = mesh
 	mi.material_override = terrain_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(mi)
+	phase = "roads"
 	var rm := _tile_roads(k)
 	if rm: node.add_child(rm)
 	var col_on := not collided.has(k)
+	phase = "plants"
 	await _tile_vegetation(k, node, sync, t0)
+	phase = "houses"
 	await district.build_tile(k, node, col_on, sync)
 	stadium.build_tile(k, node, col_on)
 	if live.has(k): live[k].queue_free()
+	phase = "show"
 	add_child(node)
 	live[k] = node
 	building = false
+	if W.sync_log: print("TILE %s ready after %.0f ms" % [k, (Time.get_ticks_usec() - began) / 1000.0])
 
 # ------------------------------------------------------------------ الطرق
 func _road_texture() -> ImageTexture:
@@ -209,7 +364,7 @@ func _road_texture() -> ImageTexture:
 			var edge := WorldData.ss(0, 0.18, u) * WorldData.ss(1, 0.82, u)
 			var rut := 1.0 - 0.22 * (exp(-pow(u - 0.3, 2) / 0.004) + exp(-pow(u - 0.7, 2) / 0.004))
 			var nn := 0.86 + 0.28 * WorldData._hash(x, y) * (0.6 + 0.4 * (n.get_noise_2d(x * 1.3, y * 0.33) * 0.5 + 0.5))
-			img.set_pixel(x, y, Color(214.0 / 255 * rut * nn, 168.0 / 255 * rut * nn, 120.0 / 255 * rut * nn, edge))
+			img.set_pixel(x, y, Color(206.0 / 255 * rut * nn, 180.0 / 255 * rut * nn, 140.0 / 255 * rut * nn, edge))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
@@ -258,45 +413,107 @@ func _gh_in(p: Vector2, o: Vector2, T: float) -> float:
 	return gh(clampf(p.x, o.x + 0.01, o.x + T - 0.01), clampf(p.y, o.y + 0.01, o.y + T - 0.01))
 
 # ------------------------------------------------------------------ المجسمات الموزعة
+## مجسم → كم متر زيادة على Quality.far_trees()
+const FAR_PLUS := {"baobab": 60, "acaciaA": 40, "acaciaB": 40, "heglig": 40, "doumA": 60, "doumB": 60, "neem": 40, "rock": 80,
+	"mango": 40, "deleib": 90, "tukul": 40, "thatch": 40, "wall": 40, "fence": 20, "body": 40, "hall": 60, "zinc": 40, "pole": 20,
+	"rakuba": 10, "stallRoof": 30, "stallPosts": 10, "kiosk": 30, "clothes": 0, "sacks": -60,
+	"mosque": 120, "minaret": 160, "dome": 120, "tank": 120, "shops": 40, "shopPair": 40, "matHut": 40}
+
+## كم النبات بيتغيّر مع الفصول (foliage.gdshader). النيم والمانجو والدوم والدليب خُضر طول السنة: ما في هنا
+const SEASONS := {
+	"grass": {"s_green": 0.85, "s_dry": 0.55, "s_size": 0.55, "s_drop": 0.72, "green_col": Color(0.40, 0.52, 0.22), "dry_col": Color(0.80, 0.70, 0.50)},
+	"scrub": {"s_green": 0.80, "s_dry": 0.55, "s_size": 0.40, "s_drop": 0.55, "green_col": Color(0.38, 0.50, 0.22), "dry_col": Color(0.78, 0.68, 0.48)},
+	"shrub": {"s_green": 0.60, "s_dry": 0.60, "s_size": 0.18, "s_drop": 0.12, "green_col": Color(0.40, 0.53, 0.25), "dry_col": Color(0.66, 0.56, 0.38)},
+	"acaciaA": {"s_green": 0.35, "s_dry": 0.42, "green_col": Color(0.46, 0.62, 0.22), "dry_col": Color(0.66, 0.60, 0.36)},
+	"baobab": {"s_green": 0.35, "s_dry": 0.5, "bare_at": Vector3(0, 5.6, 0), "green_col": Color(0.44, 0.62, 0.22), "dry_col": Color(0.66, 0.60, 0.36)},
+}
+
 func _make_scatters() -> void:
-	var far: float = Q["far"]
 	S = {
-		"baobab": Scatter.new(Props.baobab(), 400, far + 60, true, Looks.foliage(0.006, 7.0, 0.6)),
-		"acaciaA": Scatter.new(Props.acacia(Color("5d6e2e")), 400, far + 40, true, Looks.foliage(0.012, 3.5)),
-		"acaciaB": Scatter.new(Props.acacia(Color("7c8538")), 400, far + 40, true, Looks.foliage(0.012, 3.5)),
-		"heglig": Scatter.new(Props.heglig(), 400, far + 40, true, Looks.foliage(0.012, 3.5)),
-		"doumA": Scatter.new(Props.doum(false), 400, far + 60, true, Looks.foliage(0.01, 7.5, 0.6)),
-		"doumB": Scatter.new(Props.doum(true), 400, far + 60, true, Looks.foliage(0.01, 7.5, 0.6)),
-		"neem": Scatter.new(Props.neem(), 400, far + 40, true, Looks.foliage(0.008, 5.0)),
-		"shrub": Scatter.new(Props.shrub(), 200, Quality.shrub_range(), Quality.v(false, true), Looks.foliage(0.03, 1.1, 0.5)),
+		"baobab": Scatter.new(Props.baobab(), 400, _range_of("baobab"), true, Looks.foliage(0.006, 7.0, 0.6)),
+		"acaciaA": Scatter.new(Props.acacia(Color("5d6e2e")), 400, _range_of("acaciaA"), true, Looks.foliage(0.012, 3.5)),
+		"acaciaB": Scatter.new(Props.acacia(Color("7c8538")), 400, _range_of("acaciaB"), true, Looks.foliage(0.012, 3.5)),
+		"heglig": Scatter.new(Props.heglig(), 400, _range_of("heglig"), true, Looks.foliage(0.012, 3.5)),
+		"doumA": Scatter.new(Props.doum(false), 400, _range_of("doumA"), true, Looks.foliage(0.01, 7.5, 0.6)),
+		"doumB": Scatter.new(Props.doum(true), 400, _range_of("doumB"), true, Looks.foliage(0.01, 7.5, 0.6)),
+		"neem": Scatter.new(Props.neem(), 400, _range_of("neem"), true, Looks.foliage(0.008, 5.0)),
+		"shrub": Scatter.new(Props.shrub(), 200, Quality.shrub_range(), Quality.shrub_shadows(), Looks.foliage(0.03, 1.1, 0.5)),
 		"grass": Scatter.new(Props.grass(), 110, Quality.grass_range(), false, Looks.foliage(0.12, 0.9, 0.45)),
 		"scrub": Scatter.new(Props.scrub(), 110, Quality.grass_range() + 30.0, false, Looks.foliage(0.1, 1.0, 0.45)),
-		"rock": Scatter.new(Props.rock(), 400, far + 80, true),
-		"tukul": Scatter.new(Props.tukul(), 400, far + 40, true),
-		"rakuba": Scatter.new(Props.rakuba(), 400, 300, true),
-		"stallRoof": Scatter.new(Props.stall_roof(), 400, 300, true, Looks.surface(Color.WHITE, 0.8, 0.0, 0.0)),
-		"stallPosts": Scatter.new(Props.stall_posts(), 400, 300, true),
+		"rock": Scatter.new(Props.rock(), 400, _range_of("rock"), true),
+		"tukul": Scatter.new(Props.tukul(), 400, _range_of("tukul"), true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
+		"rakuba": Scatter.new(Props.rakuba(), 400, _range_of("rakuba"), true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
+		"stallRoof": Scatter.new(Props.stall_roof(), 400, _range_of("stallRoof"), true, Looks.surface(Color.WHITE, 0.8, 0.0, 0.0)),
+		"stallPosts": Scatter.new(Props.stall_posts(), 400, _range_of("stallPosts"), true),
 		"stick": Scatter.new(Props.stick(), 200, 220, true),
 		"well": Scatter.new(Props.well(), 400, 300, true),
-		"wall": Scatter.new(Props.unit_box(), 400, far + 40, true),
+		"wall": Scatter.new(Props.unit_box(), 400, _range_of("wall"), true),
+		"pillar": Scatter.new(Props.unit_box(), 150, 200, false),
 		"gate": Scatter.new(Props.gate(), 400, 300, true),
-		"houseMud": Scatter.new(Props.house("mud"), 400, far + 40, true),
-		"houseZinc": Scatter.new(Props.house("zinc"), 400, far + 40, true),
-		"houseWhite": Scatter.new(Props.house("white"), 400, far + 40, true),
-		"houseBrick": Scatter.new(Props.house("brick"), 400, far + 40, true),
-		"room": Scatter.new(Props.room(), 400, far + 20, true),
+		"mango": Scatter.new(Props.mango(), 400, _range_of("mango"), true, Looks.foliage(0.006, 4.5, 0.5)),
+		"deleib": Scatter.new(Props.deleib(), 400, _range_of("deleib"), true, Looks.foliage(0.003, 9.0, 0.7)),
+		"body": Scatter.new(Props.body(), 400, _range_of("body"), true),
+		"hall": Scatter.new(Props.hall(), 400, _range_of("hall"), true),
+		"zinc": Scatter.new(Props.zinc_sheet(), 400, _range_of("zinc"), true, zinc_mat()),
+		"thatch": Scatter.new(Props.thatch(), 400, _range_of("thatch"), true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
+		"fence": Scatter.new(Props.fence(), 400, _range_of("fence"), true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
+		"frontM": Scatter.new(Props.front_m(), 150, 170, false),
+		"frontS": Scatter.new(Props.front_s(), 150, 170, false),
+		"window": Scatter.new(Props.window(), 150, 170, false),
+		"post": Scatter.new(Props.post(), 150, 170, false),
+		"pole": Scatter.new(Props.power_pole(), 400, _range_of("pole"), false),
+		"gateBars": Scatter.new(Props.gate_bars(), 150, 200, false),
+		"flag": Scatter.new(Props.flagpole(), 400, 300, false),
+		"minaret": Scatter.new(Props.minaret(), 400, _range_of("minaret"), true),
+		"dome": Scatter.new(Props.dome(), 400, _range_of("dome"), true),
+		"shopPair": Scatter.new(Props.shop_pair(), 400, _range_of("shopPair"), true),
+		"shopDoor": Scatter.new(Props.shop_door(), 150, 170, false),
+		"kiosk": Scatter.new(Props.kiosk(), 400, _range_of("kiosk"), true),
+		"clothes": Scatter.new(Props.clothes(), 150, _range_of("clothes"), true, Looks.surface(Color.WHITE, 0.6, 0.0, 0.0)),
+		"bales": Scatter.new(Props.bales(), 150, 200, true),
+		"cottonHeap": Scatter.new(Props.cotton_heap(), 150, 200, true),
+		"yardGoat": Scatter.new(Props.goat(), 150, 90, true),
+		"manStand": Scatter.new(People.mesh("manStand"), 40, 110, true, People.mat()),
+		"manSit": Scatter.new(People.mesh("manSit"), 40, 110, true, People.mat()),
+		"womanStand": Scatter.new(People.mesh("womanStand"), 40, 110, true, People.mat()),
+		"womanSit": Scatter.new(People.mesh("womanSit"), 40, 110, true, People.mat()),
+		"goodsA": Scatter.new(Props.goods("spice"), 150, 90, false),
+		"goodsB": Scatter.new(Props.goods("mango"), 150, 90, false),
+		"sacks": Scatter.new(Props.sacks(), 150, _range_of("sacks"), true),
 		"zir": Scatter.new(Props.zir_stand(), 150, 110, true),
 		"angareb": Scatter.new(Props.angareb(), 150, 90, false),
 		"bench": Scatter.new(Props.bench(), 150, 90, false),
-		"mosque": Scatter.new(Props.mosque(), 400, far + 120, true),
-		"tank": Scatter.new(Props.tank(), 400, far + 120, true),
-		"shops": Scatter.new(Props.shops(), 400, far + 40, true),
-		"matHut": Scatter.new(Props.mat_hut(), 400, far + 40, true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
+		"mosque": Scatter.new(Props.mosque(), 400, _range_of("mosque"), true),
+		"tank": Scatter.new(Props.tank(), 400, _range_of("tank"), true),
+		"shops": Scatter.new(Props.shops(), 400, _range_of("shops"), true),
+		"matHut": Scatter.new(Props.mat_hut(), 400, _range_of("matHut"), true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
 		"stubble": Scatter.new(Props.stubble(), 120, 170, false, Looks.foliage(0.05, 1.0, 0.5)),
 		"sesame": Scatter.new(Props.sesame(), 200, 320, true),
 		"trough": Scatter.new(Props.trough(), 400, 250, true),
 		"fire": Scatter.new(Props.fire(), 400, 200),
 	}
+	# شوك الزريبة ميّت: نفس الشجيرة بخامة ما بتخضر
+	S["thorn"] = Scatter.new(S["shrub"].mesh, 200, Quality.shrub_range(), Quality.shrub_shadows(), Looks.foliage(0.02, 1.1, 0.5))
+	for k: String in SEASONS:                      # acaciaB والهجليج نفس خامة acaciaA (Looks.foliage بتشارك)
+		for p: String in SEASONS[k]: (S[k].mat as ShaderMaterial).set_shader_parameter(p, SEASONS[k][p])
+
+## خامة الزنك المموّج (كل السقوف والمظلات)
+static var _zinc: ShaderMaterial
+static func zinc_mat() -> ShaderMaterial:
+	if _zinc == null:
+		_zinc = ShaderMaterial.new()
+		_zinc.shader = load("res://shaders/zinc.gdshader")
+		_zinc.set_shader_parameter("detail_tex", load("res://assets/textures/detail_wall.png"))
+	return _zinc
+
+## الأبعاد المربوطة بمستوى الجودة. -1 = بُعد ثابت
+func _range_of(k: String) -> float:
+	if FAR_PLUS.has(k): return float(Q["far"]) + float(FAR_PLUS[k])
+	match k:
+		"shrub", "thorn": return Quality.shrub_range()
+		"grass": return Quality.grass_range()
+		"scrub": return Quality.grass_range() + 30.0
+	return -1.0
 
 func _mud_col() -> Color: return lin_hsl(rr(0.06, 0.08), rr(0.35, 0.45), rr(0.2, 0.27))
 func _tint() -> Color: return lin_hsl(0.08, 0.12, rr(0.86, 1.0))
@@ -310,8 +527,6 @@ func _single(mesh: Mesh, pos: Vector3, ry: float) -> void:
 	add_child(mi)
 
 # ------------------------------------------------------------------ المدينة
-const GATE_COLS := ["2f6fa8", "3f8f58", "b2342a", "2b2b2b", "d0a030", "5a8fa0", "7a3e8a"]
-
 ## لافتات: السوق، والطرق الحقيقية الطالعة من الخريطة
 func _build_signs() -> void:
 	var m: Dictionary = W.market
@@ -370,7 +585,7 @@ func _sign(text: String, x: float, z: float, ry: float) -> void:
 		lb.font = ui_font()
 		lb.font_size = 96
 		lb.pixel_size = 0.0045
-		lb.outline_size = 0
+		lb.outline_size = 0; lb.shaded = true
 		lb.modulate = Color.WHITE
 		lb.position = Vector3(0, 2.4, 0.06).rotated(Vector3.UP, side)
 		lb.rotation.y = side
@@ -427,7 +642,7 @@ func _build_villages() -> void:
 					var hz := cz + sin(ha) * hd
 					var sc := rr(0.85, 1.08)
 					S["tukul"].add(hx, gh(hx, hz) - 0.05, hz, atan2(cx - hx, cz - hz), sc, sc * rr(0.92, 1.1), _tint())
-					Collision.add_circle(hx, hz, 2.35 * sc)
+					Collision.add_circle(hx, hz, 2.35 * sc, 3.0 * sc)
 				if rand() < 0.7:
 					var ra := ent + rr(-0.6, 0.6)
 					var rx := cx + cos(ra) * 2.5
@@ -449,7 +664,7 @@ func _build_camps() -> void:
 			var z := cz + sin(a) * d
 			if W.road_dist(x, z) < 6: continue
 			S["matHut"].add(x, gh(x, z) - 0.1, z, atan2(cx - x, cz - z), rr(0.85, 1.1), rr(0.9, 1.1), lin_hsl(0.09, 0.2, rr(0.8, 1.0)))
-			Collision.add_circle(x, z, 2.5)
+			Collision.add_circle(x, z, 2.5, 2.1)
 		S["rakuba"].add(cx + 5, gh(cx + 5, cz - 4), cz - 4, 0.3)
 		# المُراح: سياج شوك للإبل، في الاتجاه البعيد من الطرق
 		var pa := 0.0
@@ -467,7 +682,7 @@ func _build_camps() -> void:
 			if absf(angle_difference(PI, s)) >= 0.3:
 				var x := mx + cos(s) * mr
 				var z := mz + sin(s) * mr
-				S["shrub"].add(x, gh(x, z) - 0.1, z, rand() * 6, rr(0.8, 1.2), rr(0.7, 1.0), pick(thorn))
+				S["thorn"].add(x, gh(x, z) - 0.1, z, rand() * 6, rr(0.8, 1.2), rr(0.7, 1.0), pick(thorn))
 				Collision.add_circle(x, z, 0.7)
 			s += 0.13
 		S["trough"].add(mx - 6, gh(mx - 6, mz - 6), mz - 6, 0.5)
@@ -492,7 +707,7 @@ func _build_fields() -> void:
 	fm.texture_repeat = true
 	fm.render_priority = 1
 	var stub_cols := [Color("d8c690"), Color("cbb47a"), Color("e0d2a0"), Color("bfa870")]
-	var mobile := Quality.mobile()
+	var mobile := Quality.tier <= Quality.MEDIUM
 	for f in W.fields:
 		var fx: float = f["x"]
 		var fz: float = f["z"]
@@ -614,10 +829,11 @@ func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
 		["baobab", int(round(Q["baobab"] * 0.6 * area * 1.2 + g.randf()))],
 		["acacia", int(Q["acacia"] * 1.3 * area * 2.6)],
 		["shrub", int(Q["shrub"] * area * 1.1)],
-		["grass", int(Q["grass"] * 1.2 * area * 1.9)],
+		["grass", int(Q["grass"] * 1.55 * area * 1.9)],
 		["rock", int(400 * area * 1.1)],
 		["scrub", int(900 * area * 1.6 * float(Q["scrub"])) if W.khor_runs.has(k) or W.road_runs.has(k) else 0],
 	]
+	var patch := Vector2.ZERO
 	for job in jobs:
 		for n in job[1]:
 			if not sync and (n & 63) == 0 and Time.get_ticks_usec() - t0 > budget_us:
@@ -625,6 +841,13 @@ func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
 				t0 = Time.get_ticks_usec()
 			var x := o.x + g.randf() * T
 			var z := o.y + g.randf() * T
+			# الحشيش بينبت بقع: كل 5 حزم حول نقطة واحدة، والوسط أكتف (نفس العدد)
+			if job[0] == "grass":
+				if n % 5 == 0: patch = Vector2(x, z)
+				else:
+					var pr := 0.6 + 5.5 * g.randf() * g.randf()
+					var pa := g.randf() * TAU
+					x = clampf(patch.x + cos(pa) * pr, o.x, o.x + T - 0.01); z = clampf(patch.y + sin(pa) * pr, o.y, o.y + T - 0.01)
 			match job[0]:
 				"baobab":
 					if not _veg_free(x, z, 9, 12) or W.jebel_info(x, z).y > 0.2 or W.khor_dist(x, z) < 14: continue
@@ -672,6 +895,39 @@ func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
 func _build_water() -> void:
 	for h in W.hafirs: _hafir_water(h)
 
+## مستوى الموية (WorldClock.water): القرص بينزل وبيصغر مع حوض الحفير. في آخر الصيف الصغار بينشفوا،
+## وأكبر واحد (حفير فريق أهلك) بيفضل فيهو شوية. 0.85 = المستوى القديم (2.7 متر تحت الحافة)
+var ponds: Array[MeshInstance3D] = []
+var _pond_w := -1.0
+var _pond_lit := -1.0
+func set_water(w: float) -> void:
+	var lit := snappedf(lerpf(0.72, 1.0, WorldClock.daylight), 0.05)          # الموية ما تلمع بالليل
+	if absf(w - _pond_w) < 0.003 and lit == _pond_lit: return
+	_pond_w = w; _pond_lit = lit
+	for i in ponds.size():
+		var h: Dictionary = W.hafirs[i]
+		var r: float = h["r"]
+		var down := pond_depth(w, i == W.hafirs.find(_big_hafir()))
+		# نص القطر من معادلة الحوض: ss(r + 14, r * 0.35, d) = down / 4.5
+		var u := 0.5 - sin(asin(1.0 - 2.0 * clampf(down / 4.5, 0.0, 1.0)) / 3.0)
+		var k := (lerpf(r + 14.0, r * 0.35, u) + 0.95) / (r * 0.95)
+		ponds[i].visible = down < 4.45
+		ponds[i].scale = Vector3(k, 1.0, k)
+		ponds[i].position.y = float(h["h0"]) - down
+		# الموية القليلة عكرة
+		var pc := Color(0.42, 0.5, 0.47, 0.88).lerp(Color(0.46, 0.38, 0.27, 0.94), WorldData.ss(0.7, 0.2, w))
+		(ponds[i].material_override as StandardMaterial3D).albedo_color = Color(pc.r * lit, pc.g * lit, pc.b * lit, pc.a)
+	terrain_mat.set_shader_parameter("pond", pond_depth(w, true) / 4.5)
+
+## الموية كم متر تحت حافة الحفير (القاع 4.5)
+static func pond_depth(w: float, big: bool) -> float:
+	return minf(2.7 + (0.85 - w) * (1.95 if w > 0.85 else (2.15 if big else 2.6)), 4.5)
+
+func _big_hafir() -> Dictionary:
+	var best: Dictionary = W.hafirs[0]
+	for h: Dictionary in W.hafirs: if float(h["r"]) > float(best["r"]): best = h
+	return best
+
 func _hafir_water(h: Dictionary) -> void:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
@@ -685,3 +941,4 @@ func _hafir_water(h: Dictionary) -> void:
 	mi.material_override = m
 	mi.position = Vector3(h["x"], float(h["h0"]) - 2.7, h["z"])
 	add_child(mi)
+	ponds.append(mi)

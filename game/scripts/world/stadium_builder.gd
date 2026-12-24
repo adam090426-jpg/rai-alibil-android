@@ -108,7 +108,7 @@ func _build(f: Dictionary, node: Node3D, col_on: bool) -> void:
 	# المقصورة في الجهة الغربية، وشّها للميدان
 	var sp := _w(-hw + 4.0, 0)
 	L["stand"].add(sp.x, y, sp.y, _ry + PI * 0.5)
-	if col_on: Collision.add_box(sp.x, sp.y, 11.0, 2.2, _ry + PI * 0.5)
+	if col_on: Collision.add_box(sp.x, sp.y, 11.0, 2.2, _ry + PI * 0.5, 3.0)
 	# مصاطب قصاد المقصورة وجنبها
 	for i in 9: _prop(L, "bench", hw - 6.0, -32.0 + i * 8.0, PI * 0.5, y)
 	for z in [-26.0, -18.0, 18.0, 26.0]: _prop(L, "bench", -hw + 6.0, z, PI * 0.5, y)
@@ -142,7 +142,7 @@ func _wall(L: Dictionary, a: Vector2, b: Vector2, y: float, col_on: bool) -> voi
 		var ry := atan2(-(q.y - p.y), q.x - p.x)
 		L["wall"].add(m.x, y - 0.4, m.y, ry, len + 0.05, WALL_H + 0.4, Color("d9ccb0"), 0, 0, 0.32)
 		L["wall"].add(m.x, y + WALL_H - 0.45, m.y, ry, len + 0.05, 0.3, Color("3f7f5a"), 0, 0, 0.36)
-		if col_on: Collision.add_box(m.x, m.y, len * 0.5, 0.18, ry)
+		if col_on: Collision.add_box(m.x, m.y, len * 0.5, 0.18, ry, WALL_H)
 
 ## عمودين وضلفتين مفتوحات لجوه. ry = دوران فتحة البوابة (0 = في سور −z)
 func _gate(L: Dictionary, at: Vector2, ry: float, y: float, col_on: bool) -> void:
@@ -187,7 +187,7 @@ func _name_board(node: Node3D, text: String, y: float, lz: float) -> void:
 	lb.font = WorldBuilder.ui_font()
 	lb.font_size = 96
 	lb.pixel_size = 0.0068
-	lb.outline_size = 0
+	lb.outline_size = 0; lb.shaded = true
 	lb.position = Vector3(0, 3.7, 0.12)
 	lb.double_sided = false
 	lb.visibility_range_end = 160.0

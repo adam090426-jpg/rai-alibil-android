@@ -28,11 +28,17 @@ static func terrain() -> ShaderMaterial:
 	m.set_shader_parameter("noise_tex", noise(3, 0.012))
 	m.set_shader_parameter("grain_tex", noise(5, 0.06, 256, 3))
 	m.set_shader_parameter("ground_tex", load("res://assets/textures/detail_ground.png"))
-	m.set_shader_parameter("detail", Quality.terrain_detail())
-	m.set_shader_parameter("fade_start", Quality.v(25.0, 35.0))
-	m.set_shader_parameter("fade_end", Quality.v(90.0, 140.0))
 	_cache["terrain"] = m
+	apply_quality()
 	return m
+
+## أرقام المستوى في الخامات المشتركة (بتتنادى تاني لو اللاعب غيّر المستوى)
+static func apply_quality() -> void:
+	if not _cache.has("terrain"): return
+	var m: ShaderMaterial = _cache["terrain"]
+	m.set_shader_parameter("detail", Quality.terrain_detail())
+	m.set_shader_parameter("fade_start", Quality.GROUND_FADE_START[Quality.tier])
+	m.set_shader_parameter("fade_end", Quality.GROUND_FADE_END[Quality.tier])
 
 static func road(tex: Texture2D) -> ShaderMaterial:
 	var m := ShaderMaterial.new()

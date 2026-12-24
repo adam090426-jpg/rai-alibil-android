@@ -4,6 +4,7 @@ extends Control
 ## ورا الشاشات العالم الحقيقي نفسه (كاميرا بتلف حوالين الفريق). الأماكن من WorldData.start_places().
 
 signal begin(place: Dictionary)
+signal resume                       # «كمّل» من آخر حفظ (SaveGame)
 
 ## الشخصيات. لما نعمل شخصية جديدة: ضيف سطر هنا (وموديلها في Player.setup). locked = لسه ما اتعملت.
 const CHARACTERS := [
@@ -11,7 +12,7 @@ const CHARACTERS := [
 	{"id": "", "name": "قريباً", "locked": true},
 	{"id": "", "name": "قريباً", "locked": true},
 ]
-const GROUPS := [["camp", "الفرقان"], ["town", "المدينة"], ["village", "القرى"]]
+const GROUPS := [["camp", "الفرقان"], ["town", "المدينة"], ["facility", "المرافق"], ["village", "القرى"]]
 
 enum {LOADING, TITLE, CHARACTER, PLACE}
 
@@ -36,6 +37,7 @@ var _help: Panel
 var _upd_url := ""
 var _upd: Button
 var _busy: Label
+var _confirm: Panel
 
 func _init(h) -> void:
 	hud = h
@@ -85,6 +87,7 @@ func show_step(s: int) -> void:
 
 func back() -> bool:
 	if _help and _help.visible: _help.visible = false; return true
+	if _confirm and _confirm.visible: _confirm.visible = false; return true
 	if step == CHARACTER: show_step(TITLE); return true
 	if step == PLACE: show_step(CHARACTER); return true
 	return false
@@ -117,20 +120,35 @@ func _title_page() -> Control:
 	var p := _page()
 	_brand(p)
 	var r: float = _vs.x - hud.SAFE_X
-	var b := UiKit.button("ابدأ الرحلة", true, 36)
-	b.pressed.connect(func(): show_step(CHARACTER))
-	UiKit.put(p, b, Rect2(r - 360, 340, 360, 84))
-	var h := UiKit.button("كيف تلعب؟", false, 26)
+	var sv := SaveGame.summary()
+	var y := 330.0
+	if not sv.is_empty():                  # في رحلة محفوظة: «كمّل» هو الزرار الكبير
+		var c := UiKit.button("كمّل", true, 36)
+		c.pressed.connect(_resume_pressed)
+		UiKit.put(p, c, Rect2(r - 360, y, 360, 80))
+		UiKit.put(p, UiKit.label("%s • لعبت %s" % [str(sv["place"]).left(26), sv["play_text"]], 17, Color(UiKit.SAND, 0.85), HORIZONTAL_ALIGNMENT_CENTER), Rect2(r - 360, y + 82, 360, 30))
+		y += 122.0
+	var b := UiKit.button("ابدأ الرحلة" if sv.is_empty() else "رحلة جديدة", sv.is_empty(), 36 if sv.is_empty() else 27)
+	b.pressed.connect(func():
+		if sv.is_empty(): show_step(CHARACTER)
+		else: _confirm.visible = true)
+	UiKit.put(p, b, Rect2(r - 360, y, 360, 80 if sv.is_empty() else 62))
+	y += 96.0 if sv.is_empty() else 76.0
+	var h := UiKit.button("كيف تلعب؟", false, 23)
 	h.pressed.connect(func(): _help.visible = true)
-	UiKit.put(p, h, Rect2(r - 360, 440, 360, 64))
+	UiKit.put(p, h, Rect2(r - 174, y, 174, 60))
+	var st := UiKit.button("الإعدادات", false, 23)
+	st.pressed.connect(func(): hud.open_settings())
+	UiKit.put(p, st, Rect2(r - 360, y, 174, 60))
+	y += 74.0
 	_upd = UiKit.button("", false, 22)
 	_upd.add_theme_color_override("font_color", UiKit.GOLD)
 	_upd.pressed.connect(func(): OS.shell_open(_upd_url))
-	UiKit.put(p, _upd, Rect2(r - 360, 520, 360, 56))
+	UiKit.put(p, _upd, Rect2(r - 360, y, 360, 54))
 	if _upd_url == "": _upd.visible = false
 	else: update_found(_upd_url, _upd_tag)
 	# ترخيص CC BY للجمل القديم (لسه في ملفات اللعبة) وحقوق الخريطة — لازم تفضل ظاهرة (docs/CREDITS.md)
-	var cr := UiKit.label("Map: © OpenStreetMap contributors  •  Camel model: Poly by Google (CC BY 3.0)", 14, Color(1, 1, 1, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
+	var cr := UiKit.label("Map: © OpenStreetMap contributors  •  Buildings: Microsoft (ODbL)  •  Camel model: Poly by Google (CC BY 3.0)", 14, Color(1, 1, 1, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
 	cr.add_theme_constant_override("outline_size", 5); cr.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.02, 0.8))
 	UiKit.put(p, cr, Rect2(hud.SAFE_X, _vs.y - hud.SAFE_Y - 26, 640, 24))
 	UiKit.put(p, UiKit.label(UpdateCheck.version_text(), 14, Color(1, 1, 1, 0.6)), Rect2(r - 360, _vs.y - hud.SAFE_Y - 26, 360, 24))
@@ -145,7 +163,32 @@ func _title_page() -> Control:
 	ok.pressed.connect(func(): _help.visible = false)
 	UiKit.put(_help, ok, Rect2(290, 422, 220, 70))
 	_help.visible = false
+	_confirm = Panel.new()
+	_confirm.add_theme_stylebox_override("panel", UiKit.box(Color(0.11, 0.06, 0.03, 0.97), UiKit.GOLD, 24))
+	UiKit.put(p, _confirm, Rect2(_vs.x / 2 - 330, 220, 660, 270))
+	UiKit.put(_confirm, UiKit.label("تبدا رحلة جديدة؟", 34, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 18, 660, 60))
+	UiKit.put(_confirm, UiKit.label("رحلتك المحفوظة حتروح وتتحفظ الجديدة مكانها", 22, UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 84, 660, 50))
+	var no := UiKit.button("لا، خليها", true, 26)
+	no.pressed.connect(func(): _confirm.visible = false)
+	UiKit.put(_confirm, no, Rect2(346, 164, 260, 72))
+	var yes := UiKit.button("أيوه، جديدة", false, 26)
+	yes.pressed.connect(func(): _confirm.visible = false; show_step(CHARACTER))
+	UiKit.put(_confirm, yes, Rect2(54, 164, 260, 72))
+	_confirm.visible = false
 	return p
+
+func _resume_pressed() -> void:
+	_wait_cover("بنرجع لرحلتك...")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	resume.emit()
+
+## غطا «استنى» فوق أي شاشة
+func _wait_cover(t: String) -> void:
+	var l := UiKit.label(t, 40, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	l.add_theme_stylebox_override("normal", UiKit.box(Color(0.08, 0.04, 0.02, 0.96)))
+	l.mouse_filter = Control.MOUSE_FILTER_STOP
+	UiKit.put(_pages[step], l, Rect2(Vector2.ZERO, _vs))
 
 var _upd_tag := ""
 func update_found(url: String, tag: String) -> void:
@@ -205,17 +248,19 @@ func _place_page() -> Control:
 		var g: Array = GROUPS[i]
 		var b := UiKit.button(g[1], false, 25)
 		b.pressed.connect(func(): _pick_group(g[0]))
-		UiKit.put(p, b, Rect2(r - 176 - i * 188, 104, 176, 60))
+		UiKit.put(p, b, Rect2(r - 133 - i * 141, 104, 133, 60))
 		_tabs[g[0]] = b
 	for g in GROUPS:
 		var n := 0
+		var many: bool = WorldData.start_places().filter(func(q): return q["group"] == g[0]).size() > 10
+		var ch := 66.0 if many else 78.0            # أكتر من 5 صفوف: كروت أقصر عشان ما تركب في زر «ابدأ»
 		for s in WorldData.start_places():
 			if s["group"] != g[0]: continue
 			var b := UiKit.button("", false)
 			b.pressed.connect(func(): _pick(s))
-			UiKit.put(p, b, Rect2(r - 272 - (n % 2) * 284, 176 + (n / 2) * 88, 272, 78))
-			UiKit.put(b, UiKit.label(s["name"], 24), Rect2(12, 6, 248, 38))
-			UiKit.put(b, UiKit.label(s["sub"], 16, Color(UiKit.SAND, 0.7)), Rect2(12, 42, 248, 28))
+			UiKit.put(p, b, Rect2(r - 272 - (n % 2) * 284, 176 + (n / 2) * (ch + (6.0 if many else 10.0)), 272, ch))
+			UiKit.put(b, UiKit.label(s["name"], 24), Rect2(12, 2 if many else 6, 248, 38))
+			UiKit.put(b, UiKit.label(s["sub"], 16, Color(UiKit.SAND, 0.7)), Rect2(12, 36 if many else 42, 248, 28))
 			_cards[s["id"]] = [b, s]
 			n += 1
 	_map = Control.new()

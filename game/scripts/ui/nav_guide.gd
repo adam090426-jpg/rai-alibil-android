@@ -140,7 +140,7 @@ func step(dt: float) -> void:
 		return
 	_track()
 	_find_turn()
-	var sp: float = player.ride_speed if player.ride else player.speed
+	var sp: float = player.cur_speed()
 	var fwd := Vector2(sin(player.heading), cos(player.heading))
 	var to := (point_at(at + 16.0) - p).normalized()
 	_wrong_t = _wrong_t + dt if sp > 0.8 and fwd.dot(to) < -0.35 else 0.0

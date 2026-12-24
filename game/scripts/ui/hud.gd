@@ -10,6 +10,12 @@ var joy := Vector2.ZERO        # اتجاه الجويستيك (y لقدام)
 var run_on := false
 var jump_pressed := false
 var mount_pressed := false
+# الموتر
+var gas_on := false
+var brake_on := false
+var horn_on := false
+var on_moto := false
+var moto_hud: MotoHud
 var player  # Player (للكاميرا والخريطة)
 var touch := Quality.mobile()
 
@@ -30,6 +36,10 @@ var root: Control
 var menu: FrontMenu        # شاشات البداية
 var big: BigMap            # الخريطة الكبيرة
 var guide := NavGuide.new() # الوجهة والدرب
+var settings: SettingsPanel
+var time_btn: Button       # الساعة والفصل، وبيفتح شاشة الراحة
+var rest: RestPanel
+var set_btn: Button        # زرار الإعدادات وقت اللعب
 var guide_bar: Control     # لوحة الاتجاه فوق في النص
 var place_lbl: Label
 var info_lbl: Label
@@ -120,8 +130,11 @@ func _ready() -> void:
 	mount_btn.button_down.connect(func(): mount_pressed = true)
 	mount_btn.visible = false
 	for b in [run_btn, jump_btn]: b.visible = false
+	moto_hud = MotoHud.new(self)
+	root.add_child(moto_hud)
 	_read_safe_area()
 	_layout()
+	moto_hud.show_for(false)
 
 	guide_bar = Control.new()
 	guide_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -134,8 +147,25 @@ func _ready() -> void:
 	root.add_child(big)
 	guide.changed.connect(func(): map_route.queue_redraw(); map_pin.queue_redraw(); big.refresh())
 	guide.arrived.connect(func(n): _say("وصلت: " + n))
+	set_btn = UiKit.button("إعدادات", false, 17)
+	set_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE if touch else Control.MOUSE_FILTER_STOP
+	set_btn.pressed.connect(open_settings)
+	set_btn.visible = false
+	root.add_child(set_btn)
+	_anchor(set_btn, 1.0, 0.0, Rect2(-SAFE_X - 100, SAFE_Y + 44, 100, 48))
+	time_btn = UiKit.button("", false, 17)
+	time_btn.mouse_filter = set_btn.mouse_filter
+	time_btn.pressed.connect(open_rest)
+	time_btn.visible = false
+	root.add_child(time_btn)
+	_anchor(time_btn, 1.0, 0.0, Rect2(-SAFE_X - 150, SAFE_Y + 100, 150, 62))
+	root.move_child(minimap, -1); root.move_child(big, -1)
 	menu = FrontMenu.new(self)
 	root.add_child(menu)
+	settings = SettingsPanel.new()
+	root.add_child(settings)
+	rest = RestPanel.new(self)
+	root.add_child(rest)
 	var uc := UpdateCheck.new()            # زرار التحديث بيظهر بس لو GitHub فيه نسخة أحدث
 	add_child(uc)
 	uc.update_found.connect(menu.update_found)
@@ -147,6 +177,7 @@ func _layout() -> void:
 	_anchor(run_btn, 1, 1, Rect2(bx - 132, by - 132, 132, 132))
 	_anchor(jump_btn, 1, 1, Rect2(bx - 132 - 118, by - 104 + 6, 104, 104))
 	_anchor(mount_btn, 1, 1, Rect2(bx - 262, by - 132 - 20 - 84, 262, 84))
+	if moto_hud: moto_hud.arrange(bx, by)
 	_anchor(info_lbl, 1.0, 0.0, Rect2(-SAFE_X - 220, SAFE_Y, 220, 36))
 	_anchor(fps_lbl, 0.0, 0.0, Rect2(SAFE_X + 2, SAFE_Y + MAP_S + 4, 200, 22))
 	if guide_bar: _anchor(guide_bar, 0.5, 0.0, Rect2(-190, SAFE_Y, 380, 64))
@@ -223,14 +254,33 @@ func start_game() -> void:
 	menu.set_process(false)
 	started = true
 	minimap.visible = true
+	set_btn.visible = true
+	time_btn.visible = true
 	joy_draw.queue_redraw()
 	if touch:
 		run_btn.visible = true; jump_btn.visible = true
 	play_pressed.emit()
 
+## وقت الإعدادات ما بنمسك اللمس: زراير اللوحة عادية، والماوس بيجيها من اللمس زي شاشات البداية
+func open_settings() -> void:
+	let_go()
+	joy = Vector2.ZERO; joy_id = -1; look_ids.clear(); btn_ids.clear()
+	joy_draw.queue_redraw()
+	settings.open()
+
+## الراحة: لازم يكون واقف على رجليهو
+func open_rest() -> void:
+	if player.ride or player.on_moto or player.cur_speed() > 0.5: _say("انزل واقيف أول عشان ترتاح"); return
+	let_go()
+	joy = Vector2.ZERO; joy_id = -1; look_ids.clear(); btn_ids.clear()
+	joy_draw.queue_redraw()
+	rest.open()
+
 ## زرار الرجوع (أندرويد): يقفل الخريطة، أو يرجع خطوة في القائمة، أو يطلع لو اتضغط مرتين
 var _back_t := 0.0
 func go_back() -> void:
+	if settings.visible: settings.close(); return
+	if rest.visible: rest.close(); return
 	if map_mode == 1: close_map(); return
 	if not started and menu.back(): return
 	if not started or _back_t > 0.0: get_tree().quit(); return
@@ -247,6 +297,19 @@ func set_mount_label(t: String) -> void:
 		mount_btn.text = t + ("" if touch or t == "" else "  (E)")
 	mount_btn.visible = mount_btn.text != "" and map_mode == 0
 
+## كل فريم من Player: أزرار الموتر والعدّاد بيظهرو بس وهو راكبو
+func set_moto(on: bool, m: Motorbike) -> void:
+	if on != on_moto:
+		on_moto = on
+		let_go()
+		if touch: run_btn.visible = not on and map_mode == 0
+		moto_hud.show_for(on and map_mode == 0)
+	if on: moto_hud.feed(m)
+
+func let_go() -> void:
+	gas_on = false; brake_on = false; horn_on = false
+	moto_hud.release()
+
 func jump_visible(v: bool) -> void:
 	if touch: jump_btn.visible = v and map_mode == 0
 
@@ -255,6 +318,7 @@ func toggle_map() -> void:
 	else: open_map()
 
 func open_map() -> void:
+	let_go()
 	map_mode = 1
 	joy = Vector2.ZERO; joy_id = -1; look_ids.clear(); btn_ids.clear()      # نفك أي إصبع ماسك
 	jump_btn.modulate = Color.WHITE; mount_btn.modulate = Color.WHITE
@@ -272,8 +336,9 @@ func _fit_map() -> void:
 	minimap.size = vs if on else Vector2(MAP_S, MAP_S)
 	minimap.position = Vector2.ZERO if on else Vector2(SAFE_X, SAFE_Y)
 	if on: big.layout()
-	for c: Control in [fps_lbl, info_lbl, place_lbl, joy_draw]: c.visible = not on
-	if touch: run_btn.visible = not on
+	for c: Control in [fps_lbl, info_lbl, place_lbl, joy_draw, set_btn, time_btn]: c.visible = not on
+	if touch: run_btn.visible = not on and not on_moto
+	moto_hud.show_for(on_moto and not on)
 	map_pin.queue_redraw()
 
 # ------------------------------------------------------------------ لمس: جويستيك + تدوير الكاميرا
@@ -283,13 +348,14 @@ func _joy_rest() -> Vector2:
 
 ## الزرار (أو الخريطة) اللي تحت النقطة دي — في التلفون بس
 func _hit(p: Vector2) -> Control:
-	for b in [mount_btn, jump_btn, run_btn]:
-		if b.visible and b.get_global_rect().grow(6).has_point(p): return b
+	for b: Control in moto_hud.buttons + [mount_btn, jump_btn, run_btn, set_btn, time_btn]:
+		if b.is_visible_in_tree() and b.get_global_rect().grow(6).has_point(p): return b
 	if minimap.visible and minimap.get_global_rect().has_point(p): return minimap
 	return null
 
 func _press(c: Control, down: bool) -> void:
-	if c == run_btn:
+	if moto_hud.press(c, down): pass
+	elif c == run_btn:
 		if down: run_btn.button_pressed = not run_btn.button_pressed; run_on = run_btn.button_pressed
 	elif c == jump_btn:
 		if down: jump_pressed = true
@@ -299,9 +365,13 @@ func _press(c: Control, down: bool) -> void:
 		mount_btn.modulate = Color(1, 0.8, 0.55) if down else Color.WHITE
 	elif c == minimap:
 		if down: toggle_map()
+	elif c == set_btn:
+		if not down: open_settings()      # لما الإصبع يترفع، عشان نفس اللمسة ما تضغط زرار في اللوحة
+	elif c == time_btn:
+		if not down: open_rest()
 
 func _input(e: InputEvent) -> void:
-	if not started: return
+	if not started or settings.visible or rest.visible: return
 	if map_mode == 1:
 		if e is InputEventScreenTouch: big.pointer(e.index, e.position, 1 if e.pressed else -1)
 		elif e is InputEventScreenDrag: big.pointer(e.index, e.position, 0)
@@ -391,8 +461,33 @@ func build_map() -> void:
 	lo.resize(MAP_R, MAP_R, Image.INTERPOLATE_CUBIC)
 	map_tex = ImageTexture.create_from_image(lo)
 	_build_plot_mesh()
+	_build_road_mesh()
 
 var plot_mesh: ArrayMesh
+var road_mesh: ArrayMesh       # كل الشوارع بعرض الخريطة الصغيرة (MINI_PPM). الرسم خط خط كان بيعمل رجّة كل 143 متر
+const MINI_PPM := 0.42
+
+func _build_road_mesh() -> void:
+	var v := PackedVector2Array()
+	var cols := PackedColorArray()
+	for r in WorldData.roads:
+		var pts: PackedVector2Array = r["pts"]
+		var hw := maxf(ROAD_PX[r["kind"]], float(r["hw"]) * 1.7 * MINI_PPM) * 0.5 / MINI_PPM
+		var col: Color = ROAD_COL[r["kind"]]
+		for i in pts.size() - 1:
+			var d := (pts[i + 1] - pts[i]).normalized()
+			var n := Vector2(-d.y, d.x) * hw
+			var a := pts[i] - d * hw * (0.5 if i > 0 else 0.0)              # تراكب بسيط عشان الأركان ما تتفتح
+			var b := pts[i + 1] + d * hw * (0.5 if i < pts.size() - 2 else 0.0)
+			v.append_array(PackedVector2Array([a + n, b + n, b - n, a + n, b - n, a - n]))
+			for q in 6: cols.append(col)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_COLOR] = cols
+	road_mesh = ArrayMesh.new()
+	road_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+
 var plot_rect := Rect2()
 
 ## كل الحيشان والسوق مربعات في mesh واحد بإحداثيات العالم (بيترسم بـ draw_set_transform)
@@ -419,6 +514,24 @@ func _build_plot_mesh() -> void:
 		var col := Color(0.5, 0.3, 0.18) if W.plots[o + 5] >= 0.0 else Color(0.75, 0.55, 0.25)
 		for i in [0, 1, 2, 0, 2, 3]:
 			v.append(q[i]); cl.append(col)
+	# المدارس والمستشفى والمرافق: الحوش ثم المباني
+	for f in W.facilities:
+		var fr := {"x": f["x"], "z": f["z"], "ry": f["ry"]}
+		var parts: Array = [[0.0, 0.0, f["w"], f["d"], 0.0, Color(0.78, 0.68, 0.48)]]
+		for b in f["blocks"]: parts.append([b[0], b[1], b[2], b[3], b[4], Color(0.45, 0.2, 0.14)])
+		for part in parts:
+			var c0 := cos(float(fr["ry"]))
+			var s0 := sin(float(fr["ry"]))
+			var o2 := Vector2(float(fr["x"]) + float(part[0]) * c0 + float(part[1]) * s0, float(fr["z"]) - float(part[0]) * s0 + float(part[1]) * c0)
+			var c1 := cos(float(fr["ry"]) + float(part[4]))
+			var s1 := sin(float(fr["ry"]) + float(part[4]))
+			var q: Array[Vector2] = []
+			for e: Vector2 in [Vector2(-0.5, -0.5), Vector2(0.5, -0.5), Vector2(0.5, 0.5), Vector2(-0.5, 0.5)]:
+				var p := o2 + Vector2(e.x * float(part[2]) * c1 + e.y * float(part[3]) * s1, -e.x * float(part[2]) * s1 + e.y * float(part[3]) * c1)
+				q.append(p)
+				plot_rect = plot_rect.expand(p)
+			for i: int in [0, 1, 2, 0, 2, 3]:
+				v.append(q[i]); cl.append(part[5])
 	# الملاعب: السور ثم الميدان
 	for f in W.sports_fields:
 		for part in [[float(f["w"]), float(f["d"]), Color(0.72, 0.6, 0.42)], [float(f["pitch"]["w"]), float(f["pitch"]["d"]), Color(0.36, 0.55, 0.36)]]:
@@ -438,7 +551,7 @@ func _build_plot_mesh() -> void:
 
 ## الوضع: [مركز الرؤية بالعالم، بكسل لكل متر]
 func _map_view(_sz: Vector2) -> Array:
-	return [big.c, big.ppm] if map_mode == 1 else [Vector2(player.pos.x, player.pos.z), 0.42]
+	return [big.c, big.ppm] if map_mode == 1 else [Vector2(player.pos.x, player.pos.z), MINI_PPM]
 
 const MAP_MARGIN := 60.0       # بكسل زيادة حوالين الخريطة: بنعيد الرسم لما اللاعب يتحرّك أكتر منها
 var _map_c := Vector2.ZERO     # مركز آخر رسمة (متر)
@@ -504,7 +617,11 @@ func _draw_map() -> void:
 		minimap.draw_set_transform(sz / 2 - c * ppm, 0, Vector2(ppm, ppm))
 		minimap.draw_mesh(plot_mesh, null)
 		minimap.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
-	for r in W.roads:
+	if ppm == MINI_PPM:
+		minimap.draw_set_transform(sz / 2 - c * ppm, 0, Vector2(ppm, ppm))
+		minimap.draw_mesh(road_mesh, null)
+		minimap.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	for r in (W.roads if ppm != MINI_PPM else []):
 		if ppm < 0.055 and (r["kind"] == "town_street" or r["kind"] == "lane"): continue
 		if r["kind"] == "lane" and ppm < 0.1: continue
 		if view.intersects(_bbox(r)): line.call(r["pts"], ROAD_COL[r["kind"]], maxf(ROAD_PX[r["kind"]] * zoom, float(r["hw"]) * 1.7 * ppm))
@@ -532,6 +649,8 @@ func _draw_map() -> void:
 		for s in W.settle: lab.call(s["name"], s["x"], float(s["z"]) - 22 / maxf(ppm, 0.05) * 0.4, fs_big)
 		if ppm >= 0.15:
 			for f in W.sports_fields: lab.call(f["name"], f["x"], f["z"], 14)
+			for f in W.facilities:
+				if ppm >= 0.3 or f["kind"] in ["health", "livestock"]: lab.call(f["name"], f["x"], f["z"], 13)
 		if not W.market.is_empty() and ppm >= 0.15: lab.call(W.market["name"], W.market["x"], W.market["z"], 14)
 	else:
 		for s in W.settle: lab.call(s["name"], s["x"], float(s["z"]) - 6 / maxf(ppm, 0.01), 13)
@@ -646,6 +765,8 @@ func _process(dt: float) -> void:
 		if guide.has_dest: map_route.queue_redraw()
 		if map_mode == 1: big.refresh()
 		fps_lbl.text = "%d fps  ·  %d, %d" % [Engine.get_frames_per_second(), player.pos.x, player.pos.z]
+		var tt := "%s  %s\n%s" % [WorldClock.clock_text(), WorldClock.part_text(), WorldClock.date_text()]
+		if time_btn.text != tt: time_btn.text = tt
 		info_lbl.text = "إبلك: %d" % player.herd.player_camels()
 	_place_t -= dt
 	if _place_t <= 0:

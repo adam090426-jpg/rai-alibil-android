@@ -9,6 +9,8 @@ uniform float amount = 1.0;       // قوة الملمس
 uniform float cracks = 1.0;       // 0 = قماش أو شعر (من غير تشققات)
 uniform float grime = 1.0;        // تراب تحت الحيطة
 
+global uniform float w_wet;
+
 varying vec3 lp;                  // مكان النقطة في الجسم بالمتر
 varying vec3 ln;
 varying vec2 off;
@@ -45,6 +47,7 @@ void fragment() {
 	// تراب وطين مرشوش تحت، وحد متعرّج
 	float low = 1.0 - smoothstep(0.1, 0.95 + (t.r - 0.5) * 1.6, lp.y);
 	c = mix(c, c * vec3(0.70, 0.56, 0.45), low * 0.75 * grime * step(a.y, 0.7));
+	c *= 1.0 - w_wet * (0.12 + 0.22 * smoothstep(0.42, 0.62, t.r + a.y * 0.2));      // مبلول: أغمق، وببقع
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	vec2 n2 = (t.ba - 0.5) * 1.1 * near * mix(1.0 - t.g, 1.0, cracks);

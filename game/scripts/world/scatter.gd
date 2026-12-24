@@ -9,6 +9,7 @@ var max_dist: float
 var cast: bool
 var cells := {}
 var mat: Material = null   # لو فاضي: الخامة العادية
+var nodes: Array[MultiMeshInstance3D] = []
 
 func _init(m: Mesh, chunk_size: float, max_distance: float, cast_shadow := false, material: Material = null) -> void:
 	mesh = m; chunk = chunk_size; max_dist = max_distance; cast = cast_shadow; mat = material
@@ -48,3 +49,9 @@ func build(parent: Node3D) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = max_dist + chunk * 0.71
 		parent.add_child(mi)
+		nodes.append(mi)
+
+## تغيير بُعد الاختفاء بعد البناء (لو مستوى الجودة اتغيّر)
+func set_range(d: float) -> void:
+	max_dist = d
+	for mi in nodes: mi.visibility_range_end = d + chunk * 0.71

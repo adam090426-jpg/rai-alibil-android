@@ -1,0 +1,234 @@
+class_name GraphicsSettings
+extends RefCounted
+## إعدادات الرسوميات: بتعرف التلفون براها (الرام + كرت الشاشة)، وتختار المستوى والفريمات، وتحفظ اختيار اللاعب.
+## الشاشة: ui/settings_panel.gd. الأرقام: quality.gd. التطبيق وقت اللعب: main.gd (apply_graphics).
+##
+## للتجربة:  --tier=0..3   --fps=30|60|90   --ram=4 --gpu="PowerVR GE8320" (تلفون مزيّف)   --hz=90   --adapt
+## أي تشغيل بأوامر تجربة ما بيقرا ملف اللاعب ولا بيكتب فيه (إلا --cfg=مسار: ملف تجربة).
+
+const PATH := "user://graphics.cfg"
+const MODES := ["auto", "low", "medium", "high", "ultra"]
+const FPS_CHOICES := [0, 30, 60, 90]          # 0 = تلقائي
+
+static var mode := "auto"
+static var fps := 0
+static var ram_gb := 0.0                      # 0 = ما معروف
+static var gpu := ""
+static var model := ""
+static var refresh := 60.0
+## الاتعلّمناه من القياس في الوضع التلقائي (-1 / 0 = لسه)
+static var learned_tier := -1
+static var learned_fps := 0
+static var moto_ctl := "buttons"            # تحكم الموتر: buttons (بنزين وفرامل) أو stick (الجويستيك لوحدو)
+static var on_change := Callable()            # main.gd: بيطبّق التغيير على اللعبة الشغالة
+static var boot_tier := -1                    # المستوى اللي العالم اتبنى بيهو
+static var _booted := false
+
+# ------------------------------------------------------------------ التخمين
+## المستوى المناسب من الرام (بالجيجا العشرية، 0 = ما معروف) واسم كرت الشاشة. دالة صافية عشان تتجرّب براها.
+## ما بترجّع ULTRA أبداً: ده اختيار اللاعب بس.
+static func guess(ram: float, gpu_name: String) -> int:
+	var t := Quality.MEDIUM
+	if ram > 0.0: t = Quality.LOW if ram <= 4.5 else (Quality.MEDIUM if ram <= 7.0 else Quality.HIGH)
+	var g := gpu_name.to_lower()
+	if g.contains("apple") and ram > 3.2: t = maxi(t, Quality.MEDIUM)      # الآيفون 4 جيجا كرتو قوي
+	return mini(t, gpu_cap(g))
+
+## أعلى مستوى يتحملو الكرت (الرام الكتيرة ما بتقوّي كرت ضعيف)
+static func gpu_cap(gpu_name: String) -> int:
+	var g := gpu_name.to_lower()
+	var n := _number_after(g, "adreno")
+	if n > 0:
+		if n < 600 or n == 702: return Quality.LOW
+		if n < 620: return Quality.MEDIUM
+	if g.contains("powervr"):
+		for k in ["ge8", "sgx", "rogue g6", "gx6"]: if g.contains(k): return Quality.LOW
+		return Quality.MEDIUM
+	if g.contains("mali"):
+		for k in ["mali-t", "mali-4", "mali-g31", "mali-g51"]: if g.contains(k): return Quality.LOW
+		for k in ["mali-g52", "mali-g57"]: if g.contains(k): return Quality.MEDIUM
+	if g.contains("intel"): return Quality.MEDIUM                 # لابتوب بشاشة لمس
+	return Quality.HIGH
+
+static func _number_after(s: String, word: String) -> int:
+	var i := s.find(word)
+	if i < 0: return 0
+	var d := ""
+	for j in range(i + word.length(), s.length()):
+		if s[j].is_valid_int(): d += s[j]
+		elif d != "": break
+	return int(d) if d != "" else 0
+
+## الفريمات التلقائية
+static func guess_fps(t: int, ram: float, hz: float) -> int:
+	if t <= Quality.LOW: return 30
+	if t >= Quality.HIGH and ram >= 11.0 and hz >= 89.0: return 90
+	return 60
+
+# ------------------------------------------------------------------ البداية
+static func boot() -> void:
+	if _booted: return
+	_booted = true
+	var a: Dictionary = DebugShot.args
+	var bytes := int(OS.get_memory_info().get("physical", -1))
+	ram_gb = bytes / 1e9 if bytes > 0 else 0.0                    # الرام الحقيقية بس (الموسّعة من التخزين ما محسوبة)
+	gpu = RenderingServer.get_video_adapter_name()
+	model = OS.get_model_name()
+	refresh = DisplayServer.screen_get_refresh_rate()
+	if refresh <= 0.0: refresh = 60.0
+	if a.has("ram"): ram_gb = float(a["ram"]); model = "test"
+	if a.has("gpu"): gpu = a["gpu"]
+	if a.has("hz"): refresh = float(a["hz"])
+	if a.has("fps"): fps = int(a["fps"])
+	if a.has("tier"): mode = MODES[clampi(int(a["tier"]), 0, 3) + 1]
+	if a.is_empty() or a.has("cfg"): _load()
+	print("graphics: ram %.1f GB, gpu %s, %.0f Hz -> mode %s, tier %d, fps %d" % [ram_gb, gpu, refresh, mode, wanted_tier(), target_fps()])
+
+static func start_tier() -> int:
+	boot()
+	boot_tier = wanted_tier()
+	return boot_tier
+
+static func _path() -> String: return DebugShot.args.get("cfg", PATH)
+
+static func _load() -> void:
+	var c := ConfigFile.new()
+	if c.load(_path()) != OK: return
+	var m := str(c.get_value("graphics", "mode", "auto"))
+	mode = m if MODES.has(m) else "auto"
+	var f := int(c.get_value("graphics", "fps", 0))
+	fps = f if FPS_CHOICES.has(f) else 0
+	moto_ctl = "stick" if str(c.get_value("controls", "moto", "buttons")) == "stick" else "buttons"
+	# المتعلّم بيتنسي مع كل نسخة جديدة من اللعبة (ممكن تكون بقت أخف)
+	if str(c.get_value("learned", "version", "")) == UpdateCheck.version_text():
+		learned_tier = clampi(int(c.get_value("learned", "tier", -1)), -1, Quality.HIGH)
+		learned_fps = int(c.get_value("learned", "fps", 0))
+
+static func _save() -> void:
+	if not DebugShot.args.is_empty() and not DebugShot.args.has("cfg"): return
+	var c := ConfigFile.new()
+	c.set_value("graphics", "mode", mode)
+	c.set_value("graphics", "fps", fps)
+	c.set_value("learned", "version", UpdateCheck.version_text())
+	c.set_value("learned", "tier", learned_tier)
+	c.set_value("learned", "fps", learned_fps)
+	c.set_value("controls", "moto", moto_ctl)
+	c.save(_path())
+
+# ------------------------------------------------------------------ المطلوب الآن
+static func auto_tier() -> int:
+	var a: Dictionary = DebugShot.args
+	if not Quality.mobile(): return Quality.ULTRA
+	if not a.is_empty() and not a.has("ram") and not a.has("gpu") and not a.has("adapt"): return Quality.MEDIUM      # اختبارات --mobile
+	var t := guess(ram_gb, gpu)
+	return mini(t, learned_tier) if learned_tier >= 0 else t
+
+static func wanted_tier() -> int:
+	return auto_tier() if mode == "auto" else MODES.find(mode) - 1
+
+## سقف الفريمات. 0 = من غير سقف (كمبيوتر في التلقائي، والاختبارات)
+static func target_fps() -> int:
+	if fps > 0: return fps
+	var a: Dictionary = DebugShot.args
+	if not Quality.mobile() or (not a.is_empty() and not a.has("ram") and not a.has("gpu") and not a.has("adapt")): return 0
+	var t := guess_fps(wanted_tier(), ram_gb, refresh)
+	return mini(t, learned_fps) if learned_fps > 0 else t
+
+static func fps_options() -> Array:
+	return FPS_CHOICES.filter(func(f: int) -> bool: return f < 90 or refresh >= 89.0)
+
+# ------------------------------------------------------------------ اختيار اللاعب
+static func set_mode(m: String) -> void:
+	if not MODES.has(m): return
+	mode = m; _chosen()
+
+static func set_fps(f: int) -> void:
+	if not fps_options().has(f): return
+	fps = f; _chosen()
+
+static func set_moto_ctl(m: String) -> void:
+	moto_ctl = m; _save()
+
+static func _chosen() -> void:
+	learned_tier = -1; learned_fps = 0        # اللاعب غيّر رأيو: نقيس من جديد
+	_save(); _notify()
+
+static func _notify() -> void:
+	Quality.tier = wanted_tier()
+	if on_change.is_valid(): on_change.call()
+
+## التلفون ما قادر حتى بأقل دقة: ننزل خطوة في الحاجات التلقائية بس. الفريمات أول (30 ثابتة أريح من 45 مهزوزة)
+## وبعدها المستوى. remember = نحفظها للمرة الجاية (بس لو التلفون لسه بارد، عشان سخانة يوم واحد ما تثبت).
+static func step_down(remember: bool) -> bool:
+	var t := target_fps()
+	if fps == 0 and t > 30: learned_fps = 60 if t > 60 else 30
+	elif mode == "auto" and Quality.tier > Quality.LOW: learned_tier = Quality.tier - 1
+	else: return false
+	if remember: _save()
+	_notify()
+	return true
+
+# ------------------------------------------------------------------ للشاشة
+## حاجات اتبنت مع العالم وما بتتغيّر إلا لما اللعبة تفتح من جديد (كثافة الشجر وموديل الراعي)
+static func needs_restart() -> bool: return boot_tier >= 0 and boot_tier != Quality.tier
+
+static func describe() -> String:
+	var parts: Array[String] = []
+	var ram := ram_text()
+	if Quality.mobile():
+		parts.append("تلفونك %s" % model if model != "" and model != "GenericDevice" else "تلفونك")
+	else: parts.append("جهازك كمبيوتر")
+	if ram != "": parts.append("رام %s جيجا" % ram)
+	parts.append("المستوى %s" % Quality.NAMES[Quality.tier])
+	var f := target_fps()
+	if f > 0: parts.append("%d فريم" % f)
+	return "  •  ".join(parts)
+
+static func ram_text() -> String:
+	if ram_gb <= 0.0: return ""
+	for n in [2, 3, 4, 6, 8, 12, 16, 24]: if ram_gb <= n * 1.04: return "%d" % n
+	return "%d" % roundi(ram_gb)
+
+
+## بيقرر متين الدقة تنزل أو تطلع، من متوسط الفريمات في كل نافذة قياس (3 ثواني). حساب صافي من غير عُقد.
+## بما إن الفريمات مسقوفة على الهدف، ما بنقدر نعرف «فاضل كم قوة»: بنجرّب درجة فوق، ولو ما نفعت بنرجع
+## وبنستنى 3 أضعاف الزمن قبل التجربة الجاية. فما بيتأرجح، ولو التلفون سخن وبرد بيرجع بالراحة.
+class Adapt:
+	enum {STAY, LINES, TOO_SLOW}
+	const SLOW := 0.85                    # أقل من كدا من الهدف = بطيء
+	const FINE := 0.95
+	var levels: Array = [720.0]
+	var lv := 0
+	var top := 0
+	var need := 4                         # كم نافذة كويسة قبل ما نجرّب درجة فوق
+	var _bad := 0
+	var _good := 0
+
+	func lines() -> float: return levels[lv]
+
+	## native = سطور الشاشة الحقيقية: الدرجات الفوقها ما ليها معنى
+	func setup(tier: int, target: int, native: float) -> void:
+		levels = Quality.LINES[tier]
+		lv = Quality.LINES_START[tier]
+		top = lv if target > 0 and target <= 30 else levels.size() - 1      # 30 فريم: ما بنطلع، القوة الفاضلة برودة وبطارية
+		while top > 0 and float(levels[top - 1]) >= native: top -= 1
+		lv = mini(lv, top)
+		_bad = 0; _good = 0
+
+	func feed(fps: float, target: int) -> int:
+		var r := fps / (float(target) if target > 0 else 60.0)
+		if r < SLOW:
+			_good = 0
+			_bad += 2 if r < 0.6 else 1
+			if _bad < 2: return STAY      # نافذة واحدة ممكن تكون بلاطة بتتبني
+			_bad = 0
+			if lv == 0: return TOO_SLOW
+			lv -= 1
+			need = mini(need * 3, 400)
+			return LINES
+		_bad = 0
+		if r < FINE: _good = 0; return STAY
+		_good += 1
+		if lv >= top or _good < need: return STAY
+		_good = 0; lv += 1
+		return LINES

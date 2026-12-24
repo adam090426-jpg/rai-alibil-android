@@ -23,6 +23,8 @@ var cur := ""
 var skel: Skeleton3D
 var _root_bone := -1
 var _ride_anim := RIDE
+var moto: MotoPose              # يدين في الدركسون (بيتعمل أول مرة يركب الموتر)
+var _staff: Array = []          # [MeshInstance3D، المجسم بالعصاية، المجسم من غيرها]
 
 
 func _init() -> void:
@@ -58,6 +60,50 @@ func animate(dt: float, speed: float, air := false, ride := false, _gait := 0.0,
 	else:
 		_play(IDLE, 0.3)
 	ap.speed_scale = clampf(speed / ANIM_SPEED, 0.6, 2.6) if cur == WALK else 1.0
+
+
+## راكب الموتر: k من 0 لـ 1. العصاية بتختفي من يدو (مربوطة في الموتر)
+var _moto_bar := 0.0
+var _moto_settled := 0.0
+func set_moto(bike: Motorbike, k: float, dt := 0.0) -> void:
+	if moto == null:
+		if k <= 0.0: return
+		moto = MotoPose.new()
+		_find_staff()
+	var on := k > 0.0
+	if on != (ap.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL):
+		ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if on else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		for s: Array in _staff: (s[0] as MeshInstance3D).mesh = s[2] if on else s[1]
+		if not on: skel.reset_bone_poses(); _moto_settled = 0.0      # الحركة الجاية تكتب من الأول
+	moto.bike = bike
+	moto.k = k
+	if not on: return
+	# الحركة بتمشي بإيدنا: القعدة العادية أول، وفوقها اليدين والرجلين. وبعد ما يركب، بس لما الدركسون يلف
+	if k >= 1.0 and _moto_settled > 0.4 and absf(bike.bar - _moto_bar) < 0.025: return
+	_moto_settled = _moto_settled + dt if k >= 1.0 else 0.0
+	_moto_bar = bike.bar
+	ap.advance(dt)
+	moto.apply(skel)
+
+## النسخة الكاملة: العصاية مجسم براها. الخفيفة: كل شي مجسم واحد، فبنعمل نسخة من غير مثلثات العصاية (مكانها معروف في الـ UV)
+const STAFF_UV := Rect2(0.727, 0.69, 0.018, 0.15)
+func _find_staff() -> void:
+	var own: MeshInstance3D = model.find_child("Shepherd_Staff", true, false)
+	if own: _staff.append([own, own.mesh, ArrayMesh.new()]); return
+	for n in model.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var arr := mi.mesh.surface_get_arrays(0)
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var keep := PackedInt32Array()
+		for i in range(0, idx.size(), 3):
+			if STAFF_UV.has_point(uv[idx[i]]) and STAFF_UV.has_point(uv[idx[i + 1]]) and STAFF_UV.has_point(uv[idx[i + 2]]): continue
+			keep.append(idx[i]); keep.append(idx[i + 1]); keep.append(idx[i + 2])
+		arr[Mesh.ARRAY_INDEX] = keep
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		am.surface_set_material(0, mi.mesh.surface_get_material(0))
+		_staff.append([mi, mi.mesh, am])
 
 
 ## من أصل الموديل (بين الرجلين) لنقطة القعدة، بإحداثيات الراعي — عشان Player يحط النقطة دي فوق الحوية
