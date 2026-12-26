@@ -244,6 +244,20 @@ func district_mask(x: float, z: float) -> Vector2:
 	return Vector2(wmax, acc / sum) if sum > 0.0 else Vector2.ZERO
 
 ## المسافة الموقّعة لحافة مستطيل (سالبة جوه)
+## الزريبتين الجوه سوق المواشي: Vector3(x, z, نصف القطر). نفس حساب FacilityBuilder._livestock
+var _pens: Array[Vector3] = []
+func livestock_pens() -> Array[Vector3]:
+	if _pens.is_empty():
+		for f: Dictionary in facilities:
+			if f["kind"] != "livestock": continue
+			var hw := float(f["w"]) * 0.5
+			var hd := float(f["d"]) * 0.5
+			for q: Vector2 in [Vector2(-0.5, -0.5), Vector2(0.45, 0.35)]:
+				var l := Vector2(q.x * hw, q.y * hd)
+				var ry: float = f["ry"]
+				_pens.append(Vector3(float(f["x"]) + l.x * cos(ry) + l.y * sin(ry), float(f["z"]) - l.x * sin(ry) + l.y * cos(ry), minf(hw, hd) * 0.3))
+	return _pens
+
 static func rect_sd(x: float, z: float, r: Dictionary) -> float:
 	var dx: float = x - float(r["x"])
 	var dz: float = z - float(r["z"])

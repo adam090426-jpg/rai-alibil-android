@@ -33,6 +33,10 @@ var hide_name := "White"
 var build_name := "Normal"
 var size_k := 1.0
 var _saddle: MeshInstance3D
+var grown := 0.0                      # الحوار: 0 مولود، 1 كبر
+var _seat0 := Vector3.ZERO
+var _size0 := 1.0
+var _hump_k := 1.0
 
 static func available() -> bool: return ResourceLoader.exists(DIR + "Bishari_Camel.glb")
 
@@ -53,7 +57,8 @@ func _init(number: int = 0, hide := "", build := "") -> void:
 	add_child(model)
 	_bind_skeleton()
 	_dress()
-	_shape(hump_k)
+	_seat0 = seat_local; _size0 = size_k; _hump_k = hump_k
+	_shape()
 
 func _dress() -> void:
 	if not _mats.has(hide_name): _mats[hide_name] = _make_materials()
@@ -91,10 +96,22 @@ func _make_materials() -> Array:
 	fur.set_shader_parameter("tint", hide_mat.albedo_color)
 	return [hide_mat, fur]
 
-func _shape(hump_k: float) -> void:
+## الحوار بيكبر بالتدريج، ولما يكمّل بيبقى شكل كبير وبيتركب (core/herd_book.gd بينادي)
+func set_build(build: String, k := 0.0) -> void:
+	if build == build_name and is_equal_approx(k, grown): return
+	build_name = build; grown = k
+	rideable = build != "Calf"
+	_shape()
+	scale = Vector3.ONE * size_k
+
+func _shape() -> void:
 	var b: Dictionary = BUILDS[build_name]
-	var h: Vector3 = b["hump"] * Vector3(1, hump_k, 1)
-	size_k *= float(b["size"])
+	if build_name == "Calf" and grown > 0.0:
+		var n: Dictionary = BUILDS["Normal"]
+		b = {"size": lerpf(b["size"], 0.90, grown), "hump": (b["hump"] as Vector3).lerp(n["hump"], grown * 0.8), "belly": (b["belly"] as Vector2).lerp(n["belly"], grown), "head": lerpf(b["head"], 1.02, grown)}
+	var h: Vector3 = b["hump"] * Vector3(1, _hump_k, 1)
+	size_k = _size0 * float(b["size"])
+	seat_local = _seat0
 	leg_len = 1.28 * size_k
 	freq_k = 1.45 / sqrt(size_k)          # الصغير خطوتو أسرع
 	var belly: Vector2 = b["belly"]
@@ -106,6 +123,26 @@ func _shape(hump_k: float) -> void:
 
 func _on_ridden(on: bool) -> void:
 	if _saddle: _saddle.visible = on
+	dress_up(on)
+
+# ------------------------------------------------------------------ زينة وجرس وأمانة: على الجمل الراكبو اللاعب بس (Gear بيحدد)
+static var wear := {"tassels": false, "bell": false, "cargo": ""}
+const HANG := {"tassels": ["Body", Vector3(0, 1.66, -0.22)], "bell": ["Neck1", Vector3(0, 1.22, 0.80)], "cargo": ["Body", Vector3(0, 1.80, -0.72)]}
+var _worn := {}
+
+func dress_up(on: bool) -> void:
+	for k: String in HANG:
+		var kind: String = str(wear["cargo"]) if k == "cargo" else (k if wear[k] else "")
+		if not on: kind = ""
+		var had: Array = _worn.get(k, ["", null])
+		if had[0] == kind: continue
+		if had[1]: (had[1] as Node).get_parent().queue_free()
+		if kind == "": _worn.erase(k); continue
+		var at: Vector3 = HANG[k][1]
+		if k == "tassels": at.y += 0.25 * (float(BUILDS[build_name]["hump"].y) - 1.0)
+		var n := Loads.hang(skel, HANG[k][0], Loads.node(kind), Transform3D(Basis(), at))
+		if k == "bell": n.add_child(CamelBell.new(self))
+		_worn[k] = [kind, n]
 
 ## المشي والرهوان: بنحسب زوايا الورك والركبة من مكان الخف (IK)، فالخف بيثبت في الأرض وما بينزلق.
 ## في العدو بنرجع بالراحة لحركة Camel العادية.

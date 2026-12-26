@@ -24,6 +24,7 @@ var weather := Weather.new()
 var night_lights := NightLights.new()
 var traffic := Traffic.new()
 var walkers := Walkers.new()
+var life := Living.new()
 var _res_t := -8.0                    # أول 8 ثواني العالم لسه بيتحمّل، ما بنحكم عليها
 var _res_n := 0
 var _play_t := 0.0                    # كم ثانية لعب من البداية (التلفون لسه بارد؟)
@@ -84,6 +85,8 @@ func _ready() -> void:
 	traffic.setup(self)
 	stage.add_child(walkers)
 	walkers.setup(self)
+	add_child(life)
+	life.setup(self); hud.life = life
 	player.traffic = traffic; player.moto.traffic = traffic
 	_apply_blobs()
 	hud.build_map()
@@ -128,6 +131,7 @@ func _begin(place: Dictionary) -> void:
 	world.load_around(place["pos"])
 	player.start_at(place)
 	hud.start_game()
+	if not GraphicsSettings.coached and (DebugShot.args.is_empty() or DebugShot.args.has("coach")): hud.coach.start()
 	_settle()
 
 ## «كمّل»: من آخر حفظ. لو الحفظة ما نفعت بنرجع للعنوان
@@ -184,7 +188,7 @@ func _settle() -> void:
 	_res_t = minf(_res_t, -4.0); _res_n = 0
 
 func _process(dt: float) -> void:
-	WorldClock.running = hud != null and hud.started and hud.map_mode == 0 and not hud.settings.visible and not hud.rest.visible
+	WorldClock.running = hud != null and hud.started and hud.map_mode == 0 and not hud.settings.visible and not hud.rest.visible and not hud.life_panel.visible
 	if not Quality.mobile() or player == null or (not DebugShot.args.is_empty() and not DebugShot.args.has("adapt")): return
 	if not hud.started or hud.map_mode > 0: return       # القوائم والخريطة ما بتقيس اللعب
 	_play_t += dt

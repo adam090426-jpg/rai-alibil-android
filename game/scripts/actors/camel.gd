@@ -51,7 +51,8 @@ var ridden := false:
 var lag := 0.0           # وقت متجمّع من آخر حركة للعضام (Herd)
 var skip := 0
 var rideable := true     # الحوار ما بيتركب
-var owner_id := "camp"   # "player" = جمل الراعي
+var owner_id := "camp"   # "player" = جمل الراعي، "market" = معروض في سوق المواشي
+var uid := -1            # رقم ثابت للجمل (دفتر القطيع والحفظ)
 # يوم الجمل (Herd بيحسبو من الساعة، وما بيتحفظ)
 var lie := 0.0           # 0 واقف .. 1 راقد
 var want_lie := false
@@ -64,6 +65,7 @@ var stuck := 0.0
 var camp := -1
 var num := 0             # رقمو في الفريق
 var day_k := 0.0
+var mother: Camel = null   # الحوار المولود في اللعبة: بيمشي ورا أمو لحدي ما يتفرد (HerdBook بيربطهم)
 
 static func _load_scene() -> PackedScene:
 	if not _scene_tried:

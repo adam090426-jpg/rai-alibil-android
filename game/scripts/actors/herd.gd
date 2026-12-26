@@ -79,21 +79,99 @@ func _spawn_bishari(old: bool) -> void:
 			var calf := i == n - 1 and n > 2
 			var number := camp_i * 100 + i
 			var hide: String = BishariCamel.HIDES[(camp_i * 3 + i * (3 if camp_i else 1)) % BishariCamel.HIDES.size()]
-			var cm := BishariCamel.new(number, hide, "Calf" if calf else "")
-			cm.scale = Vector3.ONE * cm.size_k
 			var a := B.randf() * TAU
 			var d := B.randf_range(4.0, 10.0)
-			cm.position = Vector3(pen["x"] + cos(a) * d, 0, pen["z"] + sin(a) * d)
+			var home: bool = c.get("home", false)
+			var cm := make(number, hide, "Calf" if calf else "", "player" if home else "camp", Vector3(pen["x"] + cos(a) * d, 0, pen["z"] + sin(a) * d))
 			cm.rotation.y = B.randf() * TAU
 			cm.home = Vector3(pen["x"], 0, pen["z"])
 			cm.range_r = pen["r"]
 			cm.speed = B.randf_range(0.8, 1.0) if calf else B.randf_range(1.0, 1.45)
 			cm.wait = B.randf_range(0, 5)
-			cm.owner_id = "player" if c.get("home", false) else "camp"
-			cm.camp = camp_i; cm.num = i; cm.day_k = LifeClock.h01(number, 4)
-			add_child(cm)
-			camels.append(cm)
+			cm.camp = camp_i; cm.num = i
+			if home:
+				_home = camp_i
+				_mine[number] = {"hide": cm.hide_name, "build": cm.build_name, "num": i}
+				if _milk.size() < 3 and HerdBook.female(number, cm.build_name) and not calf: _milk.append(number)
 		camp_i += 1
+
+# ------------------------------------------------------------------ إبل اللاعب بتزيد وتنقص (الحساب في core/herd_book.gd)
+const STOCK_ID := 20000               # أرقام إبل السوق بتبدا من هنا
+var _home := -1                       # رقم فريق اللاعب
+var _mine := {}                       # إبل البداية: رقم ← {لون، شكل، ترتيب}
+var _milk: Array[int] = []
+
+func first_milkers() -> Array[int]: return _milk
+func first_build(id: int) -> String: return _mine[id]["build"] if _mine.has(id) else ""
+func home_pen() -> Vector2: return _camps[_home]["pen"] if _home >= 0 else Vector2.ZERO
+
+func make(id: int, hide: String, build: String, owner: String, at: Vector3) -> BishariCamel:
+	var cm := BishariCamel.new(id, hide, build)
+	cm.uid = id
+	cm.scale = Vector3.ONE * cm.size_k
+	cm.position = at
+	cm.owner_id = owner
+	cm.day_k = LifeClock.h01(id, 4)
+	add_child(cm)
+	camels.append(cm)
+	return cm
+
+func stock() -> Array[Camel]:
+	var out: Array[Camel] = []
+	for c in camels: if c.owner_id == "market": out.append(c)
+	return out
+
+## طلع من العالم (ممكن الضل أو الزحمة لسه ماسكنّو فريم أو فريمين)
+func drop(c: Camel) -> void:
+	end_call(c)
+	if drive: drive.remove(c)
+	if water: water.remove(c)
+	camels.erase(c)
+	c.visible = false
+	c.owner_id = "gone"
+	get_tree().create_timer(1.0).timeout.connect(c.queue_free)
+
+## يخلي إبل اللاعب = (إبل البداية − المتباعة) + المشترية، وبالترتيب ده دايماً (الحفظ بيعتمد عليهو)
+func set_player_camels(sold: Array, bought: Array) -> void:
+	if _mine.is_empty(): return
+	var want: Array[Dictionary] = []
+	for id: int in _mine: if not sold.has(id): want.append({"id": id, "hide": _mine[id]["hide"], "build": _mine[id]["build"], "num": _mine[id]["num"]})
+	for i in bought.size(): want.append({"id": bought[i]["id"], "hide": bought[i]["hide"], "build": bought[i]["build"], "num": -1})
+	var have := {}
+	for c in camels.duplicate():
+		if c.owner_id != "player": continue
+		if not c.ridden and not want.any(func(w: Dictionary) -> bool: return w["id"] == c.uid): drop(c)
+		else: have[c.uid] = c
+	var rest: Array[Camel] = camels.filter(func(c: Camel) -> bool: return c.owner_id != "player")
+	var list: Array[Camel] = []
+	var used := {}
+	for w in want: if have.has(w["id"]): used[have[w["id"]].num] = true
+	for w in want:
+		if not have.has(w["id"]):
+			var n: int = w["num"]
+			if n < 0 or used.has(n):
+				n = 0
+				while used.has(n): n += 1
+			used[n] = true
+			var c := make(w["id"], w["hide"], w["build"], "player", Vector3.ZERO)
+			c.num = n; c.camp = _home
+			to_home(c)
+			have[w["id"]] = c
+		list.append(have[w["id"]])
+	for id: int in have: if not list.has(have[id]): list.append(have[id])       # راكبو هسه: يفضل لحدي ما ينزل
+	list.append_array(rest)
+	camels = list
+
+func to_home(c: Camel) -> void:
+	end_call(c)
+	if drive: drive.remove(c)
+	if water: water.remove(c)
+	var pen: Dictionary = WorldData.camps[_home]["pen"]
+	c.home = Vector3(pen["x"], 0, pen["z"]); c.range_r = pen["r"]
+	c.camp = _home
+	var q := _rest_spot(c)
+	c.position = Vector3(q.x, WorldData.get_height(q.x, q.y) if WorldData.tiles.has(WorldData.tile_key(q.x, q.y)) else 0.0, q.y)
+	c.placed = false; c.path.clear(); c.target = null; c.wait = 1.0
 
 func player_camels() -> int:
 	var n := 0
@@ -164,8 +242,15 @@ func _in_camp(c: Camel) -> bool: return c.camp >= 0 and _v2(c.home).distance_to(
 func bed(c: Camel) -> Vector2:
 	if not _in_camp(c): return _v2(c.home)
 	var g := _camps[c.camp]
-	var a := -0.675 + 0.55 + (c.num + 0.5) / float(g["n"]) * (TAU - 1.1)
+	var a := -0.675 + 0.55 + (c.num + 0.5) / float(maxi(g["n"], _beds(c.camp))) * (TAU - 1.1)
 	return _clear((g["fire"] as Vector2) + Vector2(cos(a), sin(a)) * (6.0 + 0.9 * (c.num % 2)), 0.8)
+
+## فريق اللاعب ممكن يزيد: الدايرة بتتقسم على الأكتر
+func _beds(camp: int) -> int:
+	if camp != _home: return 0
+	var n := 0
+	for c in camels: if c.camp == camp: n = maxi(n, c.num + 1)
+	return n
 
 func _rest_spot(c: Camel) -> Vector2:
 	if not _in_camp(c): return _v2(c.home)
@@ -192,9 +277,159 @@ func _graze_spot(c: Camel, u: float) -> Vector2:
 		if p.distance_to(g["fire"]) > 21.0 and free_ground(p): return p
 	return _rest_spot(c)
 
+# ------------------------------------------------------------------ النداء (الدرب في actors/camel_call.gd)
+var calls := {}                       # الجمل ← CamelCall
+var ended: Array = []                 # [الجمل، النتيجة]: HerdBook بيقراها ويقول للاعب
+
+func call_camel(c: Camel) -> void:
+	if calls.has(c) or c.ridden: return
+	if not c.placed: _place(c)
+	c.path.clear(); c.target = null; c.stuck = 0.0
+	calls[c] = CamelCall.new(c)
+
+func end_call(c: Camel) -> void:
+	if not calls.has(c): return
+	(calls[c] as CamelCall).finish()
+	calls.erase(c)
+
+func stop_calls() -> void: for c: Camel in calls.keys(): end_call(c)
+func _exit_tree() -> void: stop_calls(); end_drive(); end_water()
+
+# ------------------------------------------------------------------ سوق القطيع (actors/herd_drive.gd)
+var drive: HerdDrive
+
+func busy(c: Camel) -> bool: return calls.has(c) or (drive != null and drive.has(c)) or (water != null and water.has(c))
+
+# ------------------------------------------------------------------ السقي (actors/herd_water.gd)
+var water: HerdWater
+var drank: Array[Camel] = []          # شربو هسه: HerdBook بيكتبهم
+
+func start_water(list: Array[Camel], o: Vector2, r: float) -> void:
+	end_water()
+	for c in list:
+		end_call(c)
+		if drive: drive.remove(c)
+		if not c.placed: _place(c)
+		c.path.clear(); c.target = null; c.stuck = 0.0
+	end_drive()
+	water = HerdWater.new(list, o, r)
+
+func end_water() -> void:
+	if water == null: return
+	var w := water
+	water = null
+	for m in w.members: _after_water(m.c)
+
+## جنب المراح: بيرجع ليهو براهو. بعيد: بيستناك مكانو
+func _after_water(c: Camel) -> void:
+	if not is_instance_valid(c): return
+	c.want_graze = false
+	if _in_camp(c) and _v2(c.position).distance_to(_camps[c.camp]["pen"]) < 130.0:
+		c.path.clear(); c.target = null; c.stuck = 0.0; c.placed = true; c.wait = 0.0
+		c.day_phase = LifeClock.herd_phase(c.day_k)
+		_route(c, _rest_spot(c))
+	else: _settle(c)
+
+func _watering() -> void:
+	for c in water.done:
+		var m := water.of(c)
+		if m and m.t >= 0.0: drank.append(c)
+		water.remove(c); _after_water(c)
+	water.done.clear()
+	if water.members.is_empty(): water = null
+
+func start_drive(list: Array[Camel], me: Vector2) -> void:
+	end_drive()
+	for c in list:
+		end_call(c)
+		if not c.placed: _place(c)
+		c.path.clear(); c.target = null; c.stuck = 0.0
+	drive = HerdDrive.new(list, me)
+
+## الواقفين: هنا بيتهم لحدي ما تسوقهم تاني. جنب المراح: بيرجعو لي مراحهم
+func end_drive() -> void:
+	if drive == null: return
+	for m in drive.members: _settle(m.c)
+	drive.finish()
+	drive = null
+
+func _settle(c: Camel) -> void:
+	if not is_instance_valid(c): return
+	c.path.clear(); c.target = null; c.stuck = 0.0; c.placed = true
+	c.wait = rr(8.0, 20.0); c.day_phase = LifeClock.herd_phase(c.day_k)
+	if c.camp == _home and _home >= 0 and _v2(c.position).distance_to(home_pen()) < 60.0:
+		var pen: Dictionary = WorldData.camps[_home]["pen"]
+		c.home = Vector3(pen["x"], 0, pen["z"]); c.range_r = pen["r"]
+	else: c.home = c.position; c.range_r = 5.0
+
+func _lead(me: Vector2, dt: float) -> void:
+	if not drive.lead(me, dt): end_drive(); return
+	for c in drive.left:
+		drive.remove(c); _settle(c); ended.append([c, "lost"])
+	drive.left.clear()
+	if drive.members.is_empty(): end_drive()
+
+func _coming(c: Camel, dt: float, me: Vector2) -> float:
+	var cl: CamelCall = calls[c]
+	var go := cl.step(dt, me)
+	if cl.result == "": return go
+	end_call(c)
+	c.home = c.position; c.range_r = 1.5; c.wait = 40.0         # زي النازل منو: بيستناك
+	c.target = null; c.path.clear(); c.stuck = 0.0; c.placed = true
+	c.day_phase = LifeClock.herd_phase(c.day_k)
+	ended.append([c, cl.result])
+	return 0.0
+
+# ------------------------------------------------------------------ الحوار ورا أمو
+func _nurses(c: Camel) -> bool:
+	if c.mother == null or not is_instance_valid(c.mother) or not c is BishariCamel: return false
+	var m := c.mother
+	return c.build_name == "Calf" and c.grown < 0.5 and m.owner_id == c.owner_id and not m.ridden and not busy(m) and _v2(m.position).distance_to(_v2(c.position)) < 45.0
+
+func _beside(m: Camel) -> Vector2:
+	var f := Vector2(sin(m.rotation.y), cos(m.rotation.y))
+	return _v2(m.position) + (f * -3.3 if m.want_lie or m.lie > 0.0 else f * -2.3 + Vector2(f.y, -f.x) * 1.7)
+
+func _with_mother(c: Camel, dt: float) -> float:
+	var m := c.mother
+	var low := m.want_lie or m.lie > 0.0
+	var spot := _beside(m)
+	var to := spot - _v2(c.position)
+	var d := to.length()
+	c.day_phase = -1                  # لما يتفرد بيبدا يومو براهو من جديد
+	if d > 9.0 and c.path.is_empty() and _in_camp(c) and c.lie <= 0.0: _route(c, spot)      # الدرب بيعرف فتحة السور
+	if not c.path.is_empty():
+		if d < 5.0: c.path.clear(); return 0.0
+		return c.speed if _follow(c, dt) else 0.0
+	if d < 0.7 or (c.target == null and d < (1.6 if low else 3.4)) or (c.stuck > 2.0 and d < 7.0):      # واصل
+		c.target = null
+		if d > 3.4: c.stuck = maxf(0.0, c.stuck - dt * 0.2)
+		else: c.stuck = 0.0
+		c.want_lie = low and m.want_lie
+		c.want_graze = m.want_graze and not low
+		return 0.0
+	c.want_lie = false; c.want_graze = false
+	if c.lie > 0.0 or c.graze > 0.3: return 0.0
+	c.target = Vector3(spot.x, 0, spot.y)
+	var v := clampf(d * 0.7, minf(c.speed, 0.8), 2.8)
+	var dir := to / d
+	var p := Collision.collide(Vector3(c.position.x + dir.x * v * dt, 0, c.position.z + dir.y * v * dt), 0.7)
+	c.stuck = c.stuck + dt if (_v2(p) - _v2(c.position)).dot(dir) < v * dt * 0.35 else maxf(0.0, c.stuck - dt)
+	c.position.x = p.x; c.position.z = p.z
+	c.rotation.y += angle_difference(c.rotation.y, atan2(dir.x, dir.y)) * minf(1, dt * 3)
+	return v
+
 ## يختّ الجمل في مكانو الصاح للساعة دي من غير مشي (بداية، نوم، أو اللاعب جا من بعيد)
 func _place(c: Camel) -> void:
 	c.placed = true; c.target = null; c.path.clear(); c.stuck = 0.0
+	if _nurses(c):
+		var m := c.mother
+		if not m.placed: _place(m)
+		var q := _clear(_beside(m), 0.7)
+		c.position.x = q.x; c.position.z = q.y
+		c.rotation.y = m.rotation.y; c.want_lie = m.want_lie; c.want_graze = false; c.lie = m.lie; c.day_phase = -1
+		(c as BishariCamel)._couch(c.lie)
+		return
 	var ph := LifeClock.herd_phase(c.day_k)
 	c.day_phase = ph
 	c.want_graze = false
@@ -329,15 +564,30 @@ func update(dt: float, px: float, pz: float) -> void:
 	var W = WorldData
 	var now := LifeClock.now()
 	if now < _t - 0.01 or now > _t + 1.0:           # نوم أو تحميل: كلهم يتختّو من جديد
+		stop_calls(); end_drive(); end_water()
 		for c in camels: c.placed = false
 		for g in goats: g["placed"] = false
 	_t = now
 	_beat = (_beat + 1) % 15
+	if drive: _lead(Vector2(px, pz), dt)
+	if water: _watering()
 	for c in camels:
-		if c.ridden: c.placed = true; c.path.clear(); c.target = null; continue
-		if absf(c.position.x - px) > FAR or absf(c.position.z - pz) > FAR: c.placed = false; continue
-		if not c.placed: _place(c)
-		var moving := _day(c, dt)
+		if c.ridden:
+			c.placed = true; c.path.clear(); c.target = null; end_call(c)
+			if drive: drive.remove(c)
+			if water: water.remove(c)
+			continue
+		var go := 0.0                   # م/ث
+		var dm: HerdDrive.Member = drive.of(c) if drive else null
+		var wm: HerdWater.Member = water.of(c) if water else null
+		if dm: go = drive.step(dm, dt); c.placed = true
+		elif wm: go = water.step(wm, dt); c.placed = true
+		elif calls.has(c): go = _coming(c, dt, Vector2(px, pz))
+		else:
+			if absf(c.position.x - px) > FAR or absf(c.position.z - pz) > FAR: c.placed = false; continue
+			if not c.placed: _place(c)
+			if _nurses(c): go = _with_mother(c, dt)
+			elif _day(c, dt): go = c.speed
 		if c is BishariCamel: _keep_apart(c, dt)
 		# البعيد بنحرّك عضامو كل كم فريم (العين ما بتفرق، والتلفون بيرتاح). والراقد أبطأ
 		c.lag += dt
@@ -346,7 +596,7 @@ func update(dt: float, px: float, pz: float) -> void:
 			var far := maxf(absf(c.position.x - px), absf(c.position.z - pz))
 			c.skip = 1 if far < 18.0 else (3 if far < 60.0 else 6)
 			if c.lie >= 1.0 and c.want_lie: c.skip = 4 if far < 18.0 else (15 if far < 45.0 else 60)
-			c.step(c.lag, c.speed if moving else 0.0)
+			c.step(c.lag, go)
 			c.lag = 0.0
 		c.position.y = W.get_height(c.position.x, c.position.z)
 	for g in goats:

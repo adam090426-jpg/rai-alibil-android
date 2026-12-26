@@ -113,6 +113,26 @@ func _paint() -> void:
 	m.metallic = 0.35
 	m.metallic_specular = 0.6
 	for mi: Node in _model.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = m
+	_skin = m; _red = m.albedo_texture
+
+var _skin: StandardMaterial3D
+var _red: Texture2D
+var _cargo: Node3D
+var _cargo_kind := ""
+
+## لون التنك والجنبات: صورة تانية بنفس الترتيب. "" = الأحمر الأصلي
+func set_paint(path: String) -> void: _skin.albedo_texture = load(path) if path != "" else _red
+
+func set_cargo(kind: String) -> void:
+	if kind == _cargo_kind: return
+	if _cargo: _cargo.queue_free(); _cargo = null
+	_cargo_kind = kind
+	if kind == "": return
+	_cargo = Loads.node(kind)
+	_cargo.position = Vector3(0, 0.975, -0.62)
+	_cargo.scale = Vector3.ONE * 0.9
+	_cargo.visible = ridden
+	add_child(_cargo)
 
 ## العصاية مربوطة في الجنب وقت السواقة
 func _make_stick() -> void:
@@ -166,12 +186,14 @@ func place(p: Vector2, ry: float) -> void:
 	_dust.reset(position); _smoke.reset(position)
 
 func mount() -> void:
+	if _cargo: _cargo.visible = true
 	ridden = true; v = 0.0; steer = 0.0; gear = 0; rpm = 0.0; _road_t = 0.0
 	limit = ground_limit(position.x, position.z)
 	_dust.reset(position); _smoke.reset(position)
 	sound.start()
 
 func dismount() -> void:
+	if _cargo: _cargo.visible = false
 	ridden = false; v = 0.0; steer = 0.0; rpm = 0.0
 	sound.horn(false)
 	_lamp.off()

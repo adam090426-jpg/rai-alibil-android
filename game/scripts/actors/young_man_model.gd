@@ -18,6 +18,7 @@ func _setup() -> void:
 	_play("Idle", 0.0)
 
 func _find_staff() -> void: pass
+func _cloth_uv() -> Rect2: return Rect2(0.0, 0.0, 0.5, 0.422)         # التيشيرت بس
 
 ## يرفع يدو يسلّم (لما تختارو في شاشة البداية)
 func greet() -> void: _play("Salam", 0.25)

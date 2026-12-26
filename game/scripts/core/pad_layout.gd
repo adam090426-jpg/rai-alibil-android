@@ -1,0 +1,86 @@
+class_name PadLayout
+extends RefCounted
+## وين بيقعد كل زرار تحت الإبهام، حسب حجم الأزرار واليد والسحب من شاشة «رتّب الأزرار» (ui/pad_editor.gd).
+## المكان محسوب من ركن اليد: (لي جوه الشاشة، لي فوق) بمقاس «وسط». بيتحفظ مع GraphicsSettings.
+## الجويستيك ما بيتغيّر حجمو ولا إحساسو، بس بيمشي الجهة التانية لو اللاعب بيلعب بيدو الشمال.
+
+const SIZES := {"small": 0.85, "medium": 1.0, "large": 1.18}
+const D := {"run": 128.0, "jump": 96.0, "act": 108.0, "mount": 108.0, "gas": 128.0, "brake": 112.0, "mode": 88.0, "horn": 78.0}
+const HOME := {
+	"foot": {"run": Vector2(64, 64), "jump": Vector2(204, 50), "act": Vector2(186, 186), "mount": Vector2(54, 218)},
+	"moto": {"gas": Vector2(64, 64), "brake": Vector2(202, 58), "mode": Vector2(186, 186), "mount": Vector2(54, 218), "horn": Vector2(312, 45), "act": Vector2(312, 160)},
+}
+const GAP := 10.0                        # أقل مسافة بين زرارين
+const LIFT := 14.0                       # الصفر بتاع «فوق»: شوية فوق الهامش الآمن
+const TOP_R := 188.0                     # القروش والأزرار الصغيرة فوق يمين
+const TOP_L := 246.0                     # الخريطة والأكل والموية فوق شمال
+const SIDE := 0.58                       # الباقي حق الجويستيك
+
+static var size := "medium"
+static var left := false
+static var moved := {}                   # "foot/run" ← مكانو
+
+static func k() -> float: return SIZES[size]
+static func reset() -> void: size = "medium"; left = false; moved = {}
+
+## من ملف اللاعب: أي حاجة غريبة بتتشال
+static func read(sz: Variant, lf: Variant, mv: Variant) -> void:
+	reset()
+	if sz is String and SIZES.has(sz): size = sz
+	if lf is bool: left = lf
+	if mv is Dictionary:
+		for m: String in HOME: for n: String in HOME[m]:
+			var v: Variant = mv.get(m + "/" + n)
+			if v is Vector2 and v.is_finite(): moved[m + "/" + n] = v
+
+static func names(mode: String) -> Array:
+	return HOME[mode].keys().filter(func(n: String) -> bool: return n != "gas" or GraphicsSettings.moto_ctl != "stick")
+
+static func want(mode: String, n: String) -> Vector2:
+	# من غير زرار بنزين، الفرامل بتاخد مكانو تحت الإبهام
+	if n == "brake" and GraphicsSettings.moto_ctl == "stick" and not moved.has("moto/brake"): return Vector2(60, 60)
+	return moved.get(mode + "/" + n, HOME[mode][n])
+
+## المساحة المسموحة لمركز زرار نص قطرو r
+static func area(vs: Vector2, sx: float, sy: float, r: float) -> Rect2:
+	var a := Vector2(r, r - LIFT)
+	var b := Vector2(vs.x * SIDE - sx - 6.0 - r, vs.y - 2.0 * sy - LIFT - (TOP_L if left else TOP_R) - r)
+	return Rect2(a, (b - a).max(Vector2.ZERO))
+
+static func to_screen(p: Vector2, vs: Vector2, sx: float, sy: float) -> Vector2:
+	return Vector2(sx + p.x if left else vs.x - sx - p.x, vs.y - sy - LIFT - p.y)
+static func from_screen(q: Vector2, vs: Vector2, sx: float, sy: float) -> Vector2:
+	return Vector2(q.x - sx if left else vs.x - sx - q.x, vs.y - sy - LIFT - q.y)
+
+## اسم ← [المركز في الشاشة، القطر]. مهما كان الحجم والشاشة: جوه المساحة، وما في زرار فوق زرار. last = دا بيشيل نفسو من الباقين
+static func place(mode: String, vs: Vector2, sx: float, sy: float, last := "") -> Dictionary:
+	var order := names(mode)
+	order.sort_custom(func(a: String, b: String) -> bool: return _rank(mode, a, last) < _rank(mode, b, last))
+	var put := {}
+	for n: String in order:
+		var r: float = D[n] * k() * 0.5
+		put[n] = [_free(want(mode, n) * k(), r, area(vs, sx, sy, r), put), r]
+	var out := {}
+	for n: String in put: out[n] = [to_screen(put[n][0], vs, sx, sy), put[n][1] * 2.0]
+	return out
+
+static func _rank(mode: String, n: String, last: String) -> int:
+	return (200 if n == last else (0 if moved.has(mode + "/" + n) else 100)) + HOME[mode].keys().find(n)
+
+static func _free(p: Vector2, r: float, a: Rect2, put: Dictionary) -> Vector2:
+	var at := p.clamp(a.position, a.end)
+	if _ok(at, r, put): return at
+	for ring in range(1, 90):
+		for i in 32:
+			var q := at + Vector2.from_angle(i * TAU / 32.0) * ring * 8.0
+			if q == q.clamp(a.position, a.end) and _ok(q, r, put): return q
+	return at
+
+static func _ok(p: Vector2, r: float, put: Dictionary) -> bool:
+	for n: String in put: if p.distance_to(put[n][0]) < r + float(put[n][1]) + GAP: return false
+	return true
+
+## بعد السحب: q مكان المركز في الشاشة
+static func drop(mode: String, n: String, q: Vector2, vs: Vector2, sx: float, sy: float) -> void:
+	moved[mode + "/" + n] = from_screen(q, vs, sx, sy) / k()
+	moved[mode + "/" + n] = from_screen(place(mode, vs, sx, sy, n)[n][0], vs, sx, sy) / k()

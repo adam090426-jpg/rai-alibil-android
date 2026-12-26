@@ -5,6 +5,8 @@ extends Control
 ## الأب لازم يكون بمقاس الشاشة وتحت hud.root (عشان الخط). وقت اللعب باللمس: hud ينادي s.pointer_tap(نقطة بمقاس الواجهة).
 
 signal closed
+signal teach                             # «دليل اللعب» من الأول
+signal arrange                           # «رتّب الأزرار»: hud بيفتح ui/pad_editor.gd
 
 const MODE_NAMES := ["تلقائي", "خفيف", "متوسط", "عالي", "أعلى حاجة"]
 const W := 920.0
@@ -17,6 +19,7 @@ var _moto_btns: Array[Button] = []
 const MOTO_CTL := ["buttons", "stick"]
 var _all: Array[Button] = []
 var _info: Label
+var _buzz: Button
 var _note: Label
 var _t := 0.0
 
@@ -48,8 +51,22 @@ func _init() -> void:
 	UiKit.put(_card, _note, Rect2(40, 546, W - 80, 36))
 	var ok := UiKit.button("تمام", true, 28)
 	ok.pressed.connect(close)
-	UiKit.put(_card, ok, Rect2(W / 2 - 120, H - 96, 240, 70))
 	_all.append(ok)
+	if Quality.mobile():
+		UiKit.put(_card, ok, Rect2(40, H - 96, 240, 70))
+		var pad := UiKit.button("رتّب الأزرار على يدك", false, 25)
+		pad.pressed.connect(func() -> void: arrange.emit())
+		UiKit.put(_card, pad, Rect2(W - 40 - 322, H - 96, 322, 70))
+		_all.append(pad)
+		_buzz = UiKit.button("", false, 25)
+		_buzz.pressed.connect(func() -> void: GraphicsSettings.set_buzz(not GraphicsSettings.buzz); _refresh())
+		UiKit.put(_card, _buzz, Rect2(296, H - 96, 246, 70))
+		_all.append(_buzz)
+	else: UiKit.put(_card, ok, Rect2(W / 2 - 120, H - 96, 240, 70))
+	var tb := UiKit.button("دليل اللعب", false, 21)
+	tb.pressed.connect(func() -> void: teach.emit())
+	UiKit.put(_card, tb, Rect2(40, 18, 180, 58))
+	_all.append(tb)
 	_refresh()
 
 ## صف زراير من اليمين للشمال
@@ -88,6 +105,7 @@ func _refresh() -> void:
 	var opts := GraphicsSettings.fps_options()
 	for i in _fps_btns.size(): UiKit.style(_fps_btns[i], int(opts[i]) == GraphicsSettings.fps)
 	for i in _moto_btns.size(): UiKit.style(_moto_btns[i], MOTO_CTL[i] == GraphicsSettings.moto_ctl)
+	if _buzz: _buzz.text = "الاهتزاز: شغال" if GraphicsSettings.buzz else "الاهتزاز: مقفول"
 	_info.text = GraphicsSettings.describe()
 	_note.text = "كثافة الشجر وتفاصيل الراعي بتتغيّر لما تقفل اللعبة وتفتحها تاني" if GraphicsSettings.needs_restart() else ""
 

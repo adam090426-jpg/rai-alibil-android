@@ -154,6 +154,7 @@ func _touch_test(main: Node) -> void:
 	var y0: float = pl.yaw
 	var jc: Vector2 = hud.jump_btn.get_global_rect().get_center()
 	_t(1, jc, true); await _wait(0.06)
+	for i in 3: await get_tree().process_frame        # لو الجهاز علّق فريم، 0.06 ثانية ممكن تكون فريم واحد
 	_ok("jump works while joystick held", not pl.on_ground or pl.vy > 0.0, "vy=%.2f" % pl.vy)
 	_d(1, jc + Vector2(60, 0), Vector2(60, 0)); await _wait(0.1)
 	_ok("dragging on jump button does not turn camera", absf(pl.yaw - y0) < 0.001, "%.4f look_ids=%s" % [pl.yaw - y0, str(hud.look_ids.keys())])
@@ -762,6 +763,21 @@ func _menu_test(main) -> void:
 	WorldClock.frozen = false
 	await _tap(_find_btn(hud.rest, "المغرب")); await _wait(2.8)
 	_ok("rested until sunset", not hud.rest.visible and absf(WorldClock.hour - 17.8) < 0.2, WorldClock.clock_text())
+	# المحفظة والشغل، بلمس حقيقي
+	await _tap(hud.wallet_btn); _ok("wallet opens", hud.life_panel.visible and hud.life_panel.tab == "wallet")
+	_ok("wallet buttons inside the screen", hud.life_panel.find_children("*", "Button", true, false).all(func(b): return not b.is_visible_in_tree() or scr.encloses(b.get_global_rect())))
+	await _tap(_find_btn(hud.life_panel, "تمام")); _ok("wallet closes", not hud.life_panel.visible)
+	var hp: Vector2 = WorldData.start_pos()
+	main.world.load_around(hp); main.player.place_at(hp.x, hp.y); await _wait(0.6)
+	_ok("work button at home", hud.act_btn.visible and scr.encloses(hud.act_btn.get_global_rect()), hud.act_btn.text)
+	for b: Control in [hud.mount_btn, hud.run_btn, hud.jump_btn, hud.time_btn, hud.set_btn, hud.minimap]: _ok("not over " + b.get_class(), not hud.act_btn.get_global_rect().intersects(b.get_global_rect()) and not hud.wallet_btn.get_global_rect().intersects(b.get_global_rect()), str(b.get_global_rect()))
+	hud.open_life(Living.station(hp)); await _wait(0.3)
+	await _tap(_find_btn(hud.life_panel, "الشرا")); _ok("home food tab", hud.life_panel.tab == "buy")
+	await _tap(_find_btn(hud.life_panel, "الشغل"))
+	await _tap(hud.life_panel._body.get_child(0)); _ok("a tap takes the job and sets the way", not main.life.job().is_empty() and hud.guide.has_dest and not hud.life_panel.visible)
+	hud.go_back(); hud._back_t = 0.0
+	hud.open_life({}); hud.go_back(); _ok("back button closes the wallet", not hud.life_panel.visible and hud.started)
+	main.life.cancel()
 	var clock0: float = WorldClock.t
 	# حفظ ثم «كمّل»
 	SaveGame.path = "user://menutest_save.json"

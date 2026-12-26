@@ -153,13 +153,13 @@ static func capture(player: Player, guide: NavGuide, extra := {}) -> Dictionary:
 	s["moto"] = {"x": _r(player.moto.position.x), "z": _r(player.moto.position.z), "ry": _r(wrapf(player.moto.heading(), -PI, PI)), "on": player.on_moto}
 	var old := {}                                  # المفاتيح الزيادة لكل جمل (جوع، اسم...)
 	if s.get("camels") is Array:
-		for e: Variant in s["camels"]: if e is Dictionary and _is_num(e.get("n")): old[int(e["n"])] = e
+		for e: Variant in s["camels"]: if e is Dictionary and _is_num(e.get("n")): old[int(e.get("id", e["n"]))] = e      # id من 0.1.9: الترتيب بيتغيّر مع البيع
 	var list := []
 	var mine := _owned(player.herd, "player")
 	for i in mine.size():
 		var c := mine[i]
-		var d := _dict(old.get(i))
-		d.merge({"n": i, "x": _r(c.position.x), "z": _r(c.position.z), "ry": _r(wrapf(c.rotation.y, -PI, PI)),
+		var d := _dict(old.get(c.uid if c.uid >= 0 else i))
+		d.merge({"n": i, "id": c.uid, "x": _r(c.position.x), "z": _r(c.position.z), "ry": _r(wrapf(c.rotation.y, -PI, PI)),
 			"home_x": _r(c.home.x), "home_z": _r(c.home.z), "range": _r(c.range_r)}, true)
 		list.append(d)
 	s["camels"] = list
@@ -199,6 +199,8 @@ static func restore(main: Node, state: Dictionary) -> bool:
 		at = player._free_near(at, 0.6)
 		main.world.load_around(at)
 	# الإبل (المافي منها في العالم بنتجاهلو، وما بنزيد ولا بننقص)
+	herd.stop_calls(); herd.end_drive(); herd.end_water(); herd.drank.clear()
+	if main.get("life") != null: main.life.book.sync(); main.life.search.sync()             # البيع والشرا: نفس الإبل ونفس الترتيب وقت الحفظ
 	var mine := _owned(herd, "player")
 	if state.get("camels") is Array:
 		for e: Variant in state["camels"]:

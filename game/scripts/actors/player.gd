@@ -135,6 +135,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_E: toggle_mount()
+			KEY_F: if hud and hud.started and not hud.life_panel.visible: hud.life.act()
 			KEY_M: if hud: hud.toggle_map()
 			KEY_SPACE: if hud: hud.jump_pressed = true
 			KEY_SHIFT: if on_moto: moto.high = not moto.high
@@ -181,6 +182,10 @@ func toggle_mount() -> void:
 	else: return
 	mount_t = MOUNT_DUR
 	_mt_from = human.position; _mt_t = 0.0
+	show_cargo()
+
+## الأمانة: على ضهرو وهو ماشي، وعلى الجمل أو ورا الموتر وهو راكب
+func show_cargo() -> void: human.show_cargo(ride == null and not on_moto)
 
 func _leave_moto() -> void:
 	on_moto = false; _get_off = false
@@ -318,9 +323,15 @@ func _process(dt: float) -> void:
 	var md := Vector2(moto.position.x - P.x, moto.position.z - P.z).length()
 	near_moto = not ride and not on_moto and md < 2.8
 	if near_moto and near_camel and Vector2(near_camel.position.x - P.x, near_camel.position.z - P.z).length() < md: near_moto = false
-	if hud.mount_pressed: hud.mount_pressed = false; toggle_mount()
+	var far_one := ride == null and not on_moto and not near_moto and near_camel == null       # ما في شي يتركب: الزرار بينادي
+	if hud.mount_pressed:
+		hud.mount_pressed = false
+		if not far_one: toggle_mount()
+		elif is_instance_valid(hud.life.book.near_call): hud.life.book.call_camel(hud.life.book.near_call)
 	hud.set_moto(on_moto, moto)
-	hud.set_mount_label("انزل من الموتر" if on_moto else ("انزل من الجمل" if ride else ("اركب الموتر" if near_moto else ("اركب الجمل" if near_camel else ""))))
+	if on_moto or ride: hud.set_mount_label("انزل", "down")
+	elif near_moto: hud.set_mount_label("اركب الموتر", "moto")
+	else: hud.set_mount_label(hud.life.book.ride_label(near_camel) if near_camel else hud.life.book.call_label(), "camel")
 	hud.jump_visible(ride == null and not on_moto)
 
 	_camera(dt, P)

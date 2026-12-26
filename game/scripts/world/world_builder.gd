@@ -924,9 +924,16 @@ func set_water(w: float) -> void:
 static func pond_depth(w: float, big: bool) -> float:
 	return minf(2.7 + (0.85 - w) * (1.95 if w > 0.85 else (2.15 if big else 2.6)), 4.5)
 
-func _big_hafir() -> Dictionary:
-	var best: Dictionary = W.hafirs[0]
-	for h: Dictionary in W.hafirs: if float(h["r"]) > float(best["r"]): best = h
+## نص قطر الموية في الحفير هسه. 0 = ناشف
+static func shore(h: Dictionary) -> float:
+	var down := pond_depth(WorldClock.water, h == _big_hafir())
+	if down >= 4.45: return 0.0
+	var r: float = h["r"]
+	return lerpf(r + 14.0, r * 0.35, 0.5 - sin(asin(1.0 - 2.0 * clampf(down / 4.5, 0.0, 1.0)) / 3.0))
+
+static func _big_hafir() -> Dictionary:
+	var best: Dictionary = WorldData.hafirs[0]
+	for h: Dictionary in WorldData.hafirs: if float(h["r"]) > float(best["r"]): best = h
 	return best
 
 func _hafir_water(h: Dictionary) -> void:

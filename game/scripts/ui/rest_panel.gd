@@ -58,7 +58,7 @@ func rest(h: float) -> void:
 	_card.visible = false
 	var tw := create_tween()
 	tw.tween_property(_dark, "color:a", 1.0, 0.7)
-	tw.tween_callback(func() -> void: WorldClock.skip_to(h))
+	tw.tween_callback(func() -> void: hud.life.skipped(WorldClock.skip_to(h), 1))
 	tw.tween_interval(0.5)
 	tw.tween_property(_dark, "color:a", 0.0, 0.9)
 	await tw.finished

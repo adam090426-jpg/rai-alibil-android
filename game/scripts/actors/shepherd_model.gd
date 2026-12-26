@@ -98,6 +98,7 @@ func _find_staff() -> void:
 	if own: _staff.append([own, own.mesh, ArrayMesh.new()]); return
 	for n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
+		if mi.get_parent() is BoneAttachment3D: continue         # الأمانة على ضهرو
 		var arr := mi.mesh.surface_get_arrays(0)
 		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
 		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
@@ -111,6 +112,53 @@ func _find_staff() -> void:
 		am.surface_set_material(0, mi.mesh.surface_get_material(0))
 		_staff.append([mi, mi.mesh, am])
 
+
+## لون اللبس (أبيض = الأصلي). النسخة الكاملة لبسها خامة براها، والباقين جزو من صورة واحدة: بنضرب اللون في الجزو ده بس
+const CLOTH_UV := Rect2(0.0, 0.0, 0.5, 1.0)
+func _cloth_uv() -> Rect2: return CLOTH_UV
+
+func set_cloth(c: Color) -> void:
+	for n in model.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.get_parent() is BoneAttachment3D: continue
+		var whole := mi.name.contains("Clothes")
+		if not whole and model.find_child("*Clothes*", true, false) != null: continue
+		if c == Color.WHITE: mi.set_surface_override_material(0, null); continue
+		var src := mi.mesh.surface_get_material(0) as StandardMaterial3D
+		if src == null: continue                 # من غير كرت شاشة (اختبار headless)
+		var m: StandardMaterial3D = src.duplicate()
+		if whole: m.albedo_color = c
+		else:
+			var im := Image.create(64, 64, false, Image.FORMAT_L8)
+			var r := _cloth_uv()
+			im.fill_rect(Rect2i(Vector2i(r.position * 64.0), Vector2i(r.size * 64.0)), Color.WHITE)
+			var dot := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+			dot.fill(c)
+			m.detail_enabled = true
+			m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+			m.detail_mask = ImageTexture.create_from_image(im)
+			m.detail_albedo = ImageTexture.create_from_image(dot)
+			m.detail_normal = m.normal_texture
+		mi.set_surface_override_material(0, m)
+
+## الأمانة على ضهرو وهو ماشي
+var _cargo: Node3D
+var _cargo_kind := ""
+func set_cargo(kind: String) -> void:
+	if kind == _cargo_kind: return
+	if _cargo: _cargo.get_parent().queue_free(); _cargo = null
+	_cargo_kind = kind
+	if kind != "": _cargo = Loads.hang(skel, "spine02", Loads.node(kind), Transform3D(Basis.from_scale(Vector3.ONE * 0.82), Vector3(0, 1.30, -0.235)))
+
+## يصفّر لي جملو
+var _whistle: WhistlePose
+func whistle() -> void:
+	if moto != null and moto.k > 0.0: return
+	if _whistle == null: _whistle = WhistlePose.new(); skel.add_child(_whistle)
+	_whistle.go()
+
+func show_cargo(v: bool) -> void:
+	if _cargo: _cargo.visible = v
 
 ## من أصل الموديل (بين الرجلين) لنقطة القعدة، بإحداثيات الراعي — عشان Player يحط النقطة دي فوق الحوية
 func ride_hip_offset() -> Vector3:

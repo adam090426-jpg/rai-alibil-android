@@ -20,6 +20,8 @@ static var refresh := 60.0
 static var learned_tier := -1
 static var learned_fps := 0
 static var moto_ctl := "buttons"            # تحكم الموتر: buttons (بنزين وفرامل) أو stick (الجويستيك لوحدو)
+static var buzz := true                      # هزّة التلفون (core/haptic.gd)
+static var coached := false                   # شاف دليل أول مرة (ui/coach.gd)
 static var on_change := Callable()            # main.gd: بيطبّق التغيير على اللعبة الشغالة
 static var boot_tier := -1                    # المستوى اللي العالم اتبنى بيهو
 static var _booted := false
@@ -99,6 +101,9 @@ static func _load() -> void:
 	var f := int(c.get_value("graphics", "fps", 0))
 	fps = f if FPS_CHOICES.has(f) else 0
 	moto_ctl = "stick" if str(c.get_value("controls", "moto", "buttons")) == "stick" else "buttons"
+	buzz = c.get_value("controls", "buzz", true) != false
+	coached = c.get_value("controls", "coached", false) is bool and c.get_value("controls", "coached", false)
+	PadLayout.read(c.get_value("controls", "size", "medium"), c.get_value("controls", "left", false), c.get_value("controls", "moved", {}))
 	# المتعلّم بيتنسي مع كل نسخة جديدة من اللعبة (ممكن تكون بقت أخف)
 	if str(c.get_value("learned", "version", "")) == UpdateCheck.version_text():
 		learned_tier = clampi(int(c.get_value("learned", "tier", -1)), -1, Quality.HIGH)
@@ -113,6 +118,11 @@ static func _save() -> void:
 	c.set_value("learned", "tier", learned_tier)
 	c.set_value("learned", "fps", learned_fps)
 	c.set_value("controls", "moto", moto_ctl)
+	c.set_value("controls", "buzz", buzz)
+	c.set_value("controls", "coached", coached)
+	c.set_value("controls", "size", PadLayout.size)
+	c.set_value("controls", "left", PadLayout.left)
+	c.set_value("controls", "moved", PadLayout.moved)
 	c.save(_path())
 
 # ------------------------------------------------------------------ المطلوب الآن
@@ -148,6 +158,15 @@ static func set_fps(f: int) -> void:
 
 static func set_moto_ctl(m: String) -> void:
 	moto_ctl = m; _save()
+
+static func save_pad() -> void: _save()
+
+static func set_coached(on: bool) -> void:
+	if coached != on: coached = on; _save()
+
+static func set_buzz(on: bool) -> void:
+	buzz = on; _save()
+	Haptic.tap()
 
 static func _chosen() -> void:
 	learned_tier = -1; learned_fps = 0        # اللاعب غيّر رأيو: نقيس من جديد

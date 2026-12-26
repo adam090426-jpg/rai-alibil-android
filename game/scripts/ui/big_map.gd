@@ -22,6 +22,7 @@ var card: Panel
 var card_name: Label
 var card_info: Label
 var tip: Label
+var legend := Control.new()          # معنى العلامات
 
 func _init(h) -> void:
 	hud = h
@@ -32,6 +33,9 @@ func _init(h) -> void:
 	tip = UiKit.label("المس أي مكان عشان تحدد وجهتك", 26, UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER)
 	tip.add_theme_stylebox_override("normal", UiKit.box(Color(0.11, 0.06, 0.03, 0.85), Color(UiKit.GOLD, 0.6), 24))
 	add_child(tip)
+	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	legend.draw.connect(_draw_legend)
+	add_child(legend)
 	card = Panel.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_theme_stylebox_override("panel", UiKit.box(Color(0.11, 0.06, 0.03, 0.92), Color(UiKit.GOLD, 0.8), 20))
@@ -62,10 +66,19 @@ func layout() -> void:
 	tip.position = Vector2(vs.x / 2 - 230, y); tip.size = Vector2(460, 52)
 	for a in [[close_btn, Rect2(vs.x - x - 72, y, 72, 72)], [plus_btn, Rect2(vs.x - x - 72, vs.y * 0.5 - 126, 72, 72)], [minus_btn, Rect2(vs.x - x - 72, vs.y * 0.5 - 40, 72, 72)], [me_btn, Rect2(vs.x - x - 100, vs.y * 0.5 + 46, 100, 60)]]:
 		a[0].position = a[1].position; a[0].size = a[1].size
+	legend.position = Vector2(x, y); legend.size = Vector2(196, MapMarks.LEGEND.size() * 36 + 16)
 	card.position = Vector2(vs.x / 2 - 310, vs.y - y - 104); card.size = Vector2(620, 102)
 	go_btn.position = card.position + Vector2(16, 17); go_btn.size = Vector2(164, 68)
 	clear_btn.position = card.position + Vector2(192, 17); clear_btn.size = Vector2(98, 68)
 	refresh()
+
+func _draw_legend() -> void:
+	legend.draw_style_box(UiKit.box(Color(0.07, 0.045, 0.03, 0.72), Color.TRANSPARENT, 16), Rect2(Vector2.ZERO, legend.size))
+	for i in MapMarks.LEGEND.size():
+		var e: Array = MapMarks.LEGEND[i]
+		var y := 26.0 + i * 36.0
+		MapMarks.mark(legend, Vector2(legend.size.x - 26, y), e[0], e[2], 14.0)
+		legend.draw_string(hud.font, Vector2(8, y + 7), e[1], HORIZONTAL_ALIGNMENT_RIGHT, legend.size.x - 58, 19, UiKit.SAND)
 
 func open() -> void:
 	c = Vector2(hud.player.pos.x, hud.player.pos.z)
@@ -164,5 +177,7 @@ func pick(p: Vector2) -> void:
 	for s in WorldData.start_places():
 		var d := to_screen(s["pos"]).distance_to(p)
 		if d < bd: bd = d; best = s
-	if best.is_empty(): hud.guide.set_dest(w, WorldData.place_name(w.x, w.y))
+	var m: Vector2 = hud.map_marks._moto_at()
+	if m != Vector2.INF and to_screen(m).distance_to(p) < minf(bd, 24.0): hud.guide.set_dest(m, "موترك")
+	elif best.is_empty(): hud.guide.set_dest(w, WorldData.place_name(w.x, w.y))
 	else: hud.guide.set_dest(best["pos"], best["name"])
