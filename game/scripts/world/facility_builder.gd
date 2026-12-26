@@ -57,6 +57,7 @@ func build(f: Dictionary, L: Dictionary, col_on: bool) -> void:
 	var gx := clampf(float(f.get("gate", 0.0)), -_hw + GATE_W, _hw - GATE_W)
 	if f.get("wall", true): _walls(L, st, gx, col_on)
 	_busy.append(Vector3(gx, _hd - 3.0, 4.5))
+	if str(f["id"]) == "hospital": _busy.append_array([Vector3(21, 67, 5.0), Vector3(13, 66, 6.0), Vector3(6, 67, 7.0)])      # لفّة الإسعاف (traffic.AMB_IN)
 	_gin = str(f["id"]) == "gin"
 	# نور الحارس على الباب. المستشفى طول الليل (طاقة شمسية)
 	var gl := _w(gx + GATE_W * 0.5 + 0.3, _hd + 0.45)
@@ -163,6 +164,26 @@ func _block(L: Dictionary, kind: String, st: Dictionary, b: Array, col_on: bool)
 		for i in n:
 			var pp := _at(b, lerpf(-w * 0.5 + 0.2, w * 0.5 - 0.2, float(i) / (n - 1)), d * 0.5 - 0.15, a)
 			L["post"].add(pp.x, y, pp.y, ry, 1.3, hw_y - 0.28 - tan(tilt) * ver, Color("8f9498"), 0, 0, 1.3)
+		if kind == "health": _patients(L, b, a, w, d, y, ry)
+
+## المرضى ومرافقينهم في برندات المستشفى: قاعدين مستنين، وناس واقفين يتونّسوا
+func _patients(L: Dictionary, b: Array, a: float, w: float, d: float, y: float, ry: float) -> void:
+	var D: DistrictBuilder = B.district
+	var st := D.P.state
+	D.P.seed = hash(Vector2(float(b[0]), float(b[1])))
+	var n := int(w / 5.5)
+	for i in n:
+		var r := D.P.randf()
+		if r > 0.62: continue
+		var u := w * ((i + 0.5) / n - 0.5) + D.P.randf_range(-0.8, 0.8)
+		if r < 0.42:
+			var p := _at(b, u, d * 0.5 - 0.55, a)
+			D.person(L, "womanSit" if D.P.randf() < 0.55 else "manSit", p, y + 0.28, ry, false, People.BUYER if D.P.randf() < 0.6 else People.YARD_SIT)
+			if D.P.randf() < 0.5: D.person(L, "womanSit" if D.P.randf() < 0.6 else "manSit", _at(b, u + 0.85, d * 0.5 - 0.6, a), y + 0.28, ry + 0.3, false, People.BUYER)
+		else:
+			D.person(L, "manStand" if D.P.randf() < 0.6 else "womanStand", _at(b, u - 0.5, d * 0.5 + 1.1, a), y + 0.1, ry + PI * 0.5, false, People.BUYER)
+			D.person(L, "womanStand" if D.P.randf() < 0.6 else "manStand", _at(b, u + 0.5, d * 0.5 + 1.1, a), y + 0.1, ry - PI * 0.5, false, People.BUYER)
+	D.P.state = st
 
 ## عنبر المحلج: عالي، سقف بميلتين وفوقو منور للتهوية، أبواب كبيرة للعربات، ومن غير شبابيك بيوت
 func _gin_shed(L: Dictionary, b: Array, a: float, w: float, d: float, col: Color, zc: Color, col_on: bool) -> void:
@@ -263,6 +284,9 @@ func _shops_block(L: Dictionary, b: Array, a: float, w: float, d: float, col: Co
 		for s: float in [0.0, PI]:
 			var ry := _ry + a + s
 			L["shopDoor"].add(p.x + sin(ry) * (body_d * 0.5 + 0.01), _y - 0.08, p.y + cos(ry) * (body_d * 0.5 + 0.01), ry, 1, 1, Color(str(Props.SHOP_DOORS[R.randi() % 6])))
+			var door := Vector2(p.x + sin(ry) * (body_d * 0.5 + 0.01), p.y + cos(ry) * (body_d * 0.5 + 0.01))
+			L["shopOpen"].add(door.x, _y - 0.08, door.y, ry, 0.94, 1, Color(str(Props.SHOP_DOORS[i % 6])), 0, 0, 1)
+			if col_on: Walkers.add_shop(door, ry, 1.1, 0.0, true)
 			var run := body_d * 0.5 + 1.1
 			var rust := R.randf()
 			var zc := Color("b0b9be") if rust < 0.4 else (Color("9fa09b") if rust < 0.8 else Color("85695a"))
@@ -331,7 +355,9 @@ func _small_market(L: Dictionary, col_on: bool) -> void:
 		var r := R.randf()
 		if r < 0.4:
 			L["goodsA" if r < 0.2 else "goodsB"].add(p.x, _y, p.y, _ry + rr(-0.3, 0.3))
-			if D.P.randf() < 0.7: D.person(L, "womanSit" if D.P.randf() < 0.6 else "manSit", _w(x, z - 1.15), _y, _ry, false, People.TRADER)
+			if D.P.randf() < 0.7:
+				D.person(L, "womanSit" if D.P.randf() < 0.6 else "manSit", _w(x, z - 1.15), _y, _ry, false, People.TRADER)
+				if col_on: Walkers.add_shop(p, _ry, 1.3)
 		elif r < 0.6:
 			L["sacks"].add(p.x, _y, p.y, _ry + rr(-0.3, 0.3))
 			if col_on: Collision.add_box(p.x, p.y, 1.1, 0.6, _ry)

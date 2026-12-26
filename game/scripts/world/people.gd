@@ -46,6 +46,14 @@ static func present(g: int, s: float, h: float, hot: bool, wet: float) -> bool:
 	if g == YARD: return (h > 5.7 + a and h < 10.6 + b) or (h > 14.8 + 0.5 * a and h < 18.2 + 0.8 * b)
 	return (h > 6.0 + a and h < 11.0 + b) or (h > 14.4 + 0.8 * a and h < (21.6 + 2.2 * b if hot else 19.6 + 1.6 * b)) or (c < 0.3 and h > 11.0 and h < 15.3)
 
+## الدكان فاتح هسه؟ (نفس shop_open.gdshader)
+static func shop_open(s: float, h: float) -> bool:
+	var a := fposmod(s * 13.7, 1.0)
+	var b := fposmod(s * 5.3, 1.0)
+	var c := fposmod(s * 29.1, 1.0)
+	if c > 0.86 or h < 6.7 + 1.3 * a or h > (20.0 + b if c < 0.3 else 17.2 + 1.6 * b): return false
+	return not (c > 0.62 and h > 12.4 + a * 0.4 and h < 14.4 + 0.6 * b)
+
 ## في أي زول من المجموعات دي ممكن يكون برّه هسه؟ (العقدة كلها بتتقفل)
 static func _windows(h: float) -> int:
 	var m := 1 << FIRE

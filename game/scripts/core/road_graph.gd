@@ -11,10 +11,16 @@ const COST := {"lane": 1.25, "town_street": 1.05}
 var star := AStar2D.new()
 var _cells := {}
 var ms := 0
+var road_of := PackedInt32Array()      # رقم الشارع لكل نقطة
+
+## شبكة واحدة للكل (NavGuide والحركة)
+static var _one: RoadGraph
+static func shared() -> RoadGraph:
+	if _one == null: _one = RoadGraph.new(); _one.build(WorldData)
+	return _one
 
 func build(W) -> void:
 	var t0 := Time.get_ticks_msec()
-	var road_of := PackedInt32Array()
 	var ends: Array = []
 	for ri in W.roads.size():
 		var r: Dictionary = W.roads[ri]

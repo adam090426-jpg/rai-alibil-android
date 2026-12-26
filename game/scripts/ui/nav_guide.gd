@@ -73,7 +73,7 @@ func _here() -> Vector2: return Vector2(player.pos.x, player.pos.z)
 
 func _make_route() -> void:
 	if graph == null:
-		graph = RoadGraph.new(); graph.build(WorldData)
+		graph = RoadGraph.shared()
 	route = graph.path(WorldData, _here(), dest)
 	cum = PackedFloat32Array(); cum.resize(route.size())
 	for i in range(1, route.size()): cum[i] = cum[i - 1] + route[i].distance_to(route[i - 1])

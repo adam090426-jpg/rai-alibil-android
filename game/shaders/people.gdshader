@@ -54,6 +54,12 @@ void vertex() {
 		VERTEX.xz = mat2(vec2(c, -s), vec2(s, c)) * VERTEX.xz;
 		NORMAL.xz = mat2(vec2(c, -s), vec2(s, c)) * NORMAL.xz;
 	}
+	if (g == 2 && !head && VERTEX.y > 0.9 && VERTEX.y < 1.25) {      // البايع الواقف بيعرض بضاعتو بيدو
+		float w = smoothstep(0.17, 0.25, VERTEX.z) * smoothstep(0.1, 0.6, sin(t * 0.5));
+		VERTEX.x += sin(t * 2.2) * 0.12 * w;
+		VERTEX.y += (0.10 + 0.07 * sin(t * 2.2 + 1.0)) * w;
+		VERTEX.z += 0.06 * w;
+	}
 	float h = VERTEX.y * VERTEX.y;
 	VERTEX.x += sin(t * 0.8) * 0.010 * h;
 	VERTEX.z += sin(t * 1.7) * 0.005 * h;

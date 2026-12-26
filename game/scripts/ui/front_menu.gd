@@ -6,10 +6,10 @@ extends Control
 signal begin(place: Dictionary)
 signal resume                       # «كمّل» من آخر حفظ (SaveGame)
 
-## الشخصيات. لما نعمل شخصية جديدة: ضيف سطر هنا (وموديلها في Player.setup). locked = لسه ما اتعملت.
+## الشخصيات. لما نعمل شخصية جديدة: ضيف سطر هنا (وموديلها في Player.set_hero). locked = لسه ما اتعملت.
 const CHARACTERS := [
 	{"id": "shepherd", "name": "الراعي", "desc": "راعي إبل من كردفان. جلابية وعِمّة وعصاية،\nوقطيع إبل بشارية مستنيهو في الفريق.", "pic": "res://assets/ui/portrait_shepherd.png"},
-	{"id": "", "name": "قريباً", "locked": true},
+	{"id": "young_man", "name": "الشاب", "desc": "شاب سوداني من أبو جبيهة. تيشيرت وجينز،\nوإبل أهلو مستنياهو في الفريق.", "pic": "res://assets/ui/portrait_young_man.png"},
 	{"id": "", "name": "قريباً", "locked": true},
 ]
 const GROUPS := [["camp", "الفرقان"], ["town", "المدينة"], ["facility", "المرافق"], ["village", "القرى"]]
@@ -32,6 +32,7 @@ var _cards := {}
 var _go: Button
 var _place_info: Label
 var _tabs := {}
+var _chars: Array[Button] = []       # كروت الشخصيات
 var _vs := Vector2.ZERO
 var _help: Panel
 var _upd_url := ""
@@ -217,11 +218,13 @@ func _char_page() -> Control:
 	UiKit.put(p, UiKit.bold(UiKit.label(ch["name"], 36), hud.font, 0.6), Rect2(r - 560, 98, 560, 56))
 	var ls: PackedStringArray = ch["desc"].split("\n")
 	for i in ls.size(): UiKit.put(p, UiKit.label(ls[i], 22, Color(UiKit.SAND, 0.92)), Rect2(r - 560, 154 + i * 38, 560, 38))
+	_chars.clear()
 	for i in CHARACTERS.size():
 		var c: Dictionary = CHARACTERS[i]
 		var locked: bool = c.get("locked", false)
 		var b := UiKit.button("", false)
 		b.disabled = locked
+		_chars.append(b)
 		if i == character:
 			var sb := UiKit.box(Color(0.35, 0.19, 0.08, 0.92), UiKit.GOLD, 18, 4)
 			for k in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(k, sb)
@@ -235,9 +238,16 @@ func _char_page() -> Control:
 			t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			UiKit.put(b, t, Rect2(8, 8, 160, 184))
-			b.pressed.connect(func(): character = i; _rebuild())
+			b.pressed.connect(func(): _choose(i))
 		UiKit.put(b, UiKit.label(c["name"], 24, Color(UiKit.SAND, 0.5) if locked else UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 198, 176, 44))
 	return p
+
+## الشخصية بتتبدّل قدامك طوالي
+func _choose(i: int) -> void:
+	character = i
+	hud.player.set_hero(CHARACTERS[i]["id"])
+	if hud.player.human is YoungManModel: (hud.player.human as YoungManModel).greet()
+	_rebuild()
 
 # ------------------------------------------------------------------ المكان
 func _place_page() -> Control:

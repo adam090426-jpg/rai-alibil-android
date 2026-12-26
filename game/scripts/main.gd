@@ -22,6 +22,8 @@ var blobs: BlobShadows
 var day_sky := DaySky.new()
 var weather := Weather.new()
 var night_lights := NightLights.new()
+var traffic := Traffic.new()
+var walkers := Walkers.new()
 var _res_t := -8.0                    # أول 8 ثواني العالم لسه بيتحمّل، ما بنحكم عليها
 var _res_n := 0
 var _play_t := 0.0                    # كم ثانية لعب من البداية (التلفون لسه بارد؟)
@@ -78,6 +80,11 @@ func _ready() -> void:
 	for n: Node3D in [day_sky, weather, night_lights]:
 		stage.add_child(n)
 		n.setup(self)
+	stage.add_child(traffic)
+	traffic.setup(self)
+	stage.add_child(walkers)
+	walkers.setup(self)
+	player.traffic = traffic; player.moto.traffic = traffic
 	_apply_blobs()
 	hud.build_map()
 	print("data %d ms, world %d ms, total %d ms" % [t1 - t0, t2 - t1, Time.get_ticks_msec() - t0])
@@ -92,6 +99,7 @@ func _warm_up() -> void:
 	var t := Time.get_ticks_msec()
 	WorldClock.set_process(false)
 	for n: Node3D in [weather, night_lights]: n.set_process(false); n.warm(true)
+	traffic.warm(true); walkers.warm(true)
 	# الكرت بيجهّز الحاجة لما تتشاف فعلاً: نعمل ليل ممطر
 	for k: Array in [["w_lamps", 1.0], ["w_hour", 20.0], ["w_wet", 1.0]]: RenderingServer.global_shader_parameter_set(k[0], k[1])
 	# الإبل والغنم والموتر كمان: أول ما يظهروا قريبين كان في وقفة
@@ -109,6 +117,7 @@ func _warm_up() -> void:
 	for i in show.size(): show[i].global_transform = was[i][0]; show[i].visible = was[i][1]
 	player.set_process(true)
 	for n: Node3D in [weather, night_lights]: n.warm(false); n.set_process(true)
+	traffic.warm(false); walkers.warm(false)
 	WorldClock.set_process(true); WorldClock.refresh()
 	warmed = true
 	print("warm up %d ms" % (Time.get_ticks_msec() - t))
@@ -149,6 +158,7 @@ func apply_graphics() -> void:
 	if herd:
 		for c in herd.camels: if c is BishariCamel: (c as BishariCamel).apply_quality()
 	if player: player.moto.apply_quality()
+	traffic.apply_quality(); walkers.apply_quality()
 	_apply_blobs()
 	if DebugShot.args.has("lines"): lines = float(DebugShot.args["lines"])
 	elif Quality.mobile() or Quality.tier < Quality.ULTRA:
@@ -161,7 +171,7 @@ func apply_graphics() -> void:
 func _apply_blobs() -> void:
 	if player == null: return
 	if blobs == null and not Quality.shadows():
-		blobs = BlobShadows.new(player, herd)
+		blobs = BlobShadows.new(player, herd, traffic)
 		stage.add_child(blobs)
 	if blobs: blobs.visible = not Quality.shadows()
 

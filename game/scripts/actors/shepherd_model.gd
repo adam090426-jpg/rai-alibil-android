@@ -28,19 +28,25 @@ var _staff: Array = []          # [MeshInstance3D، المجسم بالعصاي�
 
 
 func _init() -> void:
-	model = (load(LITE if Quality.hero_lite() else FULL) as PackedScene).instantiate()
+	model = (load(_path()) as PackedScene).instantiate()
 	add_child(model)
 	ap = model.find_children("*", "AnimationPlayer", true, false)[0]
 	skel = model.find_children("*", "Skeleton3D", true, false)[0]
 	_root_bone = skel.find_bone("root")
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_setup()
+
+## الحاجات الخاصة بالشخصية دي (YoungManModel بيبدّل _path و _setup و animate و _find_staff)
+func _path() -> String: return LITE if Quality.hero_lite() else FULL
+
+func _setup() -> void:
 	if not ap.has_animation(RIDE): _ride_anim = "Pose_Sit_Rest"   # glb قديم بدون Pose_Ride
 	var walk := ap.get_animation(WALK)
 	walk.loop_mode = Animation.LOOP_LINEAR
 	walk.length = WALK_CYCLE                     # الفريم الأخير نسخة من الأول — بنشيله عشان اللفة تبقى ناعمة
 	var bag := model.find_child("Shepherd_WaterBag", true, false)
 	if bag: bag.visible = false                  # السعن بيتعلّق في الجمل بعدين
-	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_play(IDLE, 0.0)
 
 

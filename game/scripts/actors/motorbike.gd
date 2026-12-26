@@ -44,6 +44,7 @@ var limit := OPEN
 var hits := 0                     # خبطات قوية (للاختبار)
 var shake := 0.0                  # هزة الكاميرا بعد الخبطة
 var herd: Herd
+var traffic: Traffic
 var sound: MotoSound
 
 var bar := 0.0                    # زاوية الدركسون البتبان
@@ -61,6 +62,7 @@ var _steers: Array = []           # [العقدة، الوضع الأصلي]
 var _wheels: Array = []
 var _stands: Array[Node3D] = []
 var _stick: MeshInstance3D
+var has_stick := true             # الشاب ما عندو عصاية
 var _dust: MotoPuffs
 var _smoke: MotoPuffs
 var _lamp: DayHeadlight
@@ -263,6 +265,7 @@ func _move(dt: float) -> void:
 
 ## الحيطان والشجر، ومعاهم الإبل
 func _push(p: Vector3) -> Vector3:
+	if traffic: p = traffic.push(p, R)
 	p = Collision.collide(p, R)
 	for c in herd.camels:
 		var dx := p.x - c.position.x
@@ -307,7 +310,7 @@ func _animate(dt: float) -> void:
 	for s: Array in _steers: (s[0] as Node3D).transform.basis = (s[1] as Basis) * Basis(Vector3.UP, bar)
 	for w: Array in _wheels: (w[0] as Node3D).transform.basis = (w[1] as Basis) * Basis(Vector3.RIGHT, _spin)
 	for s in _stands: s.rotation.x = lerpf(s.rotation.x, PI * 0.45 if ridden else 0.0, minf(1.0, dt * 8.0))
-	_stick.visible = ridden
+	_stick.visible = ridden and has_stick
 	shake = maxf(0.0, shake - dt * 2.5)
 
 func _effects(dt: float) -> void:

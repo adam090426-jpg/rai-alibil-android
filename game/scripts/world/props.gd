@@ -481,6 +481,42 @@ static func _shop_door(k: MeshKit, x: float, z: float, s: float, col: Color) -> 
 		_q(k, Vector3(cx - hw, 0.1, zz), Vector3(cx - hw, p[1], zz), Vector3(cx + hw, p[1], zz), Vector3(cx + hw, 0.1, zz), p[4])
 	_q(k, Vector3(x - 1.06 * s, 1.1, z + 0.08 * s), Vector3(x - 1.06 * s, 1.2, z + 0.08 * s), Vector3(x + 1.06 * s, 1.2, z + 0.08 * s), Vector3(x + 1.06 * s, 1.1, z + 0.08 * s), col.darkened(0.3))
 
+## الدكان وهو فاتح (shop_open.gdshader): الألوان في UV عشان لون النسخة للضلفتين بس
+static func shop_open() -> ArrayMesh:
+	var k := MeshKit.new(47)
+	_panel(k, 0, 0.1, 0.13, 2.08, 2.25, c("1d1712"))
+	var cols := ["b8402c", "d8a838", "3f7f4c", "3f6fa0", "e6dcc6", "9a5a2c", "c86a90", "f0c85a", "5a8fb8", "d8d0bc"]
+	var rng := RandomNumberGenerator.new(); rng.seed = 5
+	for r in 3:
+		var y := 1.0 + r * 0.42
+		_panel(k, 0, y - 0.04, 0.15, 1.9, 0.04, c("7a5a3c"))
+		var x := -0.9
+		while x < 0.82:
+			var w := rng.randf_range(0.09, 0.2)
+			_panel(k, x + w * 0.5, y, 0.155 + rng.randf() * 0.01, w - 0.015, rng.randf_range(0.16, 0.33), c(cols[rng.randi() % cols.size()]))
+			x += w
+	# الطربيزة قدام، وفوقها حاجات
+	k.box(Vector3(1.35, 0.84, 0.36), c("8a6a48"), MeshKit.T(Vector3(-0.28, 0.42, 0.36)))
+	for i in 5: k.box(Vector3(0.18, 0.12 + 0.08 * (i % 3), 0.2), c(cols[(i * 3) % 10]), MeshKit.T(Vector3(-0.82 + i * 0.27, 0.9 + 0.04 * (i % 3), 0.36)))
+	var a := k.verts.size()
+	for s: float in [-1.0, 1.0]:                       # الضلفتين مفتوحات على الحيطة
+		_panel(k, s * 1.58, 0.1, 0.1, 1.02, 2.2, Color.WHITE)
+		_panel(k, s * 1.58, 1.08, 0.115, 1.02, 0.09, c("5a5a5a"))
+	var arr := k.commit().surface_get_arrays(0)
+	var uv := PackedVector2Array(); var uv2 := PackedVector2Array(); var white := PackedColorArray()
+	for i in k.verts.size():
+		var q := k.cols[i]
+		uv.append(Vector2(q.r, q.g)); uv2.append(Vector2(q.b, 1.0 if i >= a else 0.0)); white.append(Color.WHITE if q == Color.WHITE else Color(0.7, 0.7, 0.7))
+	arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_TEX_UV2] = uv2; arr[Mesh.ARRAY_COLOR] = white
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+static func shop_open_mat() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/shop_open.gdshader")
+	return m
+
 ## صف دكاكين 30 م (6 دكاكين): طوب مصفر، حافة مخرّمة فوق، أبواب حديد. الزنك (السقف والمظلة) نسخ براها — DistrictBuilder._shop_row
 static func shops() -> ArrayMesh:
 	var k := MeshKit.new(7)

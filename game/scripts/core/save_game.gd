@@ -141,7 +141,7 @@ static func capture(player: Player, guide: NavGuide, extra := {}) -> Dictionary:
 	s["play_time"] = _r(play_time)
 	s["place"] = WorldData.place_name(player.pos.x, player.pos.z)
 	if player.hud:
-		s["character"] = FrontMenu.CHARACTERS[player.hud.menu.character]["id"]
+		s["character"] = player.hero
 		s["start"] = _str(_dict(player.hud.menu.place).get("id"))
 	var p := _dict(s.get("player"))
 	p.merge({"x": _r(player.pos.x), "z": _r(player.pos.z), "heading": _r(wrapf(player.heading, -PI, PI)),
@@ -187,6 +187,7 @@ static func restore(main: Node, state: Dictionary) -> bool:
 	if player.on_moto: player._leave_moto()
 	if player.ride:                                # لو راكب هسه: ينزل
 		player.ride.ridden = false; player.ride = null
+	player.set_hero(FrontMenu.CHARACTERS[menu.character]["id"])
 	player.ride_speed = 0.0; player.speed = 0.0; player.vy = 0.0; player.on_ground = true
 	player.ride_k = 0.0; player.mount_t = 0.0; player._mt_t = 1.0; player.near_camel = null
 	# الراعي

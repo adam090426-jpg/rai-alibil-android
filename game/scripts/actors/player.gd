@@ -17,7 +17,9 @@ var ride_speed := 0.0
 const JUMP_V := 7.0
 const GRAVITY := 20.0
 
+var traffic: Traffic
 var human: ShepherdModel   # الموديل الجديد (Blender). القديم الإجرائي لسه في human.gd
+var hero := ""             # الشخصية المختارة: id من FrontMenu.CHARACTERS
 var cam: Camera3D
 var herd: Herd
 var hud  # Hud
@@ -58,10 +60,21 @@ var _since_look := 99.0
 
 func setup(camera: Camera3D, h: Herd, ui) -> void:
 	cam = camera; herd = h; hud = ui
-	human = ShepherdModel.new()
-	add_child(human)
 	moto = Motorbike.new(h)
 	add_child(moto)
+	set_hero(str(DebugShot.args.get("char", "shepherd")))
+
+## يبدّل شكل اللاعب (من شاشة البداية أو الحفظة). ما بيتنادى وهو راكب
+func set_hero(id: String) -> void:
+	if id == hero: return
+	var old := human
+	human = YoungManModel.new() if id == "young_man" else ShepherdModel.new()
+	hero = "young_man" if id == "young_man" else "shepherd"
+	moto.has_stick = hero == "shepherd"
+	add_child(human)
+	if old:
+		human.transform = old.transform
+		old.queue_free()
 
 func place_at(x: float, z: float) -> void:
 	pos = Vector3(x, WorldData.get_height(x, z), z)
@@ -262,7 +275,7 @@ func _process(dt: float) -> void:
 		c.position.x += sin(c.rotation.y) * ride_speed * dt
 		c.position.z += cos(c.rotation.y) * ride_speed * dt
 		c.step(dt, ride_speed)
-		var cp := Collision.collide(c.position, 1.1)
+		var cp := Collision.collide(traffic.push(c.position, 1.0) if traffic else c.position, 1.1)
 		cp = WorldData.clamp_play(cp)
 		cp.y = WorldData.get_height(cp.x, cp.z)
 		c.position = cp
@@ -281,6 +294,7 @@ func _process(dt: float) -> void:
 			heading += angle_difference(heading, atan2(m.x, m.y)) * minf(1, dt * 13)
 		P.x += move_dir.x * speed * dt
 		P.z += move_dir.y * speed * dt
+		if traffic: P = traffic.push(P, 0.35)
 		P = Collision.collide(P, 0.4)
 		P = _around_moto(P)
 		P = WorldData.clamp_play(P)

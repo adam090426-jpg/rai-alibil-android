@@ -12,13 +12,14 @@ const MOTO := Vector2(1.1, 2.7)
 
 var player: Player
 var herd: Herd
+var traffic: Traffic
 var _pool: Array[MeshInstance3D] = []
 var _near: Array[Node3D] = []
 var _t := 0.0
 var _mat: StandardMaterial3D
 
-func _init(p: Player, h: Herd) -> void:
-	player = p; herd = h
+func _init(p: Player, h: Herd, t: Traffic) -> void:
+	player = p; herd = h; traffic = t
 	process_priority = 10                          # بعد ما اللاعب والقطيع يتحرّكو
 	var pm := PlaneMesh.new(); pm.size = Vector2(1, 1)
 	_mat = _material()
@@ -58,6 +59,7 @@ func _find() -> void:
 	var all: Array[Node3D] = []
 	for cm in herd.camels: all.append(cm)
 	all.append(player.moto)
+	all.append_array(traffic.bikes)
 	for g in herd.goats: all.append(g["node"])
 	_near = all.filter(func(n: Node3D) -> bool: return absf(n.position.x - c.x) < RANGE and absf(n.position.z - c.z) < RANGE)
 	_near.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.position.distance_squared_to(c) < b.position.distance_squared_to(c))
@@ -71,8 +73,8 @@ func _process(dt: float) -> void:
 	_pool[0].visible = player.ride == null and not player.on_moto
 	for i in MAX - 1:
 		var mi := _pool[i + 1]
-		mi.visible = i < _near.size() and _near[i].visible
-		if mi.visible: _put(mi, _near[i], CAMEL * _near[i].scale.x if _near[i] is Camel else (MOTO if _near[i] is Motorbike else GOAT))
+		mi.visible = i < _near.size() and is_instance_valid(_near[i]) and _near[i].visible
+		if mi.visible: _put(mi, _near[i], CAMEL * _near[i].scale.x if _near[i] is Camel or _near[i] is TrafficCamel else (Vector2(_near[i].wide * 2.7, _near[i].half_len * 2.5) if _near[i] is TrafficCar else (MOTO if _near[i] is Motorbike or _near[i] is TrafficBike else GOAT)))
 
 ## على الأرض نفسها وبميلها (لو الراعي ناطّي الظل بيفضل تحت)
 func _put(mi: MeshInstance3D, o: Node3D, sz: Vector2) -> void:

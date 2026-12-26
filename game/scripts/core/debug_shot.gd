@@ -86,6 +86,8 @@ func _process(dt: float) -> void:
 			var pl = get_tree().root.find_children("*", "Player", true, false)
 			if pl.size() > 0: print("LOG speed %.2f m/s  ride %.2f  pos %s  fps %d  draws %d  tris %d" % [pl[0].speed, pl[0].ride_speed, str(pl[0].pos.round()), Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
 	_frames -= 1
+	if _frames == 16 and args.has("jump"):    # --jump : الصورة وهو في النطة
+		for q in get_tree().root.find_children("*", "Player", true, false): q.hud.jump_pressed = true
 	if _frames == 0:
 		var img := get_viewport().get_texture().get_image()
 		if args.has("crop"):               # --crop=x,y,w,h (من 0 لـ 1)
@@ -587,13 +589,21 @@ func _hero_test(main) -> void:
 	for t in tests:
 		var on: Array = []
 		var off: Array = []
-		for i in 3:
+		for i in 9:                              # 3 عينات كانت بتدّي أرقام بتتهزّ
 			on.append(await _ms(20))
 			tests[t][0].call()
 			off.append(await _ms(20))
 			tests[t][1].call()
 		on.sort(); off.sort()
-		print("HERO %-34s %.1f -> %.1f ms  (saves %.1f)" % [t, on[1], off[1], on[1] - off[1]])
+		print("HERO %-34s %.1f -> %.1f ms  (saves %.1f)" % [t, on[4], off[4], on[4] - off[4]])
+	# الشخصيتين في نفس التشغيل، بالتبادل
+	var by := {"shepherd": [], "young_man": []}
+	for i in 14:
+		var id: String = ["shepherd", "young_man"][i % 2]
+		pl.set_hero(id); pl.human.animate(0.016, 4.0)
+		await _wait(0.3)
+		by[id].append(await _ms(25))
+	for id in by: by[id].sort(); print("HERO side by side %-16s %.1f ms  (%.1f..%.1f)" % [id, by[id][3], by[id][0], by[id][-1]])
 	get_tree().quit()
 
 ## godot --path game --resolution 1280x720 -- --runtest --mobile
@@ -720,7 +730,10 @@ func _menu_test(main) -> void:
 	await _tap(_find_btn(m, "تمام")); _ok("help closes", not m._help.visible)
 	await _tap(_find_btn(m, "ابدأ")); _ok("then the character", m.step == FrontMenu.CHARACTER)
 	await _tap(_find_btn(m, "رجوع")); _ok("back works", m.step == FrontMenu.TITLE)
-	await _tap(_find_btn(m, "ابدأ")); await _tap(_find_btn(m, "التالي")); _ok("then the place", m.step == FrontMenu.PLACE)
+	await _tap(_find_btn(m, "ابدأ"))
+	await _tap(m._chars[1]); _ok("the young man can be chosen", main.player.hero == "young_man" and main.player.human is YoungManModel and m.character == 1)
+	await _tap(m._chars[0]); _ok("and the shepherd again", main.player.hero == "shepherd" and not main.player.human is YoungManModel)
+	await _tap(m._chars[1]); await _tap(_find_btn(m, "التالي")); _ok("then the place", m.step == FrontMenu.PLACE)
 	await _tap(_find_btn(m, "القرى")); _ok("villages tab", m.group == "village")
 	var s: Dictionary = WorldData.start_places()[-1]
 	await _tap(m._cards[s["id"]][0]); _ok("place card", m.place["id"] == s["id"])
@@ -755,12 +768,14 @@ func _menu_test(main) -> void:
 	hud.guide.set_dest(Vector2(-916, 1560), "سوق أبو جبيهة")
 	var was: Vector3 = main.player.pos
 	_ok("save written", SaveGame.write(SaveGame.capture(main.player, hud.guide)))
+	main.player.set_hero("shepherd"); m.character = 0
 	hud.guide.clear(); main.player.place_at(243.0, -860.0); WorldClock.new_game()
 	hud.started = false; hud.menu.visible = true; hud.menu.set_process(true); hud.menu.ready_to_play(); await _wait(0.3)
 	await _tap(_find_btn(m, "رحلة")); _ok("new journey asks first", m._confirm.visible)
 	await _tap(_find_btn(m, "لا")); _ok("keeps the saved one", not m._confirm.visible and m.step == FrontMenu.TITLE)
 	await _tap(_find_btn(m, "كمّل")); await _wait(4.0)
 	_ok("continue brings the journey back", hud.started and not m.visible and main.player.pos.distance_to(was) < 3.0 and hud.guide.has_dest)
+	_ok("and the same character", main.player.hero == "young_man" and m.character == 1 and main.player.get_children().filter(func(n: Node) -> bool: return n is ShepherdModel).size() == 1)
 	_ok("and the time of day", absf(WorldClock.t - clock0) < 0.4, "%.2f %.2f" % [WorldClock.t, clock0])
 	for x in ["", ".bak", ".tmp"]:
 		if FileAccess.file_exists(SaveGame.path + x): DirAccess.remove_absolute(SaveGame.path + x)

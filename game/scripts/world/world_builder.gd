@@ -52,7 +52,7 @@ func free_spot(x: float, z: float, road: float, vpad: float) -> bool:
 func build(start: Vector2) -> void:
 	W = WorldData
 	R.seed = 4242
-	Collision.clear()
+	Collision.clear(); Walkers.reset()
 	# الكثافة الأساسية (زي النسخة الأولى) × مستوى الجودة (Quality)
 	Q = {"acacia": 1100.0 * Quality.veg_scale("tree"), "baobab": 150.0 * Quality.veg_scale("tree")}
 	_read_quality()
@@ -468,6 +468,7 @@ func _make_scatters() -> void:
 		"dome": Scatter.new(Props.dome(), 400, _range_of("dome"), true),
 		"shopPair": Scatter.new(Props.shop_pair(), 400, _range_of("shopPair"), true),
 		"shopDoor": Scatter.new(Props.shop_door(), 150, 170, false),
+		"shopOpen": Scatter.new(Props.shop_open(), 150, 170, false, Props.shop_open_mat()),
 		"kiosk": Scatter.new(Props.kiosk(), 400, _range_of("kiosk"), true),
 		"clothes": Scatter.new(Props.clothes(), 150, _range_of("clothes"), true, Looks.surface(Color.WHITE, 0.6, 0.0, 0.0)),
 		"bales": Scatter.new(Props.bales(), 150, 200, true),

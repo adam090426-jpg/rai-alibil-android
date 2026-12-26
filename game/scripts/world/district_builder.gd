@@ -10,13 +10,13 @@ extends RefCounted
 ## نفس الحوش بيطلع نفس الشكل كل مرة (البذرة = رقم الحوش).
 
 const KEYS := ["wall", "pillar", "fence", "gate", "body", "zinc", "thatch", "tukul", "rakuba", "frontM", "frontS", "post",
-	"neem", "mango", "heglig", "acaciaA", "doumA", "deleib", "zir", "angareb", "bench", "shops", "shopPair", "shopDoor", "kiosk", "clothes",
+	"neem", "mango", "heglig", "acaciaA", "doumA", "deleib", "zir", "angareb", "bench", "shops", "shopPair", "shopDoor", "shopOpen", "kiosk", "clothes",
 	"goodsA", "goodsB", "sacks", "stallRoof", "stallPosts", "tank", "well", "mosque", "pole",
 	"hall", "gateBars", "window", "flag", "minaret", "dome", "trough", "stick", "bales", "cottonHeap", "yardGoat",
 	"manStand", "manSit", "womanStand", "womanSit"]
-const NO_SHADOW := ["pillar", "gateBars", "window", "flag", "pole", "shopDoor", "gate", "zir", "angareb", "bench", "stallPosts", "frontM", "frontS", "goodsA", "goodsB", "post"]
+const NO_SHADOW := ["pillar", "gateBars", "window", "flag", "pole", "shopDoor", "shopOpen", "gate", "zir", "angareb", "bench", "stallPosts", "frontM", "frontS", "goodsA", "goodsB", "post"]
 const SMALL := ["zir", "angareb", "bench", "goodsA", "goodsB", "yardGoat"]          # تفاصيل ما بتتشاف من بعيد
-const DETAIL := ["shopDoor", "frontM", "frontS", "post", "gate", "pillar", "gateBars", "window"]    # أبواب وشبابيك وعيدان: أبعد شوية
+const DETAIL := ["shopDoor", "shopOpen", "frontM", "frontS", "post", "gate", "pillar", "gateBars", "window"]    # أبواب وشبابيك وعيدان: أبعد شوية
 const HEAVY := ["neem", "mango", "tukul", "thatch", "fence", "wall"]
 const STALL_COLS := ["8f9aa0", "a8a08c", "c4b088", "7fa3b8", "b8aa8c", "9a8f78", "6f93a8", "e0d6c0", "b0704a"]
 # الألوان من المرجع (2.2 و 2.3 و 2.4)
@@ -200,6 +200,7 @@ func _plot(j: int, L: Dictionary, col_on: bool) -> void:
 		_wall(L, FL, _w(gx - GATE_W * 0.5, hd), H, wc, col_on, straw)
 		_wall(L, _w(gx + GATE_W * 0.5, hd), FR, H, wc, col_on, straw)
 		_gate(L, gx, hd, H, wc, straw)
+		if col_on: Walkers.add_door(_w(gx, hd), ry)
 	# شوية بيوت بس فيها نور بالليل: لمبة أو فانوس قدام أوضة، وبعضها على الباب
 	_lamp_seed = LifeClock.h01(j, 5)
 	if gx < 1e8 and LifeClock.h01(j, 6) < 0.32:
@@ -542,6 +543,14 @@ func _shop_row(L: Dictionary, x: float, z: float, ry: float, sx: float, col_on: 
 		L["shopDoor"].add(x + c * u + s * 2.53, y, z - s * u + c * 2.53, ry, minf(sx * 1.05, 1.0), 1, Color(str(Props.SHOP_DOORS[i])) * rr(0.9, 1.08), 0, 0, 1)
 		var ls := LifeClock.h01(roundi(x + c * u), roundi(z - s * u))
 		if ls < 0.25: lamp(x + c * u + s * 2.6, y + 2.45, z - s * u + c * 2.6, ry, NightLights.STALL, ls / 0.25)
+		var door := Vector2(x + c * u + s * 2.53, z - s * u + c * 2.53)
+		L["shopOpen"].add(door.x, y, door.y, ry, minf(sx * 1.05, 1.0), 1, Color(str(Props.SHOP_DOORS[i])), 0, 0, 1)
+		if col_on: Walkers.add_shop(door, ry, 1.45, 0.12, true)
+		if ls > 0.4 and ls < 0.72:                         # البايع جنب الباب
+			var keep := P.state
+			var tp := Vector2(x + c * (u + 1.62 * minf(sx, 1.0)) + s * 3.3, z - s * (u + 1.62 * minf(sx, 1.0)) + c * 3.3)
+			person(L, "manStand" if ls < 0.62 else "manSit", tp, y + 0.22, ry, false, People.TRADER)
+			P.state = keep
 	if col_on: 
 		Collision.add_box(x, z, 15.0 * sx, 2.6, ry, 3.4)
 		Collision.add_roof(x + s * 3.95, z + c * 3.95, 15.2 * sx, 1.5, ry, 2.6, 3.0)
@@ -595,6 +604,7 @@ func _market(L: Dictionary, col_on: bool) -> void:
 				var f := Vector2(sin(sry), cos(sry))
 				var who := sp - f * 0.15 + Vector2(f.y, -f.x) * P.randf_range(-0.8, 0.8)
 				person(L, "manStand" if P.randf() < 0.55 else "womanStand", who, gh(who.x, who.y), sry, col_on, People.TRADER)
+				if col_on: Walkers.add_shop(sp, sry, 1.75)
 				if P.randf() < 0.3:
 					var buy := sp + f * 1.65 + Vector2(f.y, -f.x) * P.randf_range(-0.6, 0.6)
 					person(L, "manStand" if P.randf() < 0.6 else "womanStand", buy, gh(buy.x, buy.y), sry + PI, col_on, People.BUYER)
@@ -635,6 +645,13 @@ func _market_block(L: Dictionary, hw: float, col_on: bool) -> void:
 					L["shopDoor"].add(p.x + sin(ry) * 2.81 + cos(ry) * 0.3, y - 0.08, p.y + cos(ry) * 2.81 - sin(ry) * 0.3, ry, 1, 1, Color(str(Props.SHOP_DOORS[R.randi() % 6])) * rr(0.9, 1.08))
 					var h := rr(0.0, 0.12)
 					sheet(L["zinc"], p.x + sin(ry) * 1.95, y + 3.0 + h, p.y + cos(ry) * 1.95, ry, 0.235, step + 0.1, 4.05, zinc_col(0.4, 0.2))
+					var door := Vector2(p.x + sin(ry) * 2.81 + cos(ry) * 0.3, p.y + cos(ry) * 2.81 - sin(ry) * 0.3)
+					L["shopOpen"].add(door.x, y - 0.08, door.y, ry, 0.94, 1, Color(str(Props.SHOP_DOORS[i % 6])), 0, 0, 1)
+					if col_on: Walkers.add_shop(door, ry, 1.0, 0.0, true)
+					if LifeClock.h01(roundi(door.x), roundi(door.y)) < 0.24:
+						var keep := P.state
+						person(L, "manStand", door + Vector2(cos(ry), -sin(ry)) * -1.5 + Vector2(sin(ry), cos(ry)) * 0.45, y, ry, false, People.TRADER)
+						P.state = keep
 			var c := _w((seg.x + seg.y) * 0.5, side * 24.5)
 			if col_on:
 				Collision.add_box(c.x, c.y, (seg.y - seg.x) * 0.5, 2.85, _ry, 3.4)
