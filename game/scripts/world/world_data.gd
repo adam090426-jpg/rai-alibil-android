@@ -188,7 +188,7 @@ func start_pos() -> Vector2:
 
 ## أماكن البداية (شاشة البداية) والأماكن المعروفة في الخريطة. كلها من world.json — ما في مكان مخترع.
 var _places: Array = []
-const FACILITY_KIND := {"school": "مدرسة", "health": "مستشفى", "mosque": "مسجد", "market": "سوق", "livestock": "سوق مواشي", "compound": "مؤسسة", "public": "مؤسسة"}
+const FACILITY_KIND := {"school": "مدرسة", "health": "مستشفى", "mosque": "مسجد", "market": "سوق", "livestock": "سوق مواشي", "compound": "مؤسسة", "public": "مؤسسة", "hq": "المحلية", "police": "شرطة", "prison": "سجن", "base": "قاعدة"}
 func start_places() -> Array:
 	if not _places.is_empty(): return _places
 	var tc := Vector2(market["x"], market["z"])
@@ -269,11 +269,13 @@ func _load_plots() -> void:
 	var n := 0
 	# infill_plots = البيوت في مكان السوق القديم: بتتحمّل بعد كل الأحياء عشان أرقام (وشكل) الحيشان القديمة ما تتغيّر
 	var lists: Array = districts.map(func(d): return d["plots"]) + districts.map(func(d): return d.get("infill_plots", []))
+	lists += villages.map(func(v): return v.get("plots", []))          # بيوت القرى آخر حاجة، برضو عشان الأرقام
 	for l in lists: n += l.size()
 	var has_m := not market.is_empty()
 	plots.resize((n + (1 if has_m else 0)) * 6)
 	# الأوض الحقيقية (بصمات المباني) لكل حوش: [باب_x, نمط المنطقة, lx, lz, w, d, ...]
 	var room_lists: Array = districts.map(func(d): return d.get("rooms", [])) + districts.map(func(d): return d.get("infill_rooms", []))
+	room_lists += villages.map(func(v): return v.get("rooms", []))
 	_plot_rooms.resize(n)
 	var q := 0
 	for li in lists.size():
@@ -338,7 +340,14 @@ func in_town(x: float, z: float, pad := 0.0) -> bool:
 		if rect_sd(x, z, d["rect"]) < pad: return true
 	for f in flats_near(x, z):
 		if rect_sd(x, z, f) < pad + 2.0: return true
-	return false
+	return village_at(x, z) != null and plot_at(x, z).z < pad
+
+## القرية العندها بيوت حقيقية والنقطة دي في حدودها
+func village_at(x: float, z: float) -> Variant:
+	for v in villages:
+		var r: float = v.get("reach", 0.0)
+		if r > 0.0 and absf(x - v["x"]) < r and absf(z - v["z"]) < r: return v
+	return null
 
 # ------------------------------------------------------------------ الإحداثيات الجغرافية
 func _k() -> Vector2:
@@ -408,6 +417,8 @@ func _build_roads() -> void:
 	for c in data["corridors"]:
 		var hw: float = float(c["widthUnits"]) * 0.5
 		_add_road(c["id"], c["name"], c["kind"], hw, _pts(c["points"]), c.get("exit", ""), c.get("exitAt", ""))
+	for v in villages:                                   # دروب القرى (مستنتجة بين البيوت الحقيقية)
+		for l in v.get("lanes", []): _add_road(l["id"], "درب في " + str(v["name"]), "lane", float(l["widthUnits"]) * 0.5, _pts(l["points"]))
 
 func _build_khors() -> void:
 	for w in data.get("water_courses", []):
@@ -707,6 +718,11 @@ func color_core(x: float, z: float, rd: float, kd: float, out: Array = _mask) ->
 		if pa.z < 0.0: o = o.lerp(COL["yard"], 0.55)          # الحوش مكنوس (فاتح)
 	elif not market.is_empty() and rect_sd(x, z, market) < 4.0:
 		o = o.lerp(COL["dust"], 0.7)
+	elif village_at(x, z) != null:
+		var pa := plot_at(x, z)
+		if pa.z < 5.0:
+			o = o.lerp(COL["yard"], ss(5.0, 0.0, pa.z) * (0.75 if pa.z < 0.0 else 0.6))
+			last_mask.x *= 1.0 - ss(5.0, 0.0, pa.z)
 	for v in settle:
 		var d := Vector2(x - v["x"], z - v["z"]).length()
 		var r: float = v["r"]
@@ -759,6 +775,8 @@ func place_name(x: float, z: float) -> String:
 		if rect_sd(x, z, d["rect"]) < 0.0: return str(d["name"]).get_slice(" — ", 0) + " — " + str(town["short"])
 	for v in settle:
 		if Vector2(x - v["x"], z - v["z"]).length() < float(v["r"]) + 12.0: return v["name"]
+	var vl = village_at(x, z)
+	if vl != null and (plot_at(x, z).z < 6.0 or road_query(x, z).x < 4.0): return vl["name"]
 	var hf = hafir_at(x, z, 15.0)
 	if hf != null: return hf["name"]
 	var rp = in_poly_list(res_polys, x, z)

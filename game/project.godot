@@ -30,6 +30,11 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
 
+[input_devices]
+
+sensors/enable_accelerometer=true
+sensors/enable_gravity=true
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
@@ -64,4 +69,8 @@ w_lamps={
 w_hour={
 "type": "float",
 "value": 15.4
+}
+w_eye={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
 }

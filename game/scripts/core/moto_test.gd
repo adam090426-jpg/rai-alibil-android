@@ -25,8 +25,9 @@ func _ready() -> void:
 	pl = main.player; hud = main.hud; m = pl.moto
 	hud.start_game()
 	pl.set_process(false)
+	if DebugShot.args.has("veh"): m = pl.give_car(str(DebugShot.args["veh"]), Vector2(pl.pos.x + 5.0, pl.pos.z), 0.0)
 	var part := str(DebugShot.args.get("part", "checks"))
-	if part == "checks": await _checks()
+	if part == "checks": GraphicsSettings.moto_ctl = "buttons"; await _checks(); await _cars()
 	else: await _trips(part)
 	print("MOTOTEST %s DONE  fails=%d" % [part, fails])
 	get_tree().quit(1 if fails else 0)
@@ -36,7 +37,7 @@ func _go(p: Vector2, ry: float) -> void:
 	main.world.load_around(p)
 	pl.mount_t = 0.0
 	pl.place_at(p.x, p.y); m.place(p, ry); m.high = true
-	pl.near_moto = true; pl.toggle_mount(); pl.mount_t = 0.0; pl._mt_t = 1.0; pl.ride_k = 1.0
+	pl.veh = m; pl.near_moto = true; pl.toggle_mount(); pl.mount_t = 0.0; pl._mt_t = 1.0; pl.ride_k = 1.0
 	pl.yaw = ry + PI; pl._since_look = 99.0
 	hud.joy = Vector2.ZERO; pl._process(DT)
 	hud.gas_on = false; hud.brake_on = false; hud.horn_on = false
@@ -176,13 +177,82 @@ func _checks() -> void:
 	var at := m.position; var ry := m.heading()
 	m.place(Vector2(0, 0), 1.0)
 	ok("saved parked bike comes back", SaveGame.restore(main, st) and m.position.distance_to(at) < 0.1 and absf(angle_difference(m.heading(), ry)) < 0.01 and not pl.on_moto)
-	pl.near_moto = true; pl.mount_t = 0.0; pl.toggle_mount(); pl.mount_t = 0.0
+	pl.veh = m; pl.near_moto = true; pl.mount_t = 0.0; pl.toggle_mount(); pl.mount_t = 0.0
 	st = SaveGame.capture(pl, hud.guide)
 	pl._leave_moto(); pl.mount_t = 0.0
 	ok("saved while riding: riding again", SaveGame.restore(main, JSON.parse_string(JSON.stringify(st))) and pl.on_moto and pl.ride == null)
 	st.erase("moto")
 	ok("old save without a bike: parked next to the herder", SaveGame.restore(main, st) and not pl.on_moto and m.position.distance_to(pl.pos) < 25.0, "%.1f m" % m.position.distance_to(pl.pos))
 	ok("bike is not in a wall", Collision.collide(m.position, 0.5).distance_to(m.position) < 0.01)
+
+## العربيات: الزحلقة وفرامل اليد، والحيطان، والحفظ، والركوب
+func _cars() -> void:
+	var s := _straight(["arterial", "connector"])
+	for k: String in Car.SPECS:
+		m = pl.give_car(k, s[0], s[1])
+		ok(k + ": hero, near and far bodies", (m as Car)._bodies.size() == 3 and (m as Car)._bodies.all(func(b: MeshInstance3D) -> bool: return b.mesh != null))
+		_go(s[0], s[1]); hud.gas_on = true
+		ok(k + ": driving it, not the bike", pl.on_moto and pl.veh == m and pl.moto.ridden == false)
+		var top := [0.0, 0.0]
+		await _run(14.0, func() -> bool:
+			top[0] = maxf(top[0], m.v); top[1] += DT
+			hud.joy = Vector2(clampf(-angle_difference(m.heading(), s[1]) * 4.0, -1, 1), 0)
+			return false)
+		ok(k + ": gets moving", top[0] > 20.0 and top[0] <= Motorbike.ROAD + 0.01, "%.0f km/h in 14 s" % (top[0] * 3.6))
+		ok(k + ": the driver sits inside", pl.human.position.distance_to(m.position) < 1.6)
+		# اللفّة العادية ما بتزحلق كتير، وفرامل اليد بتزحلق
+		m.v = 16.0; hud.gas_on = false; hud.joy = Vector2(1, 0)
+		var most := [0.0]
+		await _run(0.9, func() -> bool: most[0] = maxf(most[0], absf(m.slip)); return false)
+		var calm: float = most[0]
+		_go(s[0], s[1]); m.v = 16.0; hud.joy = Vector2(1, 0); hud.hand_on = true; most[0] = 0.0
+		var h0 := m.heading()
+		await _run(0.9, func() -> bool: most[0] = maxf(most[0], absf(m.slip)); return false)
+		ok(k + ": the hand brake slides, a normal turn does not", calm < 0.2 and most[0] > calm * 1.8, "%.2f and %.2f, turned %.0f deg" % [calm, most[0], rad_to_deg(absf(angle_difference(h0, m.heading())))])
+		hud.hand_on = false; hud.joy = Vector2.ZERO; hud.brake_on = true
+		await _run(5.0)
+		ok(k + ": brakes, then backs up", m.v < -2.0, "%.1f" % m.v)
+		hud.brake_on = false
+		# الحيطان
+		var through := 0; var tries := 0
+		for j in range(0, 60, 6):
+			var W := WorldData
+			var c := Vector2(W.plots[j * 6], W.plots[j * 6 + 1])
+			main.world.load_around(c)
+			var walls: Array = []
+			for q: Variant in Collision.grid.get(Vector2i(floori(c.x / 8.0), floori(c.y / 8.0)), []): if q.box and not q.roof and q.hx * q.hz > 0.3: walls.append(q)
+			if walls.is_empty(): continue
+			var w: Collision.Col = walls[0]
+			var nrm := Vector2(w.s, w.c) if w.hx > w.hz else Vector2(w.c, -w.s)
+			for ang: float in [0.0, 0.8]:
+				var dir := (-nrm).rotated(ang)
+				var b := Car.new(pl.herd, k); add_child(b)
+				b.place(Vector2(w.x, w.z) - dir * 14.0, atan2(dir.x, dir.y)); b.ridden = true; b.v = 33.0
+				var inside := false
+				for i in 40:
+					b.drive(DT, 0.0, 0.0, 0.0)
+					var z := Collision.collide(b.position, 0.05)
+					if Vector2(z.x - b.position.x, z.z - b.position.z).length() > 0.02: inside = true
+				tries += 1
+				if inside: through += 1
+				b.free()
+		ok(k + ": never through a wall", tries > 6 and through == 0, "%d of %d" % [through, tries])
+		# الحفظ وهو سايق، وبعدها واقفة
+		_go(s[0], s[1])
+		var st: Dictionary = JSON.parse_string(JSON.stringify(SaveGame.capture(pl, hud.guide)))
+		pl._leave_moto(); pl.mount_t = 0.0
+		ok(k + ": out on the left side, clear of the car", m.gap(pl.pos) > 0.3 and m.gap(pl.pos) < 1.4, "%.2f" % m.gap(pl.pos))
+		var inside_p := m.shove(m.position + Vector3(0.3, 0, 0.2), 0.4)
+		ok(k + ": nobody walks into it", m.gap(inside_p) > 0.35)
+		ok(k + ": saved while driving", SaveGame.restore(main, st) and pl.on_moto and pl.veh.kind == k)
+		pl._leave_moto(); pl.mount_t = 0.0
+		var at := pl.car(k).position
+		st = JSON.parse_string(JSON.stringify(SaveGame.capture(pl, hud.guide)))
+		pl.car(k).place(Vector2(0, 0), 0.0)
+		ok(k + ": saved parked", SaveGame.restore(main, st) and not pl.on_moto and pl.car(k).position.distance_to(at) < 0.1)
+	var old: Dictionary = SaveGame.capture(pl, hud.guide); old.erase("cars")
+	ok("an old save gets the Land Cruiser and no Buffalo", SaveGame.restore(main, old) and pl.car("cruiser") != null and pl.car("buffalo") == null and pl.fleet.size() == 2 and pl.car("cruiser").position.distance_to(pl.pos) < 60.0)
+	ok("it is not in a wall", Collision.collide(pl.car("cruiser").position, 0.9).distance_to(pl.car("cruiser").position) < 0.01)
 
 # ------------------------------------------------------------------ السوّاق الآلي
 func _trips(ctl: String) -> void:
@@ -257,6 +327,15 @@ func _trip(ctl: String, idx: int) -> Dictionary:
 			goal = Vector2(clampf(-err * 2.2, -1.0, 1.0), 0.0)
 			hud.gas_on = m.v < now[1]
 			hud.brake_on = m.v > float(now[1]) + 1.5
+		elif ctl in ["arrows", "wheel"]:
+			# الأسهم: يضغط لما يبعد عن الخط، ويفك لما يقرب. الدركسون: زاوية
+			hud.gas_on = m.v < now[1]
+			hud.brake_on = m.v > float(now[1]) + 1.5
+			if ctl == "wheel": goal = Vector2(clampf(-err * 1.8, -1.0, 1.0), 0.0); hud.moto_hud._angle = thumb.x * MotoHud.LOCK; hud.moto_hud._fingers = {0: Vector2.ZERO}
+			else:
+				var need := -err * 2.2
+				var push := 0.0 if absf(need) < 0.16 or absf(m.steer) > absf(need) and signf(m.steer) == signf(need) else signf(need)
+				hud.moto_hud._fingers = {} if push == 0.0 else {0: hud.moto_hud._hub() + Vector2(push * 40.0, 0)}
 		else:
 			var rel := clampf(angle_difference(pl.yaw + PI, now[0]), -1.7, 1.7)           # من الكاميرا
 			var mag := clampf(float(now[1]) / m.limit, 0.3, 1.0)
@@ -283,6 +362,7 @@ func _trip(ctl: String, idx: int) -> Dictionary:
 				m.place(line[at], atan2(hn.x, hn.y)); pl.yaw = m.heading() + PI; seen.clear(); thumb = Vector2.ZERO
 				continue
 			hud.gas_on = false; hud.brake_on = true; hud.joy = Vector2(-hud.joy.x, 0) if ctl == "buttons" else Vector2.ZERO
+			if ctl in ["arrows", "wheel"]: hud.moto_hud._fingers = {0: hud.moto_hud._hub() + Vector2(-40.0 if angle_difference(m.heading(), now[0]) < 0.0 else 40.0, 0)}; hud.moto_hud._angle = 0.0
 			for k in 50: pl._process(DT); n += 1
 			hud.brake_on = false
 			if DebugShot.args.has("why"): print("    stuck at ", p.round(), " trip ", idx)

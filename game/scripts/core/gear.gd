@@ -63,10 +63,13 @@ func tick() -> void:
 	var pl: Player = life.main.player
 	var s := st()
 	var j := life.job()
-	var cargo: String = Loads.kind_of(j["what"]) if not j.is_empty() else ""
-	var k := "%s|%s|%s|%s|%s|%d" % [s["robe"], s["moto"], s["tassels"], s["bell"], cargo, pl.human.get_instance_id()]
+	var what: String = j["what"] if not j.is_empty() else life.errands.cargo()
+	var cargo: String = Loads.kind_of(what) if what != "" else ""
+	var k := "%s|%s|%s|%s|%s|%d" % [s["robe"], s["moto"], s["tassels"], s["bell"], cargo, pl.human.get_instance_id() + pl.fleet.size()]
 	if k == _key: return
 	_key = k
+	for v in pl.fleet: if v is Car: v.set_cargo(cargo)
+	if cargo in Loads.CAR_ONLY: cargo = ""
 	pl.human.set_cloth(Color(item(s["robe"])["col"]) if s["robe"] != "" else Color.WHITE)
 	pl.moto.set_paint(MOTO_TEX.get(s["moto"], ""))
 	BishariCamel.wear = {"tassels": s["tassels"] != "", "bell": s["bell"] != "", "cargo": cargo}

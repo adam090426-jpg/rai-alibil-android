@@ -33,6 +33,27 @@ const IDLE_RPM := 1400.0
 const UP_RPM := 8200.0
 const DOWN_RPM := 4300.0
 const R := 0.42
+## الأرض بتمسك العجل قدر شنو (كل ما تقل، الموتر بيزحلق أكتر في اللفّة)
+const GRIP := {"road": 10.0, "dirt": 6.5, "wet": 4.8, "hand": 1.5}
+
+# البيختلف من وسيلة للتانية (العربات: actors/car.gd)
+var kind := "moto"
+var label := "الموتر"
+var icon := "moto"
+var base := WHEELBASE
+var wheel_r := WHEEL_R
+var final := FINAL
+var probes := [0.55, 0.0, -0.55]  # دواير الخبط على طولو
+var rad := R
+var rear := 0.75                  # بُعد العجلة الورا (الغبار)
+var rev := REVERSE
+var door := Vector2(0.95, 0.0)    # وين بينزل: شمال، قدام
+var cam_back := 0.0
+var cam_up := 0.0
+var tone := 1.0                   # صوت المكنة
+var turn_k := 1.0
+var cargo_at := Vector3(0, 0.975, -0.62)
+var fleet: Array[Motorbike] = []  # كل وسايل اللاعب (عشان ما يخشّو في بعض)
 
 var v := 0.0                      # م/ث، بالسالب ورا
 var steer := 0.0                  # +1 يمين
@@ -52,6 +73,8 @@ var _omega := 0.0
 var _lean := 0.0
 var _slope := 0.0
 var _gas := 0.0
+var hand := 0.0                   # فرامل اليد
+var slip := 0.0                   # الزحلقة: الفرق بين وشّو ومشيو
 var _shift_t := 0.0
 var _back_t := 0.0
 var _road_t := 0.0
@@ -74,6 +97,10 @@ var pegs: Array[Node3D] = []
 
 func _init(h: Herd) -> void:
 	herd = h
+	_build()
+	apply_quality()
+
+func _build() -> void:
 	_model = (load(GLB) as PackedScene).instantiate()
 	add_child(_model)
 	for n: String in ["Steer", "Steer_LOD1", "Steer_LOD2"]:
@@ -96,7 +123,6 @@ func _init(h: Herd) -> void:
 	add_child(_lamp)
 	sound = MotoSound.new()
 	add_child(sound)
-	apply_quality()
 
 ## مكان نقطة من المجسم بالنسبة للموتر
 func _local(n: String, other: Vector3) -> Vector3:
@@ -129,7 +155,7 @@ func set_cargo(kind: String) -> void:
 	_cargo_kind = kind
 	if kind == "": return
 	_cargo = Loads.node(kind)
-	_cargo.position = Vector3(0, 0.975, -0.62)
+	_cargo.position = cargo_at
 	_cargo.scale = Vector3.ONE * 0.9
 	_cargo.visible = ridden
 	add_child(_cargo)
@@ -174,6 +200,9 @@ static func ground_limit(x: float, z: float) -> float:
 	if W.khor_dist(x, z) < W.BED or W.in_hafir(x, z, 0.0): return SAND
 	return OPEN
 
+## الحد في مكانو هسه (العربات أحسن من الموتر في الرملة والخلا)
+func _limit() -> float: return ground_limit(position.x, position.z)
+
 func kmh() -> float: return absf(v) * 3.6
 func forward() -> Vector3: return Vector3(sin(rotation.y), 0, cos(rotation.y))
 func heading() -> float: return _h
@@ -188,28 +217,31 @@ func place(p: Vector2, ry: float) -> void:
 func mount() -> void:
 	if _cargo: _cargo.visible = true
 	ridden = true; v = 0.0; steer = 0.0; gear = 0; rpm = 0.0; _road_t = 0.0
-	limit = ground_limit(position.x, position.z)
+	limit = _limit()
+	slip = 0.0; hand = 0.0
 	_dust.reset(position); _smoke.reset(position)
 	sound.start()
 
 func dismount() -> void:
 	if _cargo: _cargo.visible = false
-	ridden = false; v = 0.0; steer = 0.0; rpm = 0.0
+	ridden = false; v = 0.0; steer = 0.0; rpm = 0.0; slip = 0.0; hand = 0.0
 	sound.horn(false)
 	_lamp.off()
 
 # ------------------------------------------------------------------ السواقة
-## gas و brake من 0 لـ 1، و turn من -1 (شمال) لـ +1 (يمين)
-func drive(dt: float, gas: float, brake: float, turn: float) -> void:
+## gas و brake من 0 لـ 1، و turn من -1 (شمال) لـ +1 (يمين)، و pull فرامل اليد
+func drive(dt: float, gas: float, brake: float, turn: float, pull := 0.0) -> void:
+	hand = pull if absf(v) > 0.5 else 0.0
 	# الدركسون بيمشي بالراحة، وكل ما تسرع بيبقى أهدى
 	var fast := clampf(absf(v) / ROAD, 0.0, 1.0)
 	var back := signf(turn) != signf(steer) or absf(turn) < absf(steer)
 	steer = move_toward(steer, turn, dt * (lerpf(7.0, 5.0, fast) if back else lerpf(5.0, 2.8, fast)))
 	_brake = brake
 	_speed(dt, gas, brake)
-	var geo := v / WHEELBASE * tan(steer * lerpf(STEER_SLOW, STEER_FAST, smoothstep(0.0, 0.8, fast)))
-	var grip := TURN_G / maxf(absf(v), 1.0) * absf(steer)
-	_omega = -clampf(geo, -grip, grip)
+	var geo := v / base * tan(steer * lerpf(STEER_SLOW, STEER_FAST, smoothstep(0.0, 0.8, fast)))
+	var grip := TURN_G * turn_k / maxf(absf(v), 1.0) * absf(steer) * lerpf(1.0, 1.75, hand)
+	_omega = -clampf(geo * lerpf(1.0, 1.5, hand), -grip, grip)
+	_slide(dt)
 	# خطوات صغيرة عشان ما ينط فوق حيطة رفيعة في فريم واحد
 	var n := maxi(1, ceili(absf(v) * dt / 0.4))
 	for i in n: _move(dt / n)
@@ -218,8 +250,16 @@ func drive(dt: float, gas: float, brake: float, turn: float) -> void:
 	_animate(dt)
 	_effects(dt)
 
+## العجل ما بيمشي وين وشّو بالظبط: في اللفّة بيزحلق شوية، ومع فرامل اليد كتير
+func _slide(dt: float) -> void:
+	var hold: float = lerpf(GRIP["dirt"], GRIP["road"], 1.0 if limit >= ROAD * 0.95 else 0.35)
+	hold = lerpf(hold, GRIP["wet"], WorldClock.wet * 0.7)
+	hold = lerpf(hold, GRIP["hand"], hand)
+	slip = clampf((slip - _omega * dt) * exp(-hold * dt), -0.75, 0.75) if absf(v) > 1.0 else 0.0
+	if v > 0.0: v = maxf(0.0, v - (absf(sin(slip)) * 7.0 + hand * 5.5) * dt)
+
 func _speed(dt: float, gas: float, brake: float) -> void:
-	var here := ground_limit(position.x, position.z)
+	var here := _limit()
 	# طلعت من الشارع: مهلة قصيرة، وبعدها بيهدا بالراحة
 	_road_t = 0.0 if here >= limit else _road_t + dt
 	if here > limit: limit = move_toward(limit, here, dt * 25.0)
@@ -234,7 +274,7 @@ func _speed(dt: float, gas: float, brake: float) -> void:
 			v = maxf(0.0, v - BRAKE * brake * dt); _back_t = 0.0
 		else:                       # واقف وماسك الفرامل: بعد شوية بيرجع ورا
 			_back_t += dt
-			if _back_t > 0.35: v = move_toward(v, -REVERSE * brake, dt * 2.0)
+			if _back_t > 0.35: v = move_toward(v, -rev * brake, dt * rev * 1.1)
 	elif v < 0.0: v = move_toward(v, 0.0, dt * 4.0); _back_t = 0.0
 	elif v < want:
 		_back_t = 0.0
@@ -248,8 +288,8 @@ func _speed(dt: float, gas: float, brake: float) -> void:
 	_gearbox(dt)
 
 func _gearbox(dt: float) -> void:
-	var wheel_rpm := absf(v) / (TAU * WHEEL_R) * 60.0
-	var r: float = wheel_rpm * GEARS[gear] * FINAL
+	var wheel_rpm := absf(v) / (TAU * wheel_r) * 60.0
+	var r: float = wheel_rpm * GEARS[gear] * final
 	var last := GEARS.size() - 1 if high else 2
 	if _shift_t <= 0.0:
 		# بنزين خفيف = بيغيّر بدري
@@ -261,9 +301,10 @@ func _gearbox(dt: float) -> void:
 func _move(dt: float) -> void:
 	_h += _omega * dt
 	var f := Vector3(sin(_h), 0, cos(_h))
-	position += f * v * dt
+	position += Vector3(sin(_h + slip), 0, cos(_h + slip)) * v * dt
 	# 3 دوائر على طولو، عشان عمود رفيع ما يدخل بين العجلتين
-	for s: float in ([0.55, 0.0, -0.55] if v >= 0.0 else [-0.55, 0.0, 0.55]):
+	for i in probes.size():
+		var s: float = probes[i if v >= 0.0 else probes.size() - 1 - i]
 		var p := position + f * s
 		var q := _push(p)
 		var d := Vector3(q.x - p.x, 0, q.z - p.z)
@@ -287,17 +328,29 @@ func _move(dt: float) -> void:
 
 ## الحيطان والشجر، ومعاهم الإبل
 func _push(p: Vector3) -> Vector3:
-	if traffic: p = traffic.push(p, R)
-	p = Collision.collide(p, R)
+	if traffic: p = traffic.push(p, rad)
+	p = Collision.collide(p, rad)
+	for o in fleet: if o != self: p = o.shove(p, rad)
 	for c in herd.camels:
 		var dx := p.x - c.position.x
 		var dz := p.z - c.position.z
-		var mn := R + 0.95 * c.scale.x
+		var mn := rad + 0.95 * c.scale.x
 		var d2 := dx * dx + dz * dz
 		if d2 < mn * mn and d2 > 1e-6:
 			var k := (mn - sqrt(d2)) / sqrt(d2)
 			p.x += dx * k; p.z += dz * k
 	return p
+
+## كم متر من النقطة دي لحدي جسمو
+func gap(p: Vector3) -> float: return maxf(0.0, Vector2(p.x - position.x, p.z - position.z).length() - 0.4)
+
+## يبعد نقطة من جسمو (الراعي ما بيمشي جوه الموتر الواقف)
+func shove(p: Vector3, r: float) -> Vector3:
+	var d := Vector2(p.x - position.x, p.z - position.z)
+	var mn := 0.35 + r
+	if d.length() > mn or d.length() < 0.01: return p
+	d = d.normalized() * mn
+	return Vector3(position.x + d.x, p.y, position.z + d.y)
 
 ## الغنم بتجري من قدام الموتر
 func _scatter_goats(dt: float) -> void:
@@ -327,17 +380,17 @@ func _settle(dt: float) -> void:
 	basis = Basis(Vector3.UP, _h) * Basis(Vector3.RIGHT, -atan(_slope)) * Basis(Vector3.BACK, _lean)
 
 func _animate(dt: float) -> void:
-	_spin = fmod(_spin + v * dt / WHEEL_R, TAU)
+	_spin = fmod(_spin + v * dt / wheel_r, TAU)
+	shake = maxf(0.0, shake - dt * 2.5)
 	bar = -steer * lerpf(STEER_SLOW, STEER_FAST, clampf(absf(v) / 14.0, 0.0, 1.0))
 	for s: Array in _steers: (s[0] as Node3D).transform.basis = (s[1] as Basis) * Basis(Vector3.UP, bar)
 	for w: Array in _wheels: (w[0] as Node3D).transform.basis = (w[1] as Basis) * Basis(Vector3.RIGHT, _spin)
 	for s in _stands: s.rotation.x = lerpf(s.rotation.x, PI * 0.45 if ridden else 0.0, minf(1.0, dt * 8.0))
 	_stick.visible = ridden and has_stick
-	shake = maxf(0.0, shake - dt * 2.5)
 
 func _effects(dt: float) -> void:
-	var back := position - forward() * 0.75
-	var k := smoothstep(2.5, 11.0, absf(v)) * _dusty
+	var back := position - forward() * rear
+	var k := maxf(smoothstep(2.5, 11.0, absf(v)) * _dusty, minf(1.0, absf(slip) * 3.2))
 	if ridden and _gas > 0.5 and v < 5.0 and v > 0.3: k = maxf(k, 0.45 * _dusty)      # لفّة العجلة في البداية
 	k *= 1.0 - WorldClock.wet                  # الأرض المبلولة ما بتغبّر
 	_dust.feed(dt, back + Vector3(0, 0.12, 0), k)
@@ -345,7 +398,7 @@ func _effects(dt: float) -> void:
 	if ridden: puff = lerpf(0.6, 1.0, _gas) * (1.0 - smoothstep(9.0, 22.0, absf(v)) * 0.75)
 	_smoke.feed(dt, _tip.global_position if _tip.is_inside_tree() else position, puff)
 	if ridden: _lamp.step(position, _h, _brake)
-	sound.step(dt, ridden, rpm, _gas, v)
+	sound.step(dt, ridden, rpm * tone, _gas, v)
 
 ## واقف وما في زول راكبو: الركيزة تنزل والدخان يخلص
 func idle(dt: float) -> void:

@@ -4,14 +4,15 @@ extends TrafficBike
 ## (المراحل 3–6 و 9 من docs/CITY_LIFE_PLAN.md). الموديلات من art/vehicles/city/scripts/vehicles.py عن طريق gen_city_tool.
 ## كل واحدة 2–3 رسمات: الجسم بعجلاتو (العجل بيلف في الشادر)، والسواق، والركاب.
 
-const TRUCK := {"arterial": 11.0, "connector": 11.5, "outskirt_track": 7.5, "town_street": 6.0, "lane": 3.0}
+const TRUCK := {"arterial": 13.0, "connector": 11.5, "outskirt_track": 7.5, "town_street": 6.0, "lane": 3.0}
 const TUK := {"arterial": 9.5, "connector": 10.0, "outskirt_track": 7.0, "town_street": 7.0, "lane": 4.0}
 const DONKEY := {"arterial": 2.5, "connector": 2.5, "outskirt_track": 2.2, "town_street": 2.2, "lane": 1.7}
-const CAR := {"arterial": 12.5, "connector": 13.5, "outskirt_track": 8.5, "town_street": 7.5, "lane": 4.0}
+const CAR := {"arterial": 15.5, "connector": 14.5, "outskirt_track": 9.5, "town_street": 8.5, "lane": 4.0}
 const PAINTS := {
 	"rickshaw": ["d8b021", "2f7d46", "2d62a8", "b8342a", "d8b021"], "trike": ["b8342a", "2d62a8", "2f7d46"],
 	"lorry": ["c23b2c", "2f6fa8", "3a8a55", "d9a62a"], "daffar": ["e8e6df", "2f6fa8", "e8e6df", "4d8fb0"],
-	"pickup": ["f0eee8", "f0eee8", "c9c2ae", "8d9499", "3d5570"], "sedan": ["f0eee8", "d9b534", "b9bec2", "7d2f2a", "d9b534", "51626e"]}
+	"pickup": ["f0eee8", "f0eee8", "c9c2ae", "8d9499", "3d5570"], "sedan": ["f0eee8", "d9b534", "b9bec2", "7d2f2a", "d9b534", "51626e"],
+	"cruiser": ["f0eee8", "c9b88c", "d8d2c0", "5c6b52", "8a3b30"], "buffalo": ["f0eee8", "c9b88c", "f0eee8", "6d7f8c", "b59f6c"]}
 const AMB := {"arterial": 15.0, "connector": 16.0, "outskirt_track": 10.5, "town_street": 9.5, "lane": 5.0}
 ## mesh، نصف قطر العجل، محاور [قدام f، ورا f]، نص المسار، ركوب: السواق [القعدة، مكانو، بالقريب بس؟]، والمقاسات
 const KINDS := {
@@ -29,6 +30,10 @@ const KINDS := {
 		"half": 2.45, "wide": 0.92, "pull": 1.9, "wb": 1.45, "dust": 0.5, "head": [Vector3(0.66, 0.84, 2.3), Vector3(-0.66, 0.84, 2.3)], "tail": [0.76, 0.87, -2.46]},
 	"sedan": {"mesh": ["sedan"], "r": 0.30, "ax": [1.28, -1.24], "track": 0.72, "top": CAR,
 		"half": 2.15, "wide": 0.86, "pull": 1.9, "wb": 1.26, "dust": 0.4, "head": [Vector3(0.63, 0.66, 2.1), Vector3(-0.63, 0.66, 2.1)], "tail": [0.73, 0.69, -2.18]},
+	"cruiser": {"mesh": ["cruiser"], "r": 0.40, "ax": [1.38, -1.35], "track": 0.72, "top": CAR,
+		"half": 2.45, "wide": 0.92, "pull": 1.9, "wb": 1.37, "dust": 0.45, "head": [Vector3(0.55, 0.955, 2.26), Vector3(-0.55, 0.955, 2.26)], "tail": [0.70, 0.98, -2.32]},
+	"buffalo": {"mesh": ["buffalo"], "r": 0.40, "ax": [1.50, -1.68], "track": 0.72, "top": CAR,
+		"half": 2.75, "wide": 0.95, "pull": 1.9, "wb": 1.59, "dust": 0.5, "head": [Vector3(0.55, 0.955, 2.38), Vector3(-0.55, 0.955, 2.38)], "tail": [0.74, 0.66, -2.78]},
 	"ambulance": {"mesh": ["ambulance"], "r": 0.40, "ax": [1.55, -1.38], "track": 0.78, "top": AMB,
 		"half": 2.45, "wide": 0.92, "pull": 2.0, "wb": 1.46, "dust": 0.3, "head": [Vector3(0.67, 0.96, 2.28), Vector3(-0.67, 0.96, 2.28)], "tail": [0.77, 0.99, -2.44]}}
 

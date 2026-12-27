@@ -5,9 +5,9 @@ extends Control
 
 const W := 900.0
 const H := 660.0
-const TABS := {"trade": ["المعروض", "camel"], "work": ["الشغل", "sack"], "buy": ["الشرا", "food"], "gear": ["حاجاتي", "robe"], "herd": ["إبلي", "camel"], "wallet": ["المحفظة", "wallet"]}
+const TABS := {"trade": ["المعروض", "camel"], "work": ["الشغل", "sack"], "buy": ["الشرا", "food"], "gear": ["حاجاتي", "robe"], "herd": ["إبلي", "camel"], "own": ["أملاكي", "home"], "wallet": ["المحفظة", "wallet"]}
 ## التبويبات حسب المكان
-const SHOWN := {"shop": ["work", "buy", "gear", "wallet"], "home": ["work", "buy", "herd", "wallet"], "camp": ["work", "buy", "wallet"], "cattle": ["trade", "herd", "work", "wallet"], "": ["wallet", "herd", "gear"]}
+const SHOWN := {"shop": ["work", "buy", "gear", "own", "wallet"], "house": ["own", "buy", "wallet"], "home": ["work", "buy", "herd", "wallet"], "camp": ["work", "buy", "wallet"], "cattle": ["trade", "herd", "work", "wallet"], "office": ["work", "wallet"], "": ["wallet", "herd", "own", "gear"]}
 const COL := {"food": Color("e8a04a"), "water": Color("6db3d6"), "rest": Color("8fd18a")}
 const TOP := 216.0                       # بداية المحتوى
 
@@ -73,7 +73,7 @@ func open(st: Dictionary) -> void:
 func close() -> void:
 	if not busy: visible = false
 
-func shown() -> Array: return SHOWN[station.get("kind", "")]
+func shown() -> Array: return SHOWN[station.get("kind", "")] if station.get("own", true) else ["own", "wallet"]
 
 func _draw_tab(b: Button, k: String) -> void:
 	b.draw_texture_rect(RoundBtn.tex(TABS[k][1]), Rect2(b.size.x - 44, b.size.y * 0.5 - 14, 28, 28), false, UiKit.INK if k == tab else UiKit.GOLD)
@@ -108,6 +108,7 @@ func refresh() -> void:
 		"trade": _trade()
 		"herd": _herd()
 		"gear": _gear()
+		"own": _own()
 		_: _wallet()
 
 ## سطر: الكلام يمين، والمبلغ شمال، والكل زرار
@@ -127,9 +128,15 @@ func _text(y: float, t: String, col := UiKit.SAND, fs := 21) -> void:
 
 func _work() -> void:
 	var y := 0.0
-	if not life.job().is_empty(): _job(y); y += 142.0
+	var er := life.errands.offer(station)
+	if life.errands.active(): y = _errand(y) + 12.0
+	elif not life.job().is_empty(): _job(y); y += 142.0
 	else:
-		for o: Dictionary in life.offers(station):
+		if not er.is_empty():
+			_row(y, life.errands.about(er), "%d جنيه" % er["pay"], _take_errand.bind(er)); y += 70.0
+		var list := life.offers(station)
+		if not er.is_empty() and (station["kind"] in ["home", "camp"]): list = list.slice(0, 2)          # المكان بيضيق مع جمل الجيران
+		for o: Dictionary in list:
 			_row(y, "وصّل %s إلى %s • %s" % [o["what"], o["to"], UiKit.dist(o["m"])], "%d جنيه" % o["pay"], _accept.bind(o))
 			y += 70.0
 		if y == 0.0 and not life.search.active(): _text(0, "ما في مشاوير هسه"); y = 48.0
@@ -141,6 +148,20 @@ func _work() -> void:
 	if station["kind"] == "home":
 		var n := life.milk_left()
 		_text(y, "فضل ليك %d من النوق تحلبها الليلة. قرّب منها واضغط «احلب الناقة»" % n if n > 0 else "حلبت الليلة. اللبن بيتباع في الدكاكين، القرعة بـ %d" % Living.MILK_PRICE, Color(UiKit.SAND, 0.85))
+
+func _take_errand(o: Dictionary) -> void: life.errands.accept(o); close()
+
+## المشوار الكبير الماسكو. بيرجّع y الجاية
+func _errand(y: float) -> float:
+	var er := life.errands
+	var e := er.d()
+	var tt := er.time_text()
+	_text(y, "%s • خطوة %d من %d • %d جنيه%s" % [Errands.DEFS[e["id"]]["name"], e["i"] + 1, e["steps"].size(), e["pay"], " • " + tt if tt != "" else ""], UiKit.WARN if er.late() else UiKit.GOLD, 22)
+	_row(y + 48, "%s: %s" % [er.step()["act"], er.step()["to"]], "الدرب", func() -> void: er.guide_me(); close(), true, 260, W - 300)
+	var b := UiKit.button("خلّيت الشغلة", false, 22)
+	b.pressed.connect(func() -> void: er.cancel(); refresh())
+	UiKit.put(_body, b, Rect2(40, y + 48, 208, 60))
+	return y + 118.0
 
 ## جمل الجيران: العرض، أو الشغلة الماسكها. بيرجّع y الجاية
 func _search(y: float) -> float:
@@ -183,7 +204,8 @@ func _buy() -> void:
 
 func _wallet() -> void:
 	var y := 0.0
-	if not life.job().is_empty(): _job(y); y += 118.0
+	if life.errands.active(): y = _errand(y)
+	elif not life.job().is_empty(): _job(y); y += 118.0
 	if life.search.active(): y = _search(y)
 	var w := (W - 80.0 - 24.0) / 3.0
 	var i := 0
@@ -369,6 +391,58 @@ func _sell_camel(c: BishariCamel) -> void:
 	pick = -1
 	refresh()
 	_say(why if why != "" else "بعت %s بـ %d جنيه" % [t, n], why == "")
+
+# ------------------------------------------------------------------ أملاكي: البيوت والعربيات
+func _own() -> void:
+	var pl: Player = hud.player
+	var y := 0.0
+	if station.get("kind") == "house" and not station["own"]:
+		var h := Homes.get_home(station["id"])
+		_text(0, h["note"], UiKit.SAND, 24)
+		_text(42, "البيت بيبقى حقك طوالي: تنوم فيهو كم ساعة ما عايز، وتاكل وتشرب، وتقيف عربيتك جوه", Color(UiKit.SAND, 0.8), 20)
+		var b := UiKit.button("اشتري البيت بـ %d جنيه" % h["price"], true, 28)
+		b.pressed.connect(_buy_home.bind(h["id"]))
+		UiKit.put(_body, b, Rect2(W / 2 - 230, 104, 460, 78))
+		_text(206, "شوف جوه أول. الباب فاتح", Color(UiKit.SAND, 0.8), 20)
+		return
+	_text(y, "البيوت", UiKit.GOLD, 20); y += 36.0
+	for h: Dictionary in Homes.LIST:
+		var own := Homes.owned(h["id"])
+		_home_row(y, h["name"] + " • " + h["note"], "بيتك • ورّيني" if own else "%d جنيه" % h["price"], "home", _to_home.bind(h), own); y += 64.0
+	_text(y, "العربيات", UiKit.GOLD, 20); y += 36.0
+	var w := W / 2 - 46
+	for k: String in ["cruiser", "buffalo"]:
+		var c := pl.car(k)
+		var x := W / 2 + 6 if k == "cruiser" else 40.0
+		if c: _home_row(y, c.label, "ورّيني", "car", _to_car.bind(c), true, x, w)
+		elif k == "buffalo": _home_row(y, Car.SPECS[k]["name"], "%d جنيه" % Homes.BUFFALO, "car", _buy_buffalo, false, x, w, station.get("kind") == "shop")
+	if station.get("kind") != "shop" and pl.car("buffalo") == null and _note.text == "":
+		_note.text = "البوفالة بتتشرى من أي دكان، والبيت من مكانو"; _note.add_theme_color_override("font_color", Color(UiKit.SAND, 0.8))
+
+func _home_row(y: float, text: String, side: String, ic: String, f: Callable, own: bool, x := 40.0, w := W - 80.0, on := true) -> void:
+	var b := _row(y, text, side, f, on, x, w)
+	b.size.y = 58
+	b.draw.connect(func() -> void: b.draw_texture_rect(RoundBtn.tex(ic), Rect2(w - 46, 13, 32, 32), false, UiKit.GREEN if own else UiKit.GOLD))
+	(b.get_child(0) as Label).size.x -= 42
+	if own: (b.get_child(1) as Label).add_theme_color_override("font_color", UiKit.GREEN)
+
+func _to_home(h: Dictionary) -> void:
+	if station.get("id", "") == h["id"]: _say("أنت في بيتك. السرير جوه الأوضة", true); return
+	hud.guide.set_dest(Homes.gate(h), h["name"]); close()
+
+func _to_car(c: Motorbike) -> void:
+	hud.guide.set_dest(Vector2(c.position.x, c.position.z), c.label); close()
+
+func _buy_home(id: String) -> void:
+	var why := life.homes.buy(id)
+	if why == "": station = Living.station(life._here())
+	refresh()
+	_say(why if why != "" else "مبروك البيت! السرير جوه الأوضة: قرّب منو واضغط «نوم»", why == "")
+
+func _buy_buffalo() -> void:
+	var why := life.homes.buy_buffalo()
+	refresh()
+	_say(why if why != "" else "مبروك البوفالة! واقفة قريب منك برّه الدكان", why == "")
 
 # ------------------------------------------------------------------ حاجاتي: الشرا في الدكان، واللبس والقلع من أي مكان
 func _gear() -> void:

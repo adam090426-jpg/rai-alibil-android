@@ -13,7 +13,7 @@ const KEYS := ["wall", "pillar", "fence", "gate", "body", "zinc", "thatch", "tuk
 	"neem", "mango", "heglig", "acaciaA", "doumA", "deleib", "zir", "angareb", "bench", "shops", "shopPair", "shopDoor", "shopOpen", "kiosk", "clothes",
 	"goodsA", "goodsB", "sacks", "stallRoof", "stallPosts", "tank", "well", "mosque", "pole",
 	"hall", "gateBars", "window", "flag", "minaret", "dome", "trough", "stick", "bales", "cottonHeap", "yardGoat",
-	"manStand", "manSit", "womanStand", "womanSit"]
+	"manStand", "manSit", "womanStand", "womanSit", "boyStand", "boySit", "girlStand", "girlSit", "shirtStand", "shirtSit", "capStand", "coatStand"]
 const NO_SHADOW := ["pillar", "gateBars", "window", "flag", "pole", "shopDoor", "shopOpen", "gate", "zir", "angareb", "bench", "stallPosts", "frontM", "frontS", "goodsA", "goodsB", "post"]
 const SMALL := ["zir", "angareb", "bench", "goodsA", "goodsB", "yardGoat"]          # تفاصيل ما بتتشاف من بعيد
 const DETAIL := ["shopDoor", "shopOpen", "frontM", "frontS", "post", "gate", "pillar", "gateBars", "window"]    # أبواب وشبابيك وعيدان: أبعد شوية
@@ -47,6 +47,8 @@ var _busy: Array[Vector3] = []   # (x, z محلي، نص قطر) عشان الح
 
 ## أماكن الأنوار في البلاطة: [x, y, z, اتجاه، نوع، بذرة] ورا بعض. NightLights بيقراها من meta "lamps"
 var _lamps: Array[float] = []
+var _seats: Array = []           # عناقريب ومصاطب فاضية: [المكان، الارتفاع، الاتجاه]
+var _yard_doors: Array = []      # أبواب الأوض [المكان، الاتجاه] (عالم)
 
 ## مكان نور ممكن يولّع بالليل (الأنواع في NightLights)
 func lamp(x: float, y: float, z: float, ry: float, kind: int, s: float) -> void:
@@ -108,10 +110,10 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 		elif DETAIL.has(key): far = minf(far, Quality.small_props() * 1.5)
 		if People.KEYS.has(key): ch = 30.0; far = Quality.people_range()
 		far = minf(far, Quality.town_far())
-		L[key] = Scatter.new(src.mesh, ch, far, src.cast and not NO_SHADOW.has(key), src.mat)
+		L[key] = src.like(ch, far, src.cast and not NO_SHADOW.has(key))
 	var n := 0
 	for j in idx:
-		_plot(int(j), L, col_on)
+		_plot(int(j), L, col_on, node)
 		n += 1
 		if not sync and (n & 3) == 0 and Time.get_ticks_usec() - t0 > B.budget_us:
 			await B.get_tree().process_frame
@@ -119,7 +121,7 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 			t0 = Time.get_ticks_usec()
 	if has_market: _market(L, col_on)
 	for f: Dictionary in fac:
-		facility.build(f, L, col_on)
+		facility.build(f, L, col_on, node)
 		facility.sign_board(f, node)
 	_poles(k, L, col_on)
 	for key: String in L:
@@ -131,13 +133,12 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 
 # ------------------------------------------------------------------ الناس
 ## زول واحد (yaw = الجهة الببص عليها). solid: ما بتمشي جواهو. المكان بيعتمد على البذرة بس، ما على مستوى الجودة
-func person(L: Dictionary, key: String, p: Vector2, y: float, yaw: float, solid := false, group := -1) -> void:
-	var cols: Array = People.ROBES if key.begins_with("man") else People.TOBES
-	var s := P.randf_range(0.94, 1.05)
-	var c := Color(str(cols[P.randi() % cols.size()])) * P.randf_range(0.92, 1.05)
+func person(L: Dictionary, key: String, p: Vector2, y: float, yaw: float, solid := false, group := -1, cloth := "", size := 1.0) -> void:
+	var cols: Array = People.ROBES if key.begins_with("man") else (People.TOBES if key.begins_with("woman") or key.begins_with("girl") else TrafficBike.SHIRTS)
+	var s := P.randf_range(0.94, 1.05) * size
+	var c := (Color(cloth) if cloth != "" else Color(str(cols[P.randi() % cols.size()]))) * P.randf_range(0.92, 1.05)
 	if group < 0: group = People.YARD_SIT if key.ends_with("Sit") else People.YARD
-	c.a = People.GROUP_A[group]            # الألفا: نوع الحتة × المجموعة (People)
-	L[key].add(p.x, y, p.y, yaw + P.randf_range(-0.25, 0.25), s, s, c)
+	L[key].add(p.x, y, p.y, yaw + P.randf_range(-0.25, 0.25), s, s, People.paint(c, group))
 	if solid: People.solid(p.x, p.y, 0.28, group)
 
 # ------------------------------------------------------------------ الحوش
@@ -155,7 +156,7 @@ func _wall(L: Dictionary, a: Vector2, b: Vector2, H: float, col: Color, col_on: 
 		L["wall"].add(m.x, gh(m.x, m.y) - 0.25, m.y, ry, len + 0.3, H + 0.25, col, 0, 0, 0.3)
 	if col_on: Collision.add_box(m.x, m.y, len * 0.5, 0.18, ry, H)
 
-func _plot(j: int, L: Dictionary, col_on: bool) -> void:
+func _plot(j: int, L: Dictionary, col_on: bool, node: Node3D) -> void:
 	var o := j * 6
 	var w: float = W.plots[o + 2]
 	var d: float = W.plots[o + 3]
@@ -166,10 +167,12 @@ func _plot(j: int, L: Dictionary, col_on: bool) -> void:
 	_frame(W.plots[o], W.plots[o + 1], ry)
 	var hw := w * 0.5
 	var hd := d * 0.5
+	var mine := Homes.of_plot(j)
+	if not mine.is_empty(): HomeBuilder.build(self, mine, L, hw, hd, node, col_on); return
 	var data: PackedFloat32Array = W.plot_rooms(j)
 	var zone := 0
 	var gx := rr(-w * 0.22, w * 0.22)
-	_busy.clear()
+	_busy.clear(); _seats.clear(); _yard_doors.clear()
 	if data.size() >= 2:
 		gx = clampf(data[0], -hw + GATE_W * 0.5 + 0.6, hw - GATE_W * 0.5 - 0.6)
 		zone = clampi(int(data[1]), 0, 2)
@@ -208,6 +211,7 @@ func _plot(j: int, L: Dictionary, col_on: bool) -> void:
 		lamp(gl.x, gh(gl.x, gl.y) + maxf(H, 1.95) + 0.2, gl.y, ry, NightLights.GATE, _lamp_seed)
 	_rooms(L, hw, hd, zone, wc, col_on)
 	_yard(L, hw, hd, gx, zone, col_on)
+	if not _rm.is_empty(): _family(L, j, hw, hd, gx, col_on)
 
 ## باب حديد بضلفتين (فاتح لجوه شوية) بين عمودين طوب أعلى من الحيطة
 func _gate(L: Dictionary, gx: float, hd: float, H: float, wc: Color, straw: bool) -> void:
@@ -360,7 +364,7 @@ func _rooms(L: Dictionary, hw: float, hd: float, zone: int, wc: Color, col_on: b
 			if R.randf() < 0.45:
 				var ap := _loc(at + fwd * (fd * 0.5 - ver * 0.5) + side * rr(-fw * 0.25, fw * 0.25))
 				L["angareb"].add(ap.x, y + 0.1, ap.y, ry + rr(-0.1, 0.1))
-				if P.randf() < 0.3: person(L, "manSit" if P.randf() < 0.6 else "womanSit", ap, y + 0.6, ry)
+				_seats.append([ap, y + 0.6, ry])
 		if col_on: Collision.add_box(bp.x, bp.y, fw * 0.5, bd * 0.5, ry, Hb)
 		if fw > 6.0 and R.randf() < 0.13:                                               # لوح شمسي
 			var s0 := rr(-fw * 0.3, fw * 0.3)
@@ -373,12 +377,13 @@ func _loc(v: Vector2) -> Vector2: return _w(v.x, v.y)
 func _fronts(L: Dictionary, mid: Vector2, side: Vector2, fw: float, y: float, ry: float, col: Color) -> void:
 	if fw < 3.2:
 		var p := _loc(mid)
-		L["frontS"].add(p.x, y, p.y, ry, 1, 1, col)
+		L["frontS"].add(p.x, y, p.y, ry, 1, 1, col); _yard_doors.append([p, ry])
 		return
 	var n := clampi(int(fw / 4.2), 1, 4)
 	for i in n:
 		var p := _loc(mid + side * fw * ((i + 0.5) / n - 0.5))
 		L["frontM"].add(p.x, y, p.y, ry, 1, 1, col)
+		if i == 0: _yard_doors.append([_loc(mid + side * (fw * (0.5 / n - 0.5) + 0.55)), ry])
 
 ## مبنى طويل بسقف زنك بميلتين. w على طول القمة، H ارتفاع القمة
 static func gable(L: Dictionary, x: float, y: float, z: float, ry: float, w: float, d: float, H: float, col: Color, zc: Color, eave := 0.45) -> void:
@@ -415,7 +420,7 @@ func _yard(L: Dictionary, hw: float, hd: float, gx: float, zone: int, col_on: bo
 			_busy.append(Vector3(kx, kz, 2.3))
 			var ap := _w(kx + rr(-0.6, 0.6), kz)
 			L["angareb"].add(ap.x, gh(ap.x, ap.y), ap.y, _ry + rr(-0.2, 0.2))
-			if P.randf() < 0.4: person(L, "manSit" if P.randf() < 0.55 else "womanSit", ap, gh(ap.x, ap.y) + 0.5, _ry)
+			_seats.append([ap, gh(ap.x, ap.y) + 0.5, _ry])
 			break
 	# الأزيار: جوه جنب الباب، أو «سبيل» برّه الباب
 	if has_gate and rooms > 0:
@@ -429,15 +434,12 @@ func _yard(L: Dictionary, hw: float, hd: float, gx: float, zone: int, col_on: bo
 			var zp := _w(gx + side, hd - 0.75)
 			L["zir"].add(zp.x, gh(zp.x, zp.y), zp.y, _ry + PI)
 			_busy.append(Vector3(gx + side, hd - 0.75, 0.7))
-			if P.randf() < 0.14:                    # بتملا موية من الزير
-				var wp := _w(gx + side, hd - 1.75)
-				person(L, "womanStand", wp, gh(wp.x, wp.y), _ry)
 			if col_on: Collision.add_circle(zp.x, zp.y, 0.45)
 		if zone < 2 and R.randf() < 0.14:
 			var bp := _w(gx - side * 1.15, hd + 0.5)
 			if _street_edge(bp) > 0.3:
 				L["bench"].add(bp.x, gh(bp.x, bp.y), bp.y, _ry)
-				if P.randf() < 0.55: person(L, "manSit", bp, gh(bp.x, bp.y) + 0.48, _ry)
+				if P.randf() < 0.3: person(L, "manSit", bp, gh(bp.x, bp.y) + 0.48, _ry)
 	# كوم طوب أحمر جنب الحيطة (بنا جديد)
 	if R.randf() < 0.04 and _free(-hw + 1.6, 0.0, 1.2):
 		var bp := _w(-hw + 1.2, 0.0)
@@ -462,6 +464,52 @@ func _yard(L: Dictionary, hw: float, hd: float, gx: float, zone: int, col_on: bo
 			if _street_edge(sp) > 0.8:
 				L["neem"].add(sp.x, gh(sp.x, sp.y) - 0.1, sp.y, R.randf() * TAU, rr(0.8, 1.1))
 				if col_on: Collision.add_circle(sp.x, sp.y, 0.4)
+
+## ناس البيت ده (People.family): كل واحد في مكان معقول، وبمواعيدو. والحوش بيتسجّل عند Walkers عشان في زول منهم ماشي
+func _family(L: Dictionary, j: int, hw: float, hd: float, gx: float, col_on: bool) -> void:
+	var spot := func(r: float) -> Vector2:
+		for t in 14:
+			var x := P.randf_range(-hw + 1.2, hw - 1.2)
+			var z := P.randf_range(-hd + 1.2, hd - 1.2)
+			if _free(x, z, r): return Vector2(x, z)
+		return Vector2(1e9, 0)
+	var seats := _seats.duplicate()
+	var play: Vector2 = spot.call(1.7)
+	if play.x < 1e8: _busy.append(Vector3(play.x, play.y, 1.4))
+	var kids := 0
+	for who: String in People.family(j):
+		if who in ["boy", "girl", "toddler"]:
+			var big := who != "toddler"
+			var size := P.randf_range(0.82, 1.16) if big else P.randf_range(0.6, 0.72)
+			var a := TAU * (kids * 0.27) + P.randf_range(-0.2, 0.2)
+			kids += 1
+			var q := play + Vector2(sin(a), cos(a)) * 0.95 if play.x < 1e8 else spot.call(0.45) as Vector2
+			if q.x > 1e8: continue
+			var g := _loc(q)
+			var sit := P.randf() < (0.35 if big else 0.6)
+			var key := "girl" if who == "girl" or (not big and P.randf() < 0.5) else "boy"
+			person(L, key + ("Sit" if sit else "Stand"), g, gh(g.x, g.y), _ry + a + PI, false, People.TODDLER if not big else (People.KID if sit else People.KID_PLAY), "", size)
+			continue
+		var man := who in ["father", "grandpa"]
+		var group := People.MOTHER if who == "mother" else (People.FATHER if who == "father" else People.ELDER)
+		if who != "mother" and not seats.is_empty():
+			var s: Array = seats.pop_back()
+			person(L, "manSit" if man else "womanSit", s[0], s[1], s[2], false, group)
+			continue
+		var q: Vector2 = spot.call(0.75)
+		if q.x > 1e8: continue
+		_busy.append(Vector3(q.x, q.y, 0.7))
+		var g := _loc(q)
+		var stand := who == "mother" and P.randf() < 0.55
+		var yaw := _ry + (atan2(play.x - q.x, play.y - q.y) if play.x < 1e8 else P.randf() * TAU)
+		if not stand: L["wall"].add(g.x, gh(g.x, g.y) - 0.01, g.y, yaw, 1.7, 0.04, Color(str(["a8503c", "c4a868", "4f7f8a", "7a5a7a"][P.randi() % 4])), 0, 0, 1.15)      # برش
+		person(L, "manSit" if man else ("womanStand" if stand else "womanSit"), g, gh(g.x, g.y) + (0.0 if stand else 0.03), yaw, false, group)
+	if col_on and gx < 1e8 and not _yard_doors.is_empty():
+		var free: Array[Vector2] = []
+		for t in 6:
+			var q: Vector2 = spot.call(0.55)
+			if q.x < 1e8: free.append(_loc(q))
+		if free.size() > 1: Walkers.add_yard(j, Vector2(_px, _pz), _yard_doors, free)
 
 ## حوش ما ليهو أوض في البيانات: ما بنخترع بيت، بنخت حياة بس — أزيار جنب الباب، وغنم مقيّلة وحوض
 func _lived_in(L: Dictionary, hw: float, hd: float, gx: float, col_on: bool) -> void:

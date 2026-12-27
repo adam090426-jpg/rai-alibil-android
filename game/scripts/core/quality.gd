@@ -38,6 +38,9 @@ const FOG_END := [240.0, 320.0, 400.0, 480.0]
 const LOAD_RADIUS := [320.0, 420.0, 540.0, 650.0]       # البلاطات حوالين اللاعب (لازم > FOG_END)
 const FAR_TREES := [200.0, 260.0, 370.0, 480.0]
 const TOWN_FAR := [150.0, 220.0, 9999.0, 9999.0]         # بيوت وحيطان المدينة: أبعد من كده الغبار مغطيها (بيتزاد عليها نص القطعة، حوالي 106 م)
+const TREE_LOD := [32.0, 48.0, 72.0, 110.0]             # لحدي وين الشجرة المفصّلة (لازم أبعد من SHADOW_DISTANCE: البعيدة من غير ظل)
+const COVER_RANGE := [20.0, 30.0, 40.0, 54.0]           # العشب الكثيف حوالين اللاعب (GroundCover)
+const COVER_COUNT := [14, 24, 34, 46]                    # كم حزمة في مربع 6×6 متر
 const GRASS_RANGE := [50.0, 80.0, 110.0, 140.0]
 const SHRUB_RANGE := [100.0, 140.0, 185.0, 230.0]
 const SMALL_PROPS := [45.0, 60.0, 85.0, 110.0]          # أزيار وعناقريب ومصاطب الأحياء
@@ -63,6 +66,9 @@ static func load_radius() -> float: return LOAD_RADIUS[tier]
 static func far_trees() -> float: return FAR_TREES[tier]
 static func town_far() -> float: return TOWN_FAR[tier]
 static func grass_range() -> float: return GRASS_RANGE[tier]
+static func tree_lod() -> float: return TREE_LOD[tier]
+static func cover_range() -> float: return COVER_RANGE[tier]
+static func cover_count() -> int: return COVER_COUNT[tier]
 static func shrub_range() -> float: return SHRUB_RANGE[tier]
 static func small_props() -> float: return SMALL_PROPS[tier]
 static func people_range() -> float: return PEOPLE_RANGE[tier]

@@ -47,7 +47,7 @@ func spawn() -> void:
 	for hex in ["f2ece0", "2a2420", "8a5a36", "d8c8a8"]:
 		mats.append(Looks.surface(Color(hex), 0.7, 0.0, 0.0))
 	var homes: Array = []
-	for v in W.villages: homes.append([v["x"], v["z"], float(v["r"]) * 0.6, 6])
+	for v in W.villages: homes.append([v["x"], v["z"], 15.0 if v.has("plots") else float(v["r"]) * 0.6, 6])
 	for c in W.camps: homes.append([c["x"], c["z"], 16.0, c.get("goats", 8), true])
 	# غنم في كم حوش في الحي الأول (بتتجول جوه الحوش)
 	for j in [3, 41, 97, 160, 222]:
@@ -204,7 +204,8 @@ func _keep_apart(c: Camel, dt: float) -> void:
 		pushed = true
 	if pushed:
 		var p := Collision.collide(c.position, 0.9)
-		c.position.x = p.x; c.position.z = p.z
+		var out := Vector2(p.x - c.position.x, p.z - c.position.z).limit_length(dt * 3.0)      # بيطلع من الشجرة بالراحة، ما بنطّة
+		c.position.x += out.x; c.position.z += out.y
 
 ## خطوة تجوال واحدة للجمل؛ يرجّع true لو ماشي
 func _wander(c: Camel, dt: float) -> bool:

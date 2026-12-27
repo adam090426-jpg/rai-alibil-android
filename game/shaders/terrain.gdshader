@@ -11,6 +11,9 @@ render_mode diffuse_lambert, specular_disabled;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D grain_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D ground_tex : filter_linear_mipmap, repeat_enable;   // detail_ground.png: سطوع، حصى، نورمال
+uniform sampler2D soil_tex : filter_linear_mipmap_anisotropic, repeat_enable;   // صورة تربة حقيقية، ألفا = العلو
+uniform sampler2D cover_tex : filter_linear_mipmap_anisotropic, repeat_enable;                // أحمر نور العشب، أخضر علوه، أزرق القش، ألفا وين القش
+uniform vec3 soil_avg = vec3(0.1935, 0.1208, 0.0564);   // متوسط لون صورة التربة (خطي)
 uniform int detail = 1;
 uniform float fade_start = 35.0;
 uniform float fade_end = 140.0;
@@ -23,6 +26,7 @@ global uniform float w_wet;
 
 varying vec3 wpos;
 varying vec3 wnor;
+varying float sea2;     // أرض مفتوحة (ما مدقوقة)
 varying vec4 sea;       // حشيش أخضر، قش الشتا، برك، موية الخور
 
 vec3 to_linear(vec3 c) {
@@ -37,6 +41,7 @@ void vertex() {
 	float open = COLOR.a * (1.0 - UV2.x * 0.9) * (1.0 - min(abs(UV.y), 1.0)) * (1.0 - UV2.y * 0.6) * (1.0 - smoothstep(0.2, 0.5, slope));
 	float dry = 1.0 - smoothstep(0.04, 0.42, w_green);
 	float grow = smoothstep(0.42, 0.92, w_green);
+	sea2 = COLOR.a;
 	sea.x = grow * open * (1.45 - 0.45 * open);
 	sea.y = dry * smoothstep(0.03, 0.16, w_green) * open;
 	sea.z = w_wet * (1.0 - smoothstep(0.004, 0.02, slope)) * (1.0 - min(abs(UV.y), 1.0));
@@ -73,10 +78,14 @@ void fragment() {
 	if (steep > 0.01) fine = mix(fine, tri(wpos, wnor, 0.45), steep);
 
 	// لون التربة: مناطق رمل فاتح ومناطق طين، من غير برتقالي صارخ
-	vec3 col = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, 0.60) * vec3(1.20, 1.20, 1.30);
-	col *= mix(vec3(0.86, 0.84, 0.84), vec3(1.14, 1.12, 1.06), smoothstep(0.32, 0.68, big * 0.6 + mid * 0.4));
+	vec3 col = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, 0.64) * vec3(1.26, 1.24, 1.24);
+	col *= mix(vec3(0.84, 0.82, 0.82), vec3(1.14, 1.12, 1.06), smoothstep(0.32, 0.68, big * 0.6 + mid * 0.4));
 	float amt = 1.0 - path * 0.35;
-	col *= 1.0 + (b.r - 0.5) * (1.0 - b.g) * 0.6 * mix(0.4, 1.0, near) * amt + (fine - 0.5) * 1.0 * near * amt;
+	// الصورة الحقيقية: بناخد تفاصيلها (لون ÷ متوسطها) فوق لون المنطقة. والحصى أخف في الحتات الناعمة
+	vec4 so = texture(soil_tex, p * 0.43);
+	vec3 rel = to_linear(so.rgb) / soil_avg;
+	float stony = clamp(smoothstep(0.42, 0.62, mid) * 0.75 + rock + khor * 0.5, 0.25, 1.0) * amt;
+	col *= mix(vec3(1.0), rel, stony) * (0.94 + (b.r - 0.5) * (1.0 - b.g) * 0.5 * amt);
 	// قاع الخور: رمل فاتح وتموج خفيف. لونو هنا ما من الرؤوس، وسطوعو محدود (0.38) عشان الشمس ما تحرقو أبيض
 	if (khor > 0.01) {
 		float ripple = sin(p.x * 0.55 + p.y * 0.35 + big * 9.0) * 0.5 + 0.5;
@@ -86,18 +95,26 @@ void fragment() {
 	// حصى: رمادي وبني، أكتر في بقع معيّنة، وفي الخور والجبل
 	float where = clamp(smoothstep(0.5, 0.66, mid) + khor * 0.8 + rock * 0.8, 0.0, 1.0) * (1.0 - path * 0.8);
 	float peb = a.g * where * near;
-	col = mix(col, vec3(0.30, 0.235, 0.18) * (0.55 + fine * 1.1), peb * 0.85);
+	col = mix(col, vec3(0.30, 0.235, 0.18) * (0.55 + fine * 1.1), peb * 0.3);
 	float peb2 = b.g * max(khor, rock) * mix(0.4, 1.0, near);
 	col = mix(col, vec3(0.33, 0.28, 0.23) * (0.5 + b.r), peb2 * 0.7);
 
 	// حشيش ناشف: قش على الأرض
-	float straw_m = smoothstep(0.44, 0.66, b.r * 0.6 + mid * 0.4) * grass;
-	col = mix(col, vec3(0.42, 0.32, 0.15) * (0.55 + fine * 0.9), straw_m * 0.5);
+	vec4 cv = texture(cover_tex, vec2(p.x * 0.94 - p.y * 0.34, p.x * 0.34 + p.y * 0.94) * 0.62);
+	float patchy = b.r * 0.55 + mid * 0.45;
+	float litter = clamp(smoothstep(0.34, 0.62, patchy) * (0.35 + grass * 0.65) + sea.y * 0.5, 0.0, 1.0) * (1.0 - path * 0.75) * (1.0 - khor) * (1.0 - rock * 0.7) * min(sea2 * 1.6, 1.0);
+	col = mix(col, vec3(0.50, 0.37, 0.19) * (0.35 + cv.b * 0.75), cv.a * litter * 0.75);
 	// الفصل: خضرة الخريف، وقش الشتا (نفس قراءات الصور الفوق)
-	float cov = b.r * 0.55 + mid * 0.45;
+	float cov = patchy;
 	float gr = smoothstep(0.86 - sea.x * 0.58, 1.02 - sea.x * 0.58, cov) * min(sea.x * 4.0, 1.0);
-	col = mix(col, mix(vec3(0.150, 0.225, 0.070), vec3(0.290, 0.320, 0.125), smoothstep(0.3, 0.7, big * 0.6 + b.r * 0.4)) * (0.55 + fine * 0.9), gr * 0.88);
-	col = mix(col, vec3(0.50, 0.38, 0.19) * (0.55 + fine * 0.9), smoothstep(0.36, 0.56, cov) * sea.y * 0.7);
+	// الخلط بعلو العشب: الأطراف بتطلع خُصل، ما تدريج مغبّش
+	float gd = gr * 0.85;
+	float gm = smoothstep(0.78 - gd, 1.22 - gd, cv.g) * step(0.01, gr);
+	vec3 gcol = mix(vec3(0.120, 0.190, 0.048), vec3(0.235, 0.250, 0.085), smoothstep(0.3, 0.7, big * 0.6 + b.r * 0.4));
+	col = mix(col, gcol * (0.50 + cv.r * 1.1), gm * 0.9);
+	float dd = smoothstep(0.30, 0.66, cov) * sea.y * 0.72;
+	float dm = smoothstep(0.78 - dd, 1.22 - dd, cv.g);
+	col = mix(col, vec3(0.36, 0.265, 0.13) * (0.55 + cv.r * 1.0), dm * 0.8);
 
 	// الجبال: أغمق ومحببة
 	col *= 1.0 - smoothstep(0.15, 0.6, slope) * 0.22 * (0.7 + fine * 0.6);

@@ -29,6 +29,8 @@ func _ready() -> void:
 		if a.id == "school_old_secondary": PLACES["school"] = [a.gate.p + a.gate.out * 6.0, 7.0]
 		if a.id == "court": PLACES["court"] = [a.gate.p + a.gate.out * 5.0, 9.0]
 		if a.id == "mosque_grand": PLACES["mosque"] = [a.gate.p + a.gate.out * 6.0, 12.5]
+	for a in wk.areas: if a.id.begins_with("fic_"): PLACES[a.id.trim_prefix("fic_")] = [a._o + a.gate.out * 12.0, 9.5]
+	for i in WorldData.villages.size(): if WorldData.villages[i].has("plots"): PLACES["village%d" % i] = [Vector2(WorldData.villages[i]["x"], WorldData.villages[i]["z"]) + Vector2(0, -20), 17.0]
 	PLACES["homes"] = [Vector2(-700, 900), 17.0]
 	PLACES["night"] = [PLACES["market"][0], 1.0]
 	if DebugShot.args.has("only"): for k: String in PLACES.keys(): if not k in str(DebugShot.args["only"]).split(","): PLACES.erase(k)
@@ -87,7 +89,7 @@ func _run(n: String, p: Vector2, h: float) -> void:
 					if b.v > 0.6 and (d - b.forward() * k).length() < b.wide * 0.8 + 0.12: hits += 1; if hits % 3 == 1: print("  hit %d ahead %.1f lat %.1f heads %.1f goal %.1f stuck %.1f stand %.1f bike cap %.1f | %s v %.1f by %s v %.1f  hold %s road %s side %.1f, bike side %.1f gap %.1f at %s" % [i, d.dot(b.forward()), d.dot(b.right()), w.dir().dot(b.forward()), w.side_goal, w.stuck, w.stand, b.cap, w.why, w.v, b.kind, b.v, w.hold, w.road, w.side, b.side, b.gap, w.pos])
 		if i % 60 == 0: await get_tree().process_frame
 	print("%-8s want %d  max %d avg %.1f  made %d %s  shop stops %d  near: %d doors %d shops %d areas  tick %d us worst %d  held %d  lost %s" % [n, wk.wanted(), most, float(sum) / steps, made, why, shops, wk._doors.size(), wk._shops.size(), wk._near.size(), us / steps, worst, hold, wk.lost], wk.prof); wk.lost = {}; wk.prof = {}
-	ok(n + ": people are there" if n != "night" else "night: the market is empty", (most >= mini(6, wk.wanted()) and most > 0 and (wk.wanted() > 3 or Quality.tier == 0)) if n != "night" else most <= 1, "%d of %d" % [most, wk.wanted()])
+	ok(n + ": people are there" if n != "night" else "night: the market is empty", (most >= mini(6, wk.wanted()) and most > 0 and (wk.wanted() > 3 or Quality.tier == 0 or n.begins_with("village"))) if n != "night" else most <= 1, "%d of %d" % [most, wk.wanted()])
 	ok(n + ": not inside walls", walls <= 2, "%d %s" % [walls, wall_at])
 	ok(n + ": smooth", hop < 0.12 and turn < 0.4, "hop %.2f turn %.2f" % [hop, turn])
 	ok(n + ": never appear in view", popped == 0, str(popped))

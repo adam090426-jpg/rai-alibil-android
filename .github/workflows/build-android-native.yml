@@ -130,6 +130,17 @@ jobs:
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           "$AAPT" dump badging build/android/rai-alibil-debug.apk | grep -E "^package|sdkVersion|targetSdkVersion|application-label|native-code" || true
 
+      # ملف خربان ما يتنشر: الفهرس، والترصيص، والتوقيع على محتوى الملف كلو
+      - name: Verify APK
+        run: |
+          set -e
+          APK=build/android/rai-alibil-debug.apk
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          unzip -tq "$APK"
+          "$BT/zipalign" -c 4 "$APK"
+          "$BT/apksigner" verify --min-sdk-version 26 "$APK"
+          ls -l "$APK"
+
       - uses: actions/upload-artifact@v4
         with:
           name: rai-alibil-android

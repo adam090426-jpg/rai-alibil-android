@@ -6,6 +6,7 @@ global uniform float w_hour;
 global uniform float w_lamps;
 uniform float hot = 0.0;       // الصيف: بيسهرو في الحوش
 uniform float rain = 0.0;
+uniform vec4 when_t[54];       // People.WHEN: 3 لكل مجموعة
 
 varying flat vec3 col;
 varying vec3 fire;             // نور النار على الناس القاعدين حواليها (وشهم عليها)
@@ -14,6 +15,14 @@ varying vec3 fire;             // نور النار على الناس القاع
 bool present(int g, float s) {
 	if (g == 4) return true;
 	float h = w_hour;
+	if (g > 4) {
+		int k = (g - 5) * 3;
+		vec4 p = when_t[k], q = when_t[k + 1], o = when_t[k + 2];
+		if (o.y > 0.5 && rain > 0.3) return false;
+		float u = fract(s * 13.7), v = fract(s * 5.3);
+		if ((h >= p.x + p.y * u && h <= p.z + p.w * v) || (h >= q.x + q.y * u && h <= q.z + q.w * v)) return true;
+		return fract(s * 29.1) < o.x;
+	}
 	float a = fract(s * 13.7), b = fract(s * 5.3), c = fract(s * 29.1);
 	if (g == 2) {
 		if (h < 6.6 + 1.2 * a || h > (c > 0.86 ? 20.3 : 16.6 + 1.9 * b)) return false;
@@ -37,12 +46,15 @@ void vertex() {
 	float pa = COLOR.a;
 	int g = 0;
 	for (int i = 0; i < 4 && pa > 1.1; i++) { pa /= 12.0; g++; }
+	g += (COLOR.r < 0.0 ? 5 : 0) + (COLOR.g < 0.0 ? 10 : 0) + (COLOR.b < 0.0 ? 20 : 0);
+	vec3 cl = abs(COLOR.rgb);
 	int part = int(pa * 10.0 + 0.5);
-	bool head = part % 2 == 1;
+	bool head = part % 2 == 1 && part != 7;
 	if (head) part += 1;
 	float skin = 0.75 + fract(seed * 7.3) * 0.6;
-	if (part >= 10) col = mix(to_linear(COLOR.rgb), COLOR.rgb, 0.18) * (0.72 + 0.28 * smoothstep(0.0, 0.45, VERTEX.y));     // الطرف التحت مغبّر
+	if (part >= 10) col = mix(to_linear(cl), cl, 0.18) * (0.72 + 0.28 * smoothstep(0.0, 0.45, VERTEX.y));     // الطرف التحت مغبّر
 	else if (part >= 8) col = vec3(0.10, 0.052, 0.024);
+	else if (part == 7) { vec3 q = to_linear(cl); col = q * q * 0.26 + 0.006; }
 	else if (part >= 6) col = vec3(0.80, 0.77, 0.70);
 	else if (part >= 4) col = vec3(0.010, 0.007, 0.005);
 	else col = vec3(0.25, 0.125, 0.068) * skin;
@@ -60,6 +72,13 @@ void vertex() {
 		VERTEX.y += (0.10 + 0.07 * sin(t * 2.2 + 1.0)) * w;
 		VERTEX.z += 0.06 * w;
 	}
+	if ((g == 9 || g == 14) && fract(seed * 17.9) < 0.6) {            // أولاد بينطّطو ويلوحو بيديهم
+		float j = max(sin(t * (5.0 + fract(seed * 31.0) * 2.0)), 0.0);
+		VERTEX.y += j * 0.17;
+		float up = smoothstep(0.12, 0.2, abs(VERTEX.x)) * step(0.5, VERTEX.y) * step(VERTEX.y, 1.05);
+		VERTEX.y += up * j * 0.12; VERTEX.x += sign(VERTEX.x) * up * j * 0.10;
+	}
+	if (g == 20) VERTEX.y += abs(sin(TIME * 3.4)) * 0.035;             // الطابور بيدق خطوة واحدة
 	float h = VERTEX.y * VERTEX.y;
 	VERTEX.x += sin(t * 0.8) * 0.010 * h;
 	VERTEX.z += sin(t * 1.7) * 0.005 * h;

@@ -5,7 +5,7 @@ extends TextureButton
 
 const ATLAS_PATH := "res://assets/ui/icons.png"
 ## الترتيب ده هو مكان الأيقونة في الصورة. الجديدة بتنضاف في الآخر، وبعدها شغّل icon_maker
-const NAMES := ["camel", "moto", "run", "jump", "gear", "moon", "wallet", "shop", "hand", "milk", "sack", "home", "gas", "brake", "horn", "fast", "slow", "down", "food", "drop", "bell", "robe", "star", "tea"]
+const NAMES := ["camel", "moto", "run", "jump", "gear", "moon", "wallet", "shop", "hand", "milk", "sack", "home", "gas", "brake", "horn", "fast", "slow", "down", "food", "drop", "bell", "robe", "star", "tea", "car", "wheel", "hbrake", "bed"]
 const CELL := 144                        # 128 أيقونة + 8 فاضي من كل جهة (عشان الصور المصغّرة ما تتخلط)
 const COLS := 7
 const DISC := Rect2(8, 8, 256, 256)      # دايرة بيضا مليانة

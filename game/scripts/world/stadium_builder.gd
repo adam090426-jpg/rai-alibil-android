@@ -68,7 +68,7 @@ func _build(f: Dictionary, node: Node3D, col_on: bool) -> void:
 	for key in KEYS:
 		var src: Scatter = B.S[key]
 		var small: bool = key == "bench" or key == "zir"
-		L[key] = Scatter.new(src.mesh, 75.0 if small else WorldData.TILE, minf(src.max_dist, Quality.small_props()) if small else src.max_dist, key == "wall" or key == "neem", src.mat)
+		L[key] = src.like(75.0 if small else WorldData.TILE, minf(src.max_dist, Quality.small_props()) if small else src.max_dist, key == "wall" or key == "neem")
 	L["line"] = Scatter.new(B.S["wall"].mesh, WorldData.TILE, 130.0, false)
 	L["goal"] = Scatter.new(goal(), WorldData.TILE, 260.0, false)
 	L["stand"] = Scatter.new(stand(), WorldData.TILE, far + 40.0, true)

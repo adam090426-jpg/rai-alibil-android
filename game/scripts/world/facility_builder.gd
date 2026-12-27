@@ -15,6 +15,10 @@ const STYLE := {
 	"mosque": {"wall": "d4c6a0", "blocks": ["cfc09a"], "shut": "4f8f5e", "zinc": "b0b9be", "gate": "4f8f5e", "bars": false, "post": "c9b48a"},
 	"compound": {"wall": "b39a72", "blocks": ["b39a72", "a8916a"], "shut": "70777a", "zinc": "9fa09b", "gate": "70777a", "bars": false, "post": "a8916a"},
 	"market": {"wall": "b39a72", "blocks": ["a8916a", "b8a27a", "c4b088"], "shut": "7fa3b8", "zinc": "9fa09b", "gate": "7fa3b8", "bars": false, "post": "a8916a"},
+	"hq": {"wall": "d8cba4", "blocks": ["d8c48c", "cfc09a"], "shut": "5a7f9a", "zinc": "b0b9be", "gate": "3f6f8f", "bars": false, "post": "3f6f8f"},
+	"police": {"wall": "dfe0d8", "blocks": ["e4e2d6", "d8dcdc"], "shut": "2f4f80", "zinc": "9fa09b", "gate": "2f4f80", "bars": false, "post": "2f4f80", "belt": "4a6a9a"},
+	"prison": {"wall": "b8ab90", "blocks": ["b8ab90", "a89a80"], "shut": "4f5558", "zinc": "9fa09b", "gate": "4f5558", "bars": false, "post": "a0937a", "h": 4.4},
+	"base": {"wall": "b8a878", "blocks": ["c4b484", "b8a878"], "shut": "5f6838", "zinc": "8f927c", "gate": "5f6838", "bars": false, "post": "5f6838", "belt": "7a8050"},
 	"livestock": {"wall": "b39a72", "blocks": ["a3906c"], "shut": "70777a", "zinc": "9fa09b", "gate": "70777a", "bars": false, "post": "a8916a"},
 }
 
@@ -29,6 +33,7 @@ var _hd := 0.0
 var _blocks: Array = []
 var _busy: Array[Vector3] = []
 var _gin := false
+var life := FacilityLife.new()
 
 func _init(builder) -> void:
 	B = builder
@@ -43,7 +48,7 @@ func in_tile(k: Vector2i) -> Array:
 	return W.facilities.filter(func(f: Dictionary) -> bool: return W.tile_key(float(f["x"]), float(f["z"])) == k)
 
 ## L = الـ Scatters بتاعة البلاطة (من DistrictBuilder) عشان draw calls ما تزيد لكل مرفق
-func build(f: Dictionary, L: Dictionary, col_on: bool) -> void:
+func build(f: Dictionary, L: Dictionary, col_on: bool, node: Node3D) -> void:
 	_o = Vector2(float(f["x"]), float(f["z"]))
 	_ry = f["ry"]
 	_hw = float(f["w"]) * 0.5
@@ -61,7 +66,7 @@ func build(f: Dictionary, L: Dictionary, col_on: bool) -> void:
 	_gin = str(f["id"]) == "gin"
 	# نور الحارس على الباب. المستشفى طول الليل (طاقة شمسية)
 	var gl := _w(gx + GATE_W * 0.5 + 0.3, _hd + 0.45)
-	if kind == "health" or kind == "mosque" or kind == "public" or _gin:
+	if kind in ["health", "mosque", "public", "hq", "police", "prison", "base"] or _gin:
 		B.district.lamp(gl.x, _y + 2.7, gl.y, _ry, NightLights.HOSPITAL if kind == "health" else (NightLights.MOSQUE if kind == "mosque" else NightLights.GATE), 0.05)
 	for b: Array in _blocks: _block(L, kind, st, b, col_on)
 	match kind:
@@ -70,12 +75,14 @@ func build(f: Dictionary, L: Dictionary, col_on: bool) -> void:
 		"market": _small_market(L, col_on)
 		"livestock": _livestock(L, col_on)
 	if str(f["id"]) == "gin": _cotton(L, col_on)
+	life.build(self, f, L, col_on, node)
 	_trees(L, kind, col_on)
 
 # ------------------------------------------------------------------ السور
 func _walls(L: Dictionary, st: Dictionary, gx: float, col_on: bool) -> void:
 	var col := Color(str(st["wall"]))
 	var g := GATE_W * 0.5 + 0.3
+	var H: float = st.get("h", 2.5)
 	for s: Array in [[Vector2(-_hw, _hd), Vector2(gx - g, _hd)], [Vector2(gx + g, _hd), Vector2(_hw, _hd)], [Vector2(_hw, _hd), Vector2(_hw, -_hd)],
 			[Vector2(_hw, -_hd), Vector2(-_hw, -_hd)], [Vector2(-_hw, -_hd), Vector2(-_hw, _hd)]]:
 		var a: Vector2 = s[0]
@@ -86,9 +93,10 @@ func _walls(L: Dictionary, st: Dictionary, gx: float, col_on: bool) -> void:
 			var q := _w(a.lerp(b, float(i + 1) / n).x, a.lerp(b, float(i + 1) / n).y)
 			var m := (p + q) * 0.5
 			var ry := atan2(-(q.y - p.y), q.x - p.x)
-			L["wall"].add(m.x, _y - 0.4, m.y, ry, p.distance_to(q) + 0.05, 2.5, col, 0, 0, 0.28)
-			L["wall"].add(p.x, _y - 0.4, p.y, ry, 0.42, 2.72, Color(str(st["post"])), 0, 0, 0.42)      # عمود كل 12 م
-			if col_on: Collision.add_box(m.x, m.y, p.distance_to(q) * 0.5, 0.18, ry, 2.1)
+			L["wall"].add(m.x, _y - 0.4, m.y, ry, p.distance_to(q) + 0.05, H, col, 0, 0, 0.28)
+			if st.has("belt"): L["wall"].add(m.x, _y - 0.4, m.y, ry, p.distance_to(q) + 0.03, 1.15, Color(str(st["belt"])), 0, 0, 0.32)
+			L["wall"].add(p.x, _y - 0.4, p.y, ry, 0.42, H + 0.22, Color(str(st["post"])), 0, 0, 0.42)      # عمود كل 12 م
+			if col_on: Collision.add_box(m.x, m.y, p.distance_to(q) * 0.5, 0.18, ry, H - 0.4)
 	for sg: float in [-1.0, 1.0]:
 		var p := _w(gx + sg * (GATE_W * 0.5 + 0.3), _hd)
 		L["wall"].add(p.x, _y - 0.4, p.y, _ry, 0.6, 3.4, Color(str(st["post"])), 0, 0, 0.6)
@@ -139,12 +147,12 @@ func _block(L: Dictionary, kind: String, st: Dictionary, b: Array, col_on: bool)
 	if w * d < 60.0:
 		_small_block(L, b, a, w, d, col, shut, zc, col_on)
 		return
-	var ver := 2.3 if (kind == "school" or kind == "public" or kind == "health") and d >= 7.0 and w >= 12.0 else 0.0
+	var ver := 2.3 if kind in ["school", "public", "health", "hq", "police", "prison", "base"] and d >= 7.0 and w >= 12.0 else 0.0
 	var bd := d - ver
 	var H := 4.4 if kind != "compound" else (6.2 if d > 12.0 else 4.8)
 	var bp := _at(b, 0, -ver * 0.5, a)
 	DistrictBuilder.gable(L, bp.x, y, bp.y, ry, w, bd, H, col, zc)
-	L["wall"].add(bp.x, y, bp.y, ry, w + 0.1, 0.75, col * 0.78, 0, 0, bd + 0.1)       # حزام تحت غامق
+	L["wall"].add(bp.x, y, bp.y, ry, w + 0.1, 0.95 if st.has("belt") else 0.75, Color(str(st["belt"])) if st.has("belt") else col * 0.78, 0, 0, bd + 0.1)       # حزام تحت غامق
 	if col_on: Collision.add_box(bp.x, bp.y, w * 0.5, bd * 0.5, ry, H * 0.9)
 	var front := d * 0.5 - ver
 	_row(L, "frontM", b, a, w, front + 0.05, 0.0, 4.4 if kind != "school" else 3.9, shut, y)
@@ -406,7 +414,7 @@ func _livestock(L: Dictionary, col_on: bool) -> void:
 
 func _trees(L: Dictionary, kind: String, col_on: bool) -> void:
 	var area := _hw * _hd * 4.0
-	var per: float = {"health": 400.0, "school": 420.0, "mosque": 300.0, "public": 330.0}.get(kind, 900.0)
+	var per: float = {"health": 400.0, "school": 420.0, "mosque": 300.0, "public": 330.0, "hq": 420.0, "police": 480.0, "prison": 1500.0, "base": 1100.0}.get(kind, 900.0)
 	var want := clampi(int(area / per), 2, 70)
 	for t in want * 8:
 		if want <= 0: break

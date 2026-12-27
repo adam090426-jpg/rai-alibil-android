@@ -16,7 +16,6 @@ var _card: Panel
 var _mode_btns: Array[Button] = []
 var _fps_btns: Array[Button] = []
 var _moto_btns: Array[Button] = []
-const MOTO_CTL := ["buttons", "stick"]
 var _all: Array[Button] = []
 var _info: Label
 var _buzz: Button
@@ -43,8 +42,8 @@ func _init() -> void:
 	var names: Array = opts.map(func(f: int) -> String: return "تلقائي" if f == 0 else str(f))
 	_row(names, 270, _fps_btns, func(i: int) -> void: GraphicsSettings.set_fps(int(opts[i])))
 	UiKit.put(_card, UiKit.label("30 فريم بتخلي التلفون بارد والبطارية تطوّل", 20, Color(UiKit.SAND, 0.8)), Rect2(40, 340, W - 80, 36))
-	UiKit.put(_card, UiKit.label("تحكم الموتر", 24), Rect2(40, 384, W - 80, 40))
-	_row(["أزرار بنزين وفرامل", "الجويستيك لوحدو"], 428, _moto_btns, func(i: int) -> void: GraphicsSettings.set_moto_ctl(MOTO_CTL[i]))
+	UiKit.put(_card, UiKit.label("تحكم الموتر والعربية", 24), Rect2(40, 384, W - 80, 40))
+	_row(["أسهم", "دركسون", "ميزان", "جويستيك وبنزين", "جويستيك لوحدو"], 428, _moto_btns, func(i: int) -> void: GraphicsSettings.set_moto_ctl(GraphicsSettings.CTLS[i]), 20)
 	_info = UiKit.label("", 21, UiKit.GREEN)
 	UiKit.put(_card, _info, Rect2(40, 508, W - 80, 38))
 	_note = UiKit.label("", 19, UiKit.WARN)
@@ -70,11 +69,11 @@ func _init() -> void:
 	_refresh()
 
 ## صف زراير من اليمين للشمال
-func _row(names: Array, y: float, out: Array[Button], pick: Callable) -> void:
+func _row(names: Array, y: float, out: Array[Button], pick: Callable, font := 25) -> void:
 	var gap := 12.0
 	var w := (W - 80.0 - gap * (names.size() - 1)) / names.size()
 	for i in names.size():
-		var b := UiKit.button(str(names[i]), false, 25)
+		var b := UiKit.button(str(names[i]), false, font)
 		b.pressed.connect(func() -> void: pick.call(i); _refresh())
 		UiKit.put(_card, b, Rect2(W - 40.0 - w - i * (w + gap), y, w, 66))
 		out.append(b); _all.append(b)
@@ -104,7 +103,7 @@ func _refresh() -> void:
 	for i in _mode_btns.size(): UiKit.style(_mode_btns[i], i == m)
 	var opts := GraphicsSettings.fps_options()
 	for i in _fps_btns.size(): UiKit.style(_fps_btns[i], int(opts[i]) == GraphicsSettings.fps)
-	for i in _moto_btns.size(): UiKit.style(_moto_btns[i], MOTO_CTL[i] == GraphicsSettings.moto_ctl)
+	for i in _moto_btns.size(): UiKit.style(_moto_btns[i], GraphicsSettings.CTLS[i] == GraphicsSettings.moto_ctl)
 	if _buzz: _buzz.text = "الاهتزاز: شغال" if GraphicsSettings.buzz else "الاهتزاز: مقفول"
 	_info.text = GraphicsSettings.describe()
 	_note.text = "كثافة الشجر وتفاصيل الراعي بتتغيّر لما تقفل اللعبة وتفتحها تاني" if GraphicsSettings.needs_restart() else ""

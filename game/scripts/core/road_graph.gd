@@ -66,6 +66,15 @@ static func length(p: PackedVector2Array) -> float:
 
 ## الدرب من a لـ b: بالشوارع، أو خط مستقيم في الخلا لو أقصر وما فيهو بيوت (الجمل بيمشي في أي حتة)
 func path(W, a: Vector2, b: Vector2) -> PackedVector2Array:
+	var p := _path(W, a, b)
+	var dl := a.distance_to(b)
+	if length(p) < dl * 1.8 or length(p) - dl < 700.0: return p
+	var back := _path(W, b, a)            # لفّة كبيرة: القطع في الخلا بيختلف من الجهة التانية، ناخد الأقصر
+	if length(back) >= length(p): return p
+	back.reverse()
+	return back
+
+func _path(W, a: Vector2, b: Vector2) -> PackedVector2Array:
 	var direct := PackedVector2Array([a, b])
 	var dl := a.distance_to(b)
 	var ids := star.get_id_path(star.get_closest_point(a), star.get_closest_point(b)) if star.get_point_count() > 0 else PackedInt64Array()
@@ -82,6 +91,7 @@ func path(W, a: Vector2, b: Vector2) -> PackedVector2Array:
 	road = _cut_across(W, road)      # من جهة الوجهة، وبعدها من جهة البداية
 	road.reverse()
 	road = _cut_across(W, road)
+	if length(road) > dl * 1.8 and length(road) - dl > 700.0: road = _shortcut(W, road)
 	if clear and dl * 1.15 < length(road): return direct
 	return road
 
@@ -112,6 +122,23 @@ static func _cut_across(W, p: PackedVector2Array) -> PackedVector2Array:
 			var out := p.slice(0, i + 1)
 			out.append(e)
 			return out
+	return p
+
+## لفّة بعيدة بين قريتين: نقطع الخلا من نص الدرب لنصو، من أكبر توفير لأصغرو
+static func _shortcut(W, p: PackedVector2Array) -> PackedVector2Array:
+	var at := PackedFloat32Array([0.0])
+	for i in range(1, p.size()): at.append(at[i - 1] + p[i].distance_to(p[i - 1]))
+	var pick := PackedInt32Array([0])
+	for i in range(1, p.size()): if at[i] - at[pick[-1]] > 90.0 or i == p.size() - 1: pick.append(i)
+	var pairs := []
+	for i in pick.size():
+		for j in range(i + 1, pick.size()):
+			var d := p[pick[i]].distance_to(p[pick[j]])
+			var far := at[pick[j]] - at[pick[i]]
+			if far > d * 1.6 and far - d > 400.0: pairs.append([far - d, pick[i], pick[j]])
+	pairs.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	for e: Array in pairs.slice(0, 60):
+		if _open(W, p[e[1]], p[e[2]]): return p.slice(0, e[1] + 1) + p.slice(e[2])
 	return p
 
 static func _trim_start(p: PackedVector2Array) -> PackedVector2Array:

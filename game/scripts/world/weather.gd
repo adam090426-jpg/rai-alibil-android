@@ -150,8 +150,8 @@ func _slow() -> void:
 	var top := maxf(maxf(c.r, c.g), maxf(c.b, 0.001))
 	var hue := Vector3(c.r, c.g, c.b) / top
 	var sky := (hue * 0.5 + Vector3(0.42, 0.47, 0.52)) * 0.62
-	for m: ShaderMaterial in [main.world.terrain_mat, main.world.road_mat, WorldBuilder.zinc_mat()]: m.set_shader_parameter("sky_tint", sky)
-	(main.world.terrain_mat as ShaderMaterial).set_shader_parameter("rain", WorldClock.rain)
+	for m: ShaderMaterial in [main.world.terrain_mat, main.world.road_mat, main.world.asphalt_mat, WorldBuilder.zinc_mat()] + main.world.ponds.map(func(p: MeshInstance3D) -> Material: return p.material_override): m.set_shader_parameter("sky_tint", sky)
+	for m: ShaderMaterial in [main.world.terrain_mat] + main.world.ponds.map(func(p: MeshInstance3D) -> Material: return p.material_override): m.set_shader_parameter("rain", WorldClock.rain)
 	main.world.set_water(WorldClock.water)
 	if WorldClock.rain <= 0.01 and WorldClock.dust <= 0.01: return
 	var lum := c.get_luminance()

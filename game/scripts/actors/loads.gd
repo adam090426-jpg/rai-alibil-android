@@ -2,12 +2,16 @@ class_name Loads
 extends RefCounted
 ## الأمانات (شوال، كرتونة، لفّة) وزينة السرج والجرس: مجسمات صغيرة بالكود، وكل واحد بيتعمل مرة واحدة.
 
+const CAR_ONLY := ["drum", "kids", "patient"]      # بيمشو بالعربية بس
 static var _m := {}
 
 ## نوع الشكل من اسم الأمانة
 static func kind_of(what: String) -> String:
 	if what.begins_with("شوال"): return "sack"
 	if what.begins_with("كرتونة"): return "box"
+	if what.begins_with("برميل"): return "drum"
+	if what == "أولاد": return "kids"
+	if what == "عيان": return "patient"
 	return "roll"
 
 static func node(kind: String) -> MeshInstance3D:
@@ -16,6 +20,7 @@ static func node(kind: String) -> MeshInstance3D:
 		match kind:
 			"sack": _sack(k)
 			"box": _box(k)
+			"drum": _drum(k)
 			"roll": _roll(k)
 			"tassels": _tassels(k)
 			"bell": _bell(k)
@@ -25,6 +30,26 @@ static func node(kind: String) -> MeshInstance3D:
 	n.material_override = MeshKit.material()
 	n.visibility_range_end = 60.0
 	return n
+
+## ركّاب العربية: ناس قاعدين (نفس ناس الحيشان). at = أماكن المقاعد
+static func riders(kind: String, at: Array) -> MultiMeshInstance3D:
+	var n := MultiMeshInstance3D.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
+	mm.mesh = People.mesh("boySit" if kind == "kids" else "manSit")
+	mm.instance_count = at.size()
+	for i in at.size():
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, 0.12 * (i - 1)).scaled(Vector3.ONE * (0.95 if kind == "kids" else 0.92)), at[i]))
+		mm.set_instance_color(i, People.paint(Color(Walkers.UNIFORM_B if kind == "kids" else ["f1ede4", "c9d6dd"][i % 2]), People.GUARD))
+	n.multimesh = mm
+	n.material_override = People.mat()
+	n.visibility_range_end = 90.0
+	return n
+
+static func _drum(k: MeshKit) -> void:
+	for i in 3:
+		var at := Transform3D(Basis(), Vector3([-0.36, 0.30, -0.02][i], 0.0, [0.0, 0.05, -0.66][i]))
+		k.lathe([Vector2(0.0, -0.02), Vector2(0.29, -0.02), Vector2(0.30, 0.0), Vector2(0.29, 0.02), Vector2(0.29, 0.28), Vector2(0.302, 0.30), Vector2(0.29, 0.32), Vector2(0.29, 0.58), Vector2(0.302, 0.60), Vector2(0.29, 0.62), Vector2(0.29, 0.86), Vector2(0.27, 0.88), Vector2(0.0, 0.87)], 12, Color(["2f5f8a", "3f6f4a", "2f5f8a"][i]), at)
 
 ## يعلّق حاجة على عظمة. at = مكانها في الموديل وهو واقف في وضع الراحة
 static func hang(skel: Skeleton3D, bone: String, n: Node3D, at: Transform3D) -> Node3D:

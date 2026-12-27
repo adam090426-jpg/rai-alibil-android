@@ -7,6 +7,8 @@ uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float amount = 1.0;       // قوة الملمس
 uniform float cracks = 1.0;       // 0 = قماش أو شعر (من غير تشققات)
+uniform sampler2D photo_tex : filter_linear_mipmap_anisotropic, repeat_enable;   // walls.png: طوب طين، بياض مقشّر، قش، زنك
+uniform int photo = 0;            // 0 من غير، 1 حيطان، 2 قش مخروطي (والحيطة التحتو طين)، 3 قش مسطح
 uniform float grime = 1.0;        // تراب تحت الحيطة
 
 global uniform float w_wet;
@@ -14,6 +16,7 @@ global uniform float w_wet;
 varying vec3 lp;                  // مكان النقطة في الجسم بالمتر
 varying vec3 ln;
 varying vec2 off;
+varying flat float kind;
 varying flat vec3 mx;
 varying flat vec3 my;
 varying flat vec3 mz;
@@ -28,6 +31,8 @@ void vertex() {
 	ln = NORMAL;
 	mx = MODEL_MATRIX[0].xyz / s.x; my = MODEL_MATRIX[1].xyz / s.y; mz = MODEL_MATRIX[2].xyz / s.z;
 	off = fract(MODEL_MATRIX[3].xz * 0.137);
+	// طين ولا بياض مقشّر: بالمنطقة، فالحوش الواحد خامتو واحدة
+	kind = smoothstep(-0.1, 0.1, sin(MODEL_MATRIX[3].x * 0.043) + sin(MODEL_MATRIX[3].z * 0.051 + 1.3));
 }
 
 void fragment() {
@@ -44,6 +49,24 @@ void fragment() {
 	c = mix(c, COLOR.rgb * tint, 0.6) * 0.9;
 	c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.82);
 	c *= 1.0 + (t.r + t.g * 0.2 * (1.0 - cracks) - 0.5) * 1.15 * mix(0.45, 1.0, near) * amount;
+	if (photo == 1) {
+		vec2 ph = texture(photo_tex, uv * 0.40 + off).rg;
+		float v = mix(ph.r, ph.g, kind);
+		c *= 1.0 + (max(v, 0.18) - 0.5) * 0.95 * mix(0.35, 1.0, near) * step(a.y, 0.7) * amount;
+		// تحت البياض المقشّر بيبان الطين
+		c = mix(c, c * vec3(1.05, 0.86, 0.70), kind * (1.0 - smoothstep(0.24, 0.40, v)) * 0.8 * amount);
+	} else if (photo == 2 && (a.y > 0.3 || a.y < 0.02 && lp.y > 2.0)) {
+		vec2 q = vec2(atan(lp.x, lp.z) / 6.28318 * 7.0, lp.y * 0.55 + off.x);
+		// atan بيقطع في مكان واحد: المشتقة من الإحداثيات نفسها عشان ما يطلع خط
+		vec2 dx = vec2(length(dFdx(lp.xz)) * 0.5, dFdx(lp.y) * 0.55);
+		vec2 dy = vec2(length(dFdy(lp.xz)) * 0.5, dFdy(lp.y) * 0.55);
+		c *= 1.0 + (textureGrad(photo_tex, q, dx, dy).b - 0.5) * 1.7;
+		c *= 0.86 + 0.24 * smoothstep(0.0, 0.5, fract(lp.y * 1.6 + t.r * 0.35));      // طبقات القش فوق بعض
+	} else if (photo == 2) {
+		c *= 1.0 + (texture(photo_tex, uv * 0.40 + off).r - 0.5) * 1.0;
+	} else if (photo == 3) {
+		c *= 1.0 + (texture(photo_tex, uv * 0.6 + off).b - 0.5) * 2.0;
+	}
 	// تراب وطين مرشوش تحت، وحد متعرّج
 	float low = 1.0 - smoothstep(0.1, 0.95 + (t.r - 0.5) * 1.6, lp.y);
 	c = mix(c, c * vec3(0.70, 0.56, 0.45), low * 0.75 * grime * step(a.y, 0.7));

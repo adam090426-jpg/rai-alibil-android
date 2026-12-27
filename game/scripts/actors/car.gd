@@ -1,0 +1,139 @@
+class_name Car
+extends Motorbike
+## عربية اللاعب: اللاندكروزر الصالون والبوفالة أم صندوق. نفس سواقة الموتر بأرقام تانية.
+## المجسم من art/vehicles/city/scripts/landcruiser.py (hero: كبينة فاضية من جوه عشان السواق يبان).
+
+const SPECS := {
+	"cruiser": {"name": "اللاندكروزر", "paint": "bda56f", "f": 1.38, "b": -1.35, "half": 2.42, "mid": 0.0, "seat": Vector3(0.36, 0.95, -0.08), "tip": Vector3(-0.60, 0.40, -2.3), "tail": Vector3(0, 0.98, -2.30), "cargo": Vector3(0.25, 0.70, -1.75)},
+	"buffalo": {"name": "البوفالة", "paint": "f0eee8", "f": 1.50, "b": -1.68, "half": 2.72, "mid": -0.14, "seat": Vector3(0.36, 0.95, -0.18), "tip": Vector3(-0.60, 0.40, -2.6), "tail": Vector3(0, 0.66, -2.76), "cargo": Vector3(0.25, 0.86, -1.9)}}
+const HALF_W := 0.92
+const WHEEL := Vector3(0.36, 1.20, 0.44)      # مركز الدركسون
+const PEDAL := Vector3(0.36, 0.62, 0.78)
+## أسرع من الموتر في الخلا والرملة، وأبطأ في الأزقة
+const OFF := 20.0
+const DEEP := 12.0
+const NARROW := 10.5
+
+var q: Dictionary
+var _bodies: Array[MeshInstance3D] = []
+var _roll := 0.0
+var _nose := 0.0
+var _was_v := 0.0
+var _seat_at := Vector3.ZERO
+
+func _init(h: Herd, k: String) -> void:
+	kind = k; q = SPECS[k]
+	super(h)
+
+func _build() -> void:
+	label = q["name"]; icon = "car"
+	base = float(q["f"]) - float(q["b"]); wheel_r = 0.40; final = FINAL * wheel_r / WHEEL_R
+	var m: float = q["mid"]
+	probes = [m + float(q["half"]) - HALF_W, m + 0.55, m - 0.55, m - float(q["half"]) + HALF_W]
+	rad = HALF_W; rear = -float(q["b"]) + 0.3; rev = 5.0; door = Vector2(1.6, 0.15)
+	cam_back = 2.6; cam_up = 0.35; tone = 0.6; turn_k = 0.92
+	cargo_at = q["cargo"]
+	for lod: String in ["hero", "near", "far"]:
+		var b := MeshInstance3D.new()
+		b.mesh = load("res://assets/vehicles/traffic/city_%s_%s.res" % [kind, lod])
+		b.material_override = TrafficCar._body_mat(kind)
+		b.set_instance_shader_parameter("paint", Color(str(q["paint"])))
+		add_child(b); _bodies.append(b)
+	for i in 4:
+		var n := Node3D.new(); add_child(n)
+		(grips if i < 2 else pegs).append(n)
+		if i > 1: n.position = PEDAL + Vector3(0.11 if i == 2 else -0.11, 0, 0)
+	_seat = Node3D.new(); _seat.position = q["seat"]; add_child(_seat)
+	_tip = Node3D.new(); _tip.position = q["tip"]; add_child(_tip)
+	var few := Quality.tier == Quality.LOW
+	_dust = MotoPuffs.new(22 if few else 32, {"life": 1.2, "size0": 0.8, "size1": 4.0, "rise": 1.0, "spread": 1.1, "tint": Color(0.95, 0.84, 0.68, 0.95)})
+	_smoke = MotoPuffs.new(6 if few else 10, {"life": 1.0, "size0": 0.14, "size1": 0.95, "rise": 0.7, "spread": 0.08, "tint": Color(0.62, 0.61, 0.60, 0.7)})
+	add_child(_dust); add_child(_smoke)
+	_lamp = DayHeadlight.new(Vector3(0, 0.955, float(q["f"]) + 0.86), q["tail"], 0.55)
+	add_child(_lamp)
+	sound = MotoSound.new()
+	add_child(sound)
+	_hands()
+
+## اليدين ماسكات الدركسون وبيلفّو معاهو
+func _hands() -> void:
+	var ax := Vector3(0, 0.51, -0.86)
+	var up := Vector3.RIGHT.cross(ax).normalized()
+	for i in 2:
+		var a := (0.25 if i == 0 else PI - 0.25) - clampf(bar * 1.6, -0.7, 0.7)
+		grips[i].position = WHEEL + (Vector3.RIGHT * cos(a) + up * sin(a)) * 0.185
+
+func set_paint(_path: String) -> void: pass
+
+## الأمانة: في صندوق البوفالة، أو ورا في اللاندكروزر. والركّاب بيقعدو في مكانهم
+func set_cargo(what: String) -> void:
+	if what == _cargo_kind: return
+	super(what if not what in ["kids", "patient"] else "")
+	_cargo_kind = what
+	var bed := kind == "buffalo"
+	if what in ["kids", "patient"]:
+		var at: Array = [Vector3(-0.42, 0.80, -1.15), Vector3(0.42, 0.80, -1.35), Vector3(-0.40, 0.80, -2.0)] if bed else [Vector3(-0.36, 0.78, -0.12), Vector3(0.34, 0.78, -1.0), Vector3(-0.36, 0.78, -1.0)]
+		_cargo = Loads.riders(what, at if what == "kids" else at.slice(0, 2))
+		add_child(_cargo)
+	elif what == "drum":
+		_cargo.position = Vector3(0, 0.80, -1.55) if bed else Vector3(0, 0.72, -1.5)
+		_cargo.scale = Vector3.ONE * (1.0 if bed else 0.62)
+	if _cargo: _cargo.visible = true
+
+func apply_quality() -> void:
+	var ends := [24.0 if Quality.tier <= Quality.MEDIUM else 40.0, 75.0, Quality.fog_end()]
+	for i in 3:
+		_bodies[i].visibility_range_begin = 0.0 if i == 0 else ends[i - 1]
+		_bodies[i].visibility_range_end = ends[i]
+
+func _limit() -> float:
+	var l := ground_limit(position.x, position.z)
+	return OFF if l == OPEN else (DEEP if l == SAND else minf(l, NARROW) if l == LANE else l)
+
+## أقرب نقطة من صندوق العربية
+func _local2(p: Vector3) -> Vector2:
+	var d := Vector2(p.x - position.x, p.z - position.z)
+	return Vector2(d.x * cos(_h) - d.y * sin(_h), d.x * sin(_h) + d.y * cos(_h) - float(q["mid"]))
+
+func gap(p: Vector3) -> float:
+	var l := _local2(p).abs() - Vector2(HALF_W, q["half"])
+	return l.max(Vector2.ZERO).length()
+
+func shove(p: Vector3, r: float) -> Vector3:
+	var l := _local2(p)
+	var e := Vector2(HALF_W + r, float(q["half"]) + r)
+	if absf(l.x) >= e.x or absf(l.y) >= e.y: return p
+	if e.x - absf(l.x) < e.y - absf(l.y): l.x = e.x * (1.0 if l.x >= 0.0 else -1.0)
+	else: l.y = e.y * (1.0 if l.y >= 0.0 else -1.0)
+	l.y += float(q["mid"])
+	return Vector3(position.x + l.x * cos(_h) + l.y * sin(_h), p.y, position.z - l.x * sin(_h) + l.y * cos(_h))
+
+## الأربع عجلات على الأرض، والجسم بيميل في اللفّة وبينزل وشّو مع الفرامل
+func _settle(dt: float) -> void:
+	var f := Vector3(sin(_h), 0, cos(_h))
+	var s := Vector3(f.z, 0, -f.x) * 0.72
+	var a := position + f * float(q["f"])
+	var b := position + f * float(q["b"])
+	var h := [WorldData.get_height(a.x + s.x, a.z + s.z), WorldData.get_height(a.x - s.x, a.z - s.z), WorldData.get_height(b.x + s.x, b.z + s.z), WorldData.get_height(b.x - s.x, b.z - s.z)]
+	var k := 1.0 if dt >= 1.0 else 1.0 - exp(-dt * 11.0)
+	_slope = lerpf(_slope, (h[0] + h[1] - h[2] - h[3]) * 0.5 / base, k)
+	_roll = lerpf(_roll, (h[0] + h[2] - h[1] - h[3]) * 0.5 / 1.44, k)
+	position.y = (h[0] + h[1] + h[2] + h[3]) * 0.25
+	var push := clampf((v - _was_v) / maxf(dt, 0.001), -12.0, 8.0) if dt < 1.0 else 0.0
+	_was_v = v
+	_nose = lerpf(_nose, -push * 0.0045, 1.0 - exp(-dt * 6.0))
+	_lean = lerpf(_lean, clampf(v * _omega * 0.0062, -0.07, 0.07), 1.0 - exp(-dt * 5.0))
+	basis = Basis(Vector3.UP, _h) * Basis(Vector3.RIGHT, -atan(_slope) + _nose) * Basis(Vector3.BACK, atan(_roll) + _lean)
+
+func _animate(dt: float) -> void:
+	_spin = fmod(_spin + v * dt / wheel_r * (1.0 - hand * 0.9), TAU)
+	shake = maxf(0.0, shake - dt * 2.5)
+	bar = -steer * lerpf(STEER_SLOW, STEER_FAST * 1.6, clampf(absf(v) / 16.0, 0.0, 1.0))
+	for b in _bodies:
+		b.set_instance_shader_parameter("spin", _spin); b.set_instance_shader_parameter("steer", bar)
+	_hands()
+
+func idle(dt: float) -> void:
+	if sound._gain > 0.0 or _dust.visible or _smoke.visible or absf(_lean) > 0.004:
+		_gas = 0.0; steer = 0.0; _omega = 0.0
+		_settle(dt); _animate(dt); _effects(dt)

@@ -62,6 +62,16 @@ func on_world_ready(main: Node) -> void:
 			hud.set_moto(true, pl.moto)
 			if args.has("gas"): hud.gas_on = true
 			if args.has("turn"): hud.joy = Vector2(float(args["turn"]), 0)
+	if args.has("car"):                  # --car=cruiser|buffalo : سايقها.  --carpark=… : واقفة جنبو
+		pl.veh = pl.give_car(str(args["car"]), Vector2(pl.pos.x, pl.pos.z), pl.heading)
+		pl.near_moto = true; pl.toggle_mount()
+		pl.mount_t = 0.0; pl._mt_t = 1.0; pl.ride_k = 1.0
+		hud.set_moto(true, pl.veh)
+		if args.has("gas"): hud.gas_on = true
+	if args.has("ctl"): GraphicsSettings.moto_ctl = str(args["ctl"])
+	if args.has("carpark"):
+		var i := 0
+		for k: String in str(args["carpark"]).split(","): i += 1; pl.give_car(k, Vector2(pl.pos.x, pl.pos.z) + Vector2(3.6 * i, 0), pl.heading + 0.4)
 	if args.has("nav"):                  # --nav=x,z : وجهة
 		var q: PackedStringArray = args["nav"].split(",")
 		hud.guide.set_dest(Vector2(float(q[0]), float(q[1])), WorldData.place_name(float(q[0]), float(q[1])))
@@ -237,8 +247,9 @@ func _touch_test(main: Node) -> void:
 	_ok("walking toward camera: camera does not swing", absf(pl.yaw - y0) < 0.01, "%.3f" % (pl.yaw - y0))
 	_t(0, j0, false)
 	# الموتر: جويستيك + بنزين بإصبعين، والفرامل والبوري والسرعة والنزول
+	GraphicsSettings.moto_ctl = "buttons"
 	await _wait(0.3)
-	var road: Vector2 = WorldData.roads[-1]["dense"][20]
+	var road: Vector2 = WorldData.roads.filter(func(r: Dictionary) -> bool: return r["kind"] != "lane")[-1]["dense"][20]
 	main.world.load_around(road)
 	pl.place_at(road.x, road.y); pl.moto.place(road + Vector2(1.6, 0), pl.heading)
 	await _wait(0.2)
@@ -285,7 +296,39 @@ func _touch_test(main: Node) -> void:
 	_ok("stick mode: no gas button", not mh.gas.visible and mh.brake.is_visible_in_tree())
 	_t(0, j0, true); _d(0, j0 + Vector2(0, -75), Vector2(0, -75)); await _wait(1.2)
 	_ok("stick mode: joystick forward drives", pl.moto.v > 2.0, "%.1f m/s" % pl.moto.v)
-	_t(0, j0, false); GraphicsSettings.moto_ctl = "buttons"
+	_t(0, j0, false)
+	# الأسهم: الإصبع ينزلق من سهم للتاني، والبنزين بالإيد التانية
+	GraphicsSettings.moto_ctl = "arrows"; await _wait(0.3)
+	var la: Vector2 = mh._pads[0]
+	var ra: Vector2 = mh._pads[1]
+	_ok("arrows inside the safe area, clear of the dial", la.x - mh._pads[2] * 0.5 >= hud.SAFE_X - 1 and la.y + mh._pads[2] * 0.5 <= vs.y - hud.SAFE_Y + 1 and not mh.dial.get_global_rect().grow(4).has_point(ra + Vector2(mh._pads[2] * 0.5, 0)), str(mh._pads))
+	_t(2, gc, true); await _wait(1.2)
+	h1 = pl.moto.heading()
+	_t(0, ra, true); await _wait(0.6)
+	_ok("right arrow turns right with gas held", angle_difference(h1, pl.moto.heading()) < -0.1 and hud.gas_on and hud.joy_id == -1, "%.2f" % angle_difference(h1, pl.moto.heading()))
+	_d(0, la, la - ra); await _wait(0.25); h1 = pl.moto.heading(); await _wait(0.5)
+	_ok("sliding the thumb to the left arrow turns left", angle_difference(h1, pl.moto.heading()) > 0.05, "%.2f" % angle_difference(h1, pl.moto.heading()))
+	_t(0, la, false); await _wait(0.4)
+	_ok("letting go: the bars come back to the middle", absf(pl.moto.steer) < 0.05)
+	var hb: Vector2 = mh.hand.get_global_rect().get_center()
+	_t(4, hb, true); await _wait(0.1)
+	_ok("hand brake button works", hud.hand_on and pl.moto.hand > 0.0)
+	_t(4, hb, false); _t(2, gc, false); await _wait(0.1)
+	# الدركسون والميزان
+	GraphicsSettings.moto_ctl = "wheel"; await _wait(0.1)
+	var hc2: Vector2 = mh._hub()
+	_t(0, hc2 + Vector2(0, -70), true); _d(0, hc2 + Vector2(70, 0), Vector2(70, 70)); await _wait(0.1)
+	_ok("wheel turned right steers right", mh.steer() > 0.4, "%.2f" % mh.steer())
+	_t(0, hc2 + Vector2(70, 0), false); await _wait(0.6)
+	_ok("the wheel comes back", absf(mh.steer()) < 0.01)
+	GraphicsSettings.moto_ctl = "tilt"
+	MotoHud.fake_tilt = Vector3(sin(0.35), -cos(0.35), 0) * 9.8; await _wait(0.1)
+	_ok("tilting the phone right steers right", mh.steer() > 0.5, "%.2f" % mh.steer())
+	MotoHud.fake_tilt = Vector3(0.05, -7.0, -7.0); await _wait(0.05)
+	_ok("held level: straight", mh.steer() == 0.0)
+	MotoHud.fake_tilt = Vector3.ZERO
+	_t(1, hud.time_btn.get_global_rect().get_center(), true); _t(1, hud.time_btn.get_global_rect().get_center(), false); await _wait(0.1)
+	_ok("the wheel button on top changes the way of steering", GraphicsSettings.moto_ctl == "buttons", GraphicsSettings.moto_ctl)
 	await _wait(0.1)
 	_t(1, bc2, true); _t(1, bc2, false); await _wait(3.0)
 	_ok("getting off stops first, then walking buttons are back", not pl.on_moto and hud.run_btn.visible and hud.jump_btn.visible and not mh.visible)
@@ -774,10 +817,11 @@ func _menu_test(main) -> void:
 	hud.open_life(Living.station(hp)); await _wait(0.3)
 	await _tap(_find_btn(hud.life_panel, "الشرا")); _ok("home food tab", hud.life_panel.tab == "buy")
 	await _tap(_find_btn(hud.life_panel, "الشغل"))
-	await _tap(hud.life_panel._body.get_child(0)); _ok("a tap takes the job and sets the way", not main.life.job().is_empty() and hud.guide.has_dest and not hud.life_panel.visible)
+	await _tap(hud.life_panel._body.get_child(0)); _ok("a tap takes the job and sets the way", (not main.life.job().is_empty() or main.life.errands.active()) and hud.guide.has_dest and not hud.life_panel.visible)
 	hud.go_back(); hud._back_t = 0.0
 	hud.open_life({}); hud.go_back(); _ok("back button closes the wallet", not hud.life_panel.visible and hud.started)
 	main.life.cancel()
+	if main.life.errands.active(): main.life.errands.cancel()
 	var clock0: float = WorldClock.t
 	# حفظ ثم «كمّل»
 	SaveGame.path = "user://menutest_save.json"

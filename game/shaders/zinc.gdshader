@@ -5,6 +5,7 @@ render_mode diffuse_lambert, specular_disabled, cull_disabled;
 
 uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
 
+uniform sampler2D photo_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 sky_tint = vec3(0.50, 0.55, 0.60);
 global uniform float w_wet;
 
@@ -34,6 +35,7 @@ void fragment() {
 	float n = texture(detail_tex, vec2(lp.x * 0.23 + seed, lp.y * 0.07 + seed * 3.0)).r;
 	c *= 0.86 + sheet * 0.2 + (n - 0.5) * 0.35;
 	c = mix(c, vec3(0.30, 0.17, 0.10), smoothstep(0.60, 0.80, n + (sheet - 0.5) * 0.22) * 0.55);
+	c *= 1.0 + (texture(photo_tex, vec2(lp.x * 0.42 + seed, lp.y * 0.21 + seed * 3.0)).a - 0.5) * 0.9 * top;
 	float w = lp.x * 33.0;                   // موجة كل 19 سم
 	c *= 1.0 + sin(w) * 0.13 * near;
 	// مبلول: بيغمق وبيلمع بلون السما من الزوايا الواطية

@@ -5,10 +5,10 @@ extends RefCounted
 ## الجويستيك ما بيتغيّر حجمو ولا إحساسو، بس بيمشي الجهة التانية لو اللاعب بيلعب بيدو الشمال.
 
 const SIZES := {"small": 0.85, "medium": 1.0, "large": 1.18}
-const D := {"run": 128.0, "jump": 96.0, "act": 108.0, "mount": 108.0, "gas": 128.0, "brake": 112.0, "mode": 88.0, "horn": 78.0}
+const D := {"run": 128.0, "jump": 96.0, "act": 108.0, "mount": 108.0, "gas": 128.0, "brake": 112.0, "mode": 88.0, "horn": 78.0, "hand": 92.0}
 const HOME := {
 	"foot": {"run": Vector2(64, 64), "jump": Vector2(204, 50), "act": Vector2(186, 186), "mount": Vector2(54, 218)},
-	"moto": {"gas": Vector2(64, 64), "brake": Vector2(202, 58), "mode": Vector2(186, 186), "mount": Vector2(54, 218), "horn": Vector2(312, 45), "act": Vector2(312, 160)},
+	"moto": {"gas": Vector2(64, 64), "brake": Vector2(202, 58), "hand": Vector2(184, 180), "mount": Vector2(54, 218), "horn": Vector2(312, 45), "mode": Vector2(313, 157), "act": Vector2(172, 300)},
 }
 const GAP := 10.0                        # أقل مسافة بين زرارين
 const LIFT := 14.0                       # الصفر بتاع «فوق»: شوية فوق الهامش الآمن
@@ -41,6 +41,15 @@ static func want(mode: String, n: String) -> Vector2:
 	if n == "brake" and GraphicsSettings.moto_ctl == "stick" and not moved.has("moto/brake"): return Vector2(60, 60)
 	return moved.get(mode + "/" + n, HOME[mode][n])
 
+## الأسهم والدركسون في إيد التوجيه: [مركز الشمال، مركز اليمين، القطر]
+static func steering(vs: Vector2, sx: float, sy: float) -> Array:
+	var d := minf(150.0 * k(), (vs.x * 0.42 - sx - 14.0) / 2.0)
+	var x := sx + d * 0.5
+	var y := vs.y - sy - LIFT - d * 0.5 - 16.0
+	var a := Vector2(x, y)
+	var b := Vector2(x + d + 14.0, y)
+	return [Vector2(vs.x - b.x, y), Vector2(vs.x - a.x, y), d] if left else [a, b, d]
+
 ## المساحة المسموحة لمركز زرار نص قطرو r
 static func area(vs: Vector2, sx: float, sy: float, r: float) -> Rect2:
 	var a := Vector2(r, r - LIFT)
@@ -57,9 +66,15 @@ static func place(mode: String, vs: Vector2, sx: float, sy: float, last := "") -
 	var order := names(mode)
 	order.sort_custom(func(a: String, b: String) -> bool: return _rank(mode, a, last) < _rank(mode, b, last))
 	var put := {}
-	for n: String in order:
-		var r: float = D[n] * k() * 0.5
-		put[n] = [_free(want(mode, n) * k(), r, area(vs, sx, sy, r), put), r]
+	for f: float in [1.0, 0.9, 0.8, 0.7]:                # شاشة ضيقة وأزرار كبيرة: بتصغر لحدي ما كلها تدخل
+		put = {}
+		var all := true
+		for n: String in order:
+			var r: float = D[n] * k() * f * 0.5
+			put[n] = [_free(want(mode, n) * k() * f, r, area(vs, sx, sy, r), put), r]
+			var other := put.duplicate(); other.erase(n)
+			all = all and _ok(put[n][0], r - 0.5, other)
+		if all: break
 	var out := {}
 	for n: String in put: out[n] = [to_screen(put[n][0], vs, sx, sy), put[n][1] * 2.0]
 	return out

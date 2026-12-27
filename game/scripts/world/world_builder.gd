@@ -11,6 +11,7 @@ var Q := {}            # جودة حسب الجهاز
 var exits: Array = []
 var terrain_mat: Material
 var road_mat: Material
+var asphalt_mat: Material
 var focus             # Player — البلاطات بتتبنى حواليه
 var focus_xz := Vector2.ZERO
 var live := {}        # بلاطة → Node3D
@@ -21,6 +22,7 @@ var budget_us := 5000
 var _stream_t := 0.0
 var district: DistrictBuilder
 var stadium: StadiumBuilder
+var cover: GroundCover
 
 func rr(a: float, b: float) -> float: return R.randf_range(a, b)
 func rand() -> float: return R.randf()
@@ -57,7 +59,8 @@ func build(start: Vector2) -> void:
 	Q = {"acacia": 1100.0 * Quality.veg_scale("tree"), "baobab": 150.0 * Quality.veg_scale("tree")}
 	_read_quality()
 	terrain_mat = Looks.terrain()
-	road_mat = Looks.road(_road_texture())
+	road_mat = Looks.road(false)
+	asphalt_mat = Looks.road(true)
 	var far := MeshInstance3D.new()
 	var pm := PlaneMesh.new(); pm.size = Vector2(60000, 60000)
 	far.mesh = pm
@@ -79,6 +82,8 @@ func build(start: Vector2) -> void:
 	# البلاطات اللي حول البداية (مرة واحدة قبل ما اللعبة تبدأ)
 	focus_xz = start
 	for k in _wanted(start, Quality.fog_end()): _build_tile(k, true)
+	cover = GroundCover.new(self)
+	add_child(cover)
 
 func _read_quality() -> void:
 	Q["grass"] = 9000.0 * Quality.veg_scale("grass")
@@ -98,6 +103,7 @@ func apply_quality() -> void:
 		if r > 0.0: S[k].set_range(r)
 	S["shrub"].cast = Quality.shrub_shadows()
 	S["thorn"].cast = Quality.shrub_shadows()
+	if cover != null: cover.reset()
 
 # ------------------------------------------------------------------ البلاطات (تحميل حسب مكان اللاعب)
 func _tile_dist(k: Vector2i, p: Vector2) -> float:
@@ -131,6 +137,8 @@ var _vel := Vector2.ZERO
 
 func _process(dt: float) -> void:
 	if focus != null: focus_xz = Vector2(focus.pos.x, focus.pos.z)
+	var cam := get_viewport().get_camera_3d()
+	if cam != null: RenderingServer.global_shader_parameter_set("w_eye", cam.global_position)
 	_stream_t -= dt
 	_since_xz += dt
 	if _stream_t > 0.0 or W == null: return
@@ -355,28 +363,27 @@ func _build_tile(k: Vector2i, sync: bool) -> void:
 	if W.sync_log: print("TILE %s ready after %.0f ms" % [k, (Time.get_ticks_usec() - began) / 1000.0])
 
 # ------------------------------------------------------------------ الطرق
-func _road_texture() -> ImageTexture:
-	var img := Image.create(128, 256, false, Image.FORMAT_RGBA8)
-	var n := FastNoiseLite.new(); n.noise_type = FastNoiseLite.TYPE_VALUE; n.frequency = 0.15
-	for y in 256:
-		for x in 128:
-			var u := x / 127.0
-			var edge := WorldData.ss(0, 0.18, u) * WorldData.ss(1, 0.82, u)
-			var rut := 1.0 - 0.22 * (exp(-pow(u - 0.3, 2) / 0.004) + exp(-pow(u - 0.7, 2) / 0.004))
-			var nn := 0.86 + 0.28 * WorldData._hash(x, y) * (0.6 + 0.4 * (n.get_noise_2d(x * 1.3, y * 0.33) * 0.5 + 0.5))
-			img.set_pixel(x, y, Color(206.0 / 255 * rut * nn, 180.0 / 255 * rut * nn, 140.0 / 255 * rut * nn, edge))
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
-
 ## شريط الطريق جوه البلاطة: كل قطعة بتاخد نقطتها والنقطة البعدها (ما في فراغ ولا تكرار بين البلاطات)
-func _tile_roads(k: Vector2i) -> MeshInstance3D:
+func _tile_roads(k: Vector2i) -> Node3D:
 	var runs: Array = W.road_runs.get(k, [])
 	if runs.is_empty(): return null
+	var both := Node3D.new()
+	both.name = "Roads"
+	for paved: bool in [false, true]:
+		var mine := runs.filter(func(r: Array) -> bool: return (W.roads[r[0]]["kind"] == "arterial") == paved)
+		if not mine.is_empty(): both.add_child(_road_ribbon(k, mine, paved))
+	return both
+
+func _road_ribbon(k: Vector2i, runs: Array, paved: bool) -> MeshInstance3D:
 	var o: Vector2 = W.tile_origin(k)
 	var T := WorldData.TILE
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var base := 0
+	# الزلط أعلى حبة، وفي نقاط زيادة في النص عشان الطريق يبقى مقبّب والأرض ما تطلع فوقو
+	var lift := 0.15 if paved else 0.12
+	var cols := [1.0, 0.0, -1.0] if paved else [1.0, -1.0]
+	var nc := cols.size()
 	for run in runs:
 		var road: Dictionary = W.roads[run[0]]
 		var pts: PackedVector2Array = road["dense"]
@@ -385,26 +392,24 @@ func _tile_roads(k: Vector2i) -> MeshInstance3D:
 		var i1: int = mini(run[2] + 1, pts.size() - 1)
 		var cnt := 0
 		for i in range(run[1], i1 + 1):
-			var a := pts[max(0, i - 1)]
-			var b := pts[min(pts.size() - 1, i + 1)]
-			var tg := (b - a).normalized()
+			var tg := (pts[mini(pts.size() - 1, i + 1)] - pts[maxi(0, i - 1)]).normalized()
 			var nrm := Vector2(-tg.y, tg.x)
-			var p := pts[i]
-			var l := p + nrm * HW
-			var r := p - nrm * HW
 			var v := cum[i] / (4.0 * HW)      # الخامة 1:2 → تتكرر كل «ضعف العرض» (ما بتتمطط)
-			st.set_uv(Vector2(0, v)); st.set_normal(Vector3.UP); st.add_vertex(Vector3(l.x, _gh_in(l, o, T) + 0.12, l.y))
-			st.set_uv(Vector2(1, v)); st.set_normal(Vector3.UP); st.add_vertex(Vector3(r.x, _gh_in(r, o, T) + 0.12, r.y))
+			for c: float in cols:
+				var p := pts[i] + nrm * HW * c
+				st.set_uv(Vector2(0.5 - c * 0.5, v)); st.set_uv2(Vector2(HW, 0)); st.set_normal(Vector3.UP)
+				st.add_vertex(Vector3(p.x, _gh_in(p, o, T) + lift + (0.05 if paved and c == 0.0 else 0.0), p.y))
 			if cnt > 0:
-				var q := base + cnt * 2
-				st.add_index(q - 2); st.add_index(q); st.add_index(q - 1)
-				st.add_index(q - 1); st.add_index(q); st.add_index(q + 1)
+				for c in nc - 1:
+					var q := base + cnt * nc + c
+					st.add_index(q - nc); st.add_index(q); st.add_index(q - nc + 1)
+					st.add_index(q - nc + 1); st.add_index(q); st.add_index(q + 1)
 			cnt += 1
-		base += cnt * 2
+		base += cnt * nc
 	var mi := MeshInstance3D.new()
-	mi.name = "Roads"
+	mi.name = "Paved" if paved else "Dirt"
 	mi.mesh = st.commit()
-	mi.material_override = road_mat
+	mi.material_override = asphalt_mat if paved else road_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
@@ -421,28 +426,35 @@ const FAR_PLUS := {"baobab": 60, "acaciaA": 40, "acaciaB": 40, "heglig": 40, "do
 
 ## كم النبات بيتغيّر مع الفصول (foliage.gdshader). النيم والمانجو والدوم والدليب خُضر طول السنة: ما في هنا
 const SEASONS := {
-	"grass": {"s_green": 0.85, "s_dry": 0.55, "s_size": 0.55, "s_drop": 0.72, "green_col": Color(0.40, 0.52, 0.22), "dry_col": Color(0.80, 0.70, 0.50)},
-	"scrub": {"s_green": 0.80, "s_dry": 0.55, "s_size": 0.40, "s_drop": 0.55, "green_col": Color(0.38, 0.50, 0.22), "dry_col": Color(0.78, 0.68, 0.48)},
-	"shrub": {"s_green": 0.60, "s_dry": 0.60, "s_size": 0.18, "s_drop": 0.12, "green_col": Color(0.40, 0.53, 0.25), "dry_col": Color(0.66, 0.56, 0.38)},
-	"acaciaA": {"s_green": 0.35, "s_dry": 0.42, "green_col": Color(0.46, 0.62, 0.22), "dry_col": Color(0.66, 0.60, 0.36)},
-	"baobab": {"s_green": 0.35, "s_dry": 0.5, "bare_at": Vector3(0, 5.6, 0), "green_col": Color(0.44, 0.62, 0.22), "dry_col": Color(0.66, 0.60, 0.36)},
+	"grass": {"s_green": 0.75, "s_dry": 0.7, "s_size": 0.5, "s_drop": 0.55},
+	"scrub": {"s_green": 0.70, "s_dry": 0.7, "s_size": 0.35, "s_drop": 0.45},
+	"shrub": {"s_green": 0.35, "s_dry": 0.5, "s_size": 0.16, "s_drop": 0.10},
+	"usher": {"s_green": 0.10, "s_dry": 0.15, "s_size": 0.10},
+	"stubble": {"s_dry": 0.6},
+	"acaciaA": {"s_green": 0.30, "s_dry": 0.38},
+	"acaciaB": {"s_green": 0.28, "s_dry": 0.45},
+	"heglig": {"s_green": 0.20, "s_dry": 0.15},
+	"neem": {"s_green": 0.15, "s_dry": 0.08}, "mango": {"s_green": 0.10, "s_dry": 0.05},
+	"doumA": {"s_green": 0.12, "s_dry": 0.18}, "doumB": {"s_green": 0.12, "s_dry": 0.18}, "deleib": {"s_green": 0.10, "s_dry": 0.12},
+	"baobab": {"s_green": 0.25, "s_dry": 0.4, "bare_at": Vector3(0, 7.2, 0)},
 }
 
 func _make_scatters() -> void:
 	S = {
-		"baobab": Scatter.new(Props.baobab(), 400, _range_of("baobab"), true, Looks.foliage(0.006, 7.0, 0.6)),
-		"acaciaA": Scatter.new(Props.acacia(Color("5d6e2e")), 400, _range_of("acaciaA"), true, Looks.foliage(0.012, 3.5)),
-		"acaciaB": Scatter.new(Props.acacia(Color("7c8538")), 400, _range_of("acaciaB"), true, Looks.foliage(0.012, 3.5)),
-		"heglig": Scatter.new(Props.heglig(), 400, _range_of("heglig"), true, Looks.foliage(0.012, 3.5)),
-		"doumA": Scatter.new(Props.doum(false), 400, _range_of("doumA"), true, Looks.foliage(0.01, 7.5, 0.6)),
-		"doumB": Scatter.new(Props.doum(true), 400, _range_of("doumB"), true, Looks.foliage(0.01, 7.5, 0.6)),
-		"neem": Scatter.new(Props.neem(), 400, _range_of("neem"), true, Looks.foliage(0.008, 5.0)),
-		"shrub": Scatter.new(Props.shrub(), 200, Quality.shrub_range(), Quality.shrub_shadows(), Looks.foliage(0.03, 1.1, 0.5)),
-		"grass": Scatter.new(Props.grass(), 110, Quality.grass_range(), false, Looks.foliage(0.12, 0.9, 0.45)),
-		"scrub": Scatter.new(Props.scrub(), 110, Quality.grass_range() + 30.0, false, Looks.foliage(0.1, 1.0, 0.45)),
+		"baobab": _tree("baobab", "tebeldi", 0.003),
+		"acaciaA": _tree("acaciaA", "talh", 0.008),
+		"acaciaB": _tree("acaciaB", "hashab", 0.009),
+		"heglig": _tree("heglig", "heglig", 0.006),
+		"doumA": _tree("doumA", "doum", 0.005),
+		"doumB": _tree("doumB", "doum2", 0.005),
+		"neem": _tree("neem", "neem", 0.005),
+		"shrub": Scatter.new(Looks.plant("kitir"), 200, Quality.shrub_range(), Quality.shrub_shadows(), Looks.foliage("shrub", 0.02)),
+		"usher": Scatter.new(Looks.plant("usher"), 200, Quality.shrub_range(), Quality.shrub_shadows(), Looks.foliage("usher", 0.02)),
+		"grass": Scatter.new(Looks.plant("tuft_tall"), 110, Quality.grass_range(), false, Looks.foliage("grass", 0.10)),
+		"scrub": Scatter.new(Looks.plant("tuft_tall"), 110, Quality.grass_range() + 30.0, false, Looks.foliage("scrub", 0.08)),
 		"rock": Scatter.new(Props.rock(), 400, _range_of("rock"), true),
-		"tukul": Scatter.new(Props.tukul(), 400, _range_of("tukul"), true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
-		"rakuba": Scatter.new(Props.rakuba(), 400, _range_of("rakuba"), true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
+		"tukul": Scatter.new(Props.tukul(), 400, _range_of("tukul"), true, Looks.straw(true)),
+		"rakuba": Scatter.new(Props.rakuba(), 400, _range_of("rakuba"), true, Looks.straw(false)),
 		"stallRoof": Scatter.new(Props.stall_roof(), 400, _range_of("stallRoof"), true, Looks.surface(Color.WHITE, 0.8, 0.0, 0.0)),
 		"stallPosts": Scatter.new(Props.stall_posts(), 400, _range_of("stallPosts"), true),
 		"stick": Scatter.new(Props.stick(), 200, 220, true),
@@ -450,13 +462,13 @@ func _make_scatters() -> void:
 		"wall": Scatter.new(Props.unit_box(), 400, _range_of("wall"), true),
 		"pillar": Scatter.new(Props.unit_box(), 150, 200, false),
 		"gate": Scatter.new(Props.gate(), 400, 300, true),
-		"mango": Scatter.new(Props.mango(), 400, _range_of("mango"), true, Looks.foliage(0.006, 4.5, 0.5)),
-		"deleib": Scatter.new(Props.deleib(), 400, _range_of("deleib"), true, Looks.foliage(0.003, 9.0, 0.7)),
+		"mango": _tree("mango", "mango", 0.004),
+		"deleib": _tree("deleib", "deleib", 0.0015),
 		"body": Scatter.new(Props.body(), 400, _range_of("body"), true),
 		"hall": Scatter.new(Props.hall(), 400, _range_of("hall"), true),
 		"zinc": Scatter.new(Props.zinc_sheet(), 400, _range_of("zinc"), true, zinc_mat()),
-		"thatch": Scatter.new(Props.thatch(), 400, _range_of("thatch"), true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
-		"fence": Scatter.new(Props.fence(), 400, _range_of("fence"), true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
+		"thatch": Scatter.new(Props.thatch(), 400, _range_of("thatch"), true, Looks.straw(true)),
+		"fence": Scatter.new(Props.fence(), 400, _range_of("fence"), true, Looks.straw(false)),
 		"frontM": Scatter.new(Props.front_m(), 150, 170, false),
 		"frontS": Scatter.new(Props.front_s(), 150, 170, false),
 		"window": Scatter.new(Props.window(), 150, 170, false),
@@ -478,6 +490,14 @@ func _make_scatters() -> void:
 		"manSit": Scatter.new(People.mesh("manSit"), 40, 110, true, People.mat()),
 		"womanStand": Scatter.new(People.mesh("womanStand"), 40, 110, true, People.mat()),
 		"womanSit": Scatter.new(People.mesh("womanSit"), 40, 110, true, People.mat()),
+		"boyStand": Scatter.new(People.mesh("boyStand"), 40, 110, true, People.mat()),
+		"boySit": Scatter.new(People.mesh("boySit"), 40, 110, true, People.mat()),
+		"girlStand": Scatter.new(People.mesh("girlStand"), 40, 110, true, People.mat()),
+		"girlSit": Scatter.new(People.mesh("girlSit"), 40, 110, true, People.mat()),
+		"shirtStand": Scatter.new(People.mesh("shirtStand"), 40, 110, true, People.mat()),
+		"shirtSit": Scatter.new(People.mesh("shirtSit"), 40, 110, true, People.mat()),
+		"capStand": Scatter.new(People.mesh("capStand"), 40, 110, true, People.mat()),
+		"coatStand": Scatter.new(People.mesh("coatStand"), 40, 110, true, People.mat()),
 		"goodsA": Scatter.new(Props.goods("spice"), 150, 90, false),
 		"goodsB": Scatter.new(Props.goods("mango"), 150, 90, false),
 		"sacks": Scatter.new(Props.sacks(), 150, _range_of("sacks"), true),
@@ -487,16 +507,23 @@ func _make_scatters() -> void:
 		"mosque": Scatter.new(Props.mosque(), 400, _range_of("mosque"), true),
 		"tank": Scatter.new(Props.tank(), 400, _range_of("tank"), true),
 		"shops": Scatter.new(Props.shops(), 400, _range_of("shops"), true),
-		"matHut": Scatter.new(Props.mat_hut(), 400, _range_of("matHut"), true, Looks.surface(Color.WHITE, 1.0, 0.6, 0.0)),
-		"stubble": Scatter.new(Props.stubble(), 120, 170, false, Looks.foliage(0.05, 1.0, 0.5)),
+		"matHut": Scatter.new(Props.mat_hut(), 400, _range_of("matHut"), true, Looks.straw(false)),
+		"stubble": Scatter.new(Looks.plant("tuft_fine"), 120, 170, false, Looks.foliage("stubble", 0.05)),
 		"sesame": Scatter.new(Props.sesame(), 200, 320, true),
 		"trough": Scatter.new(Props.trough(), 400, 250, true),
 		"fire": Scatter.new(Props.fire(), 400, 200),
 	}
 	# شوك الزريبة ميّت: نفس الشجيرة بخامة ما بتخضر
-	S["thorn"] = Scatter.new(S["shrub"].mesh, 200, Quality.shrub_range(), Quality.shrub_shadows(), Looks.foliage(0.02, 1.1, 0.5))
-	for k: String in SEASONS:                      # acaciaB والهجليج نفس خامة acaciaA (Looks.foliage بتشارك)
-		for p: String in SEASONS[k]: (S[k].mat as ShaderMaterial).set_shader_parameter(p, SEASONS[k][p])
+	S["thorn"] = Scatter.new(Looks.plant("thorn"), 200, Quality.shrub_range(), Quality.shrub_shadows(), Looks.foliage("thorn", 0.01))
+	for k: String in SEASONS:
+		for p: String in SEASONS[k]:
+			for m: ShaderMaterial in [S[k].mat, S[k].hi_mat]: if m != null: m.set_shader_parameter(p, SEASONS[k][p])
+
+## شجرة بنسختين: قريبة وبعيدة
+func _tree(key: String, mesh: String, wind: float) -> Scatter:
+	var s := Scatter.new(Looks.plant(mesh + "_lo"), 400, _range_of(key), true, Looks.foliage(key, wind, 1.0, -1))
+	s.hi = Looks.plant(mesh + "_hi"); s.hi_mat = Looks.foliage(key, wind, 1.0, 1)
+	return s
 
 ## خامة الزنك المموّج (كل السقوف والمظلات)
 static var _zinc: ShaderMaterial
@@ -505,13 +532,14 @@ static func zinc_mat() -> ShaderMaterial:
 		_zinc = ShaderMaterial.new()
 		_zinc.shader = load("res://shaders/zinc.gdshader")
 		_zinc.set_shader_parameter("detail_tex", load("res://assets/textures/detail_wall.png"))
+		_zinc.set_shader_parameter("photo_tex", load("res://assets/nature/walls.png"))
 	return _zinc
 
 ## الأبعاد المربوطة بمستوى الجودة. -1 = بُعد ثابت
 func _range_of(k: String) -> float:
 	if FAR_PLUS.has(k): return float(Q["far"]) + float(FAR_PLUS[k])
 	match k:
-		"shrub", "thorn": return Quality.shrub_range()
+		"shrub", "thorn", "usher": return Quality.shrub_range()
 		"grass": return Quality.grass_range()
 		"scrub": return Quality.grass_range() + 30.0
 	return -1.0
@@ -609,6 +637,8 @@ func _build_villages() -> void:
 				if W.road_dist(x, z) < 7: continue
 				S["neem"].add(x, gh(x, z) - 0.1, z, rand() * 6.28, rr(0.85, 1.2)); Collision.add_circle(x, z, 0.5)
 				break
+		# قرية عندها بيوت حقيقية (بصمات المباني): DistrictBuilder بيبنيها. الدوران هنا بيفضل عشان باقي الدنيا ما يتغيّر شكلها
+		var drawn: bool = not v.has("plots")
 		var n_comp: int = max(4, int(round(vr / 9.0)))
 		var placed: Array = []
 		for kk in n_comp:
@@ -632,8 +662,8 @@ func _build_villages() -> void:
 					if absf(diff) >= 2.2 / cr:
 						var x := cx + cos(s) * cr
 						var z := cz + sin(s) * cr
-						S["stick"].add(x, gh(x, z) - 0.1, z, rand() * 6, 1, rr(0.75, 1.25), lin_hsl(0.08, 0.3, rr(0.75, 1.0)), rr(-0.12, 0.12), rr(-0.12, 0.12))
-						Collision.add_circle(x, z, 0.12)
+						var q := [rand() * 6, rr(0.75, 1.25), rr(0.75, 1.0), rr(-0.12, 0.12), rr(-0.12, 0.12)]
+						if drawn: S["stick"].add(x, gh(x, z) - 0.1, z, q[0], 1, q[1], lin_hsl(0.08, 0.3, q[2]), q[3], q[4]); Collision.add_circle(x, z, 0.12)
 					s += step
 				var nh := 2 if rand() < 0.5 else 3
 				for h in nh:
@@ -642,13 +672,14 @@ func _build_villages() -> void:
 					var hx := cx + cos(ha) * hd
 					var hz := cz + sin(ha) * hd
 					var sc := rr(0.85, 1.08)
-					S["tukul"].add(hx, gh(hx, hz) - 0.05, hz, atan2(cx - hx, cz - hz), sc, sc * rr(0.92, 1.1), _tint())
-					Collision.add_circle(hx, hz, 2.35 * sc, 3.0 * sc)
+					var sy := sc * rr(0.92, 1.1)
+					var tint := _tint()
+					if drawn: S["tukul"].add(hx, gh(hx, hz) - 0.05, hz, atan2(cx - hx, cz - hz), sc, sy, tint); Collision.add_circle(hx, hz, 2.35 * sc, 3.0 * sc)
 				if rand() < 0.7:
 					var ra := ent + rr(-0.6, 0.6)
 					var rx := cx + cos(ra) * 2.5
 					var rz := cz + sin(ra) * 2.5
-					S["rakuba"].add(rx, gh(rx, rz), rz, ent)
+					if drawn: S["rakuba"].add(rx, gh(rx, rz), rz, ent)
 				break
 
 # ------------------------------------------------------------------ فرقان الرحّل
@@ -768,8 +799,8 @@ func _build_fields() -> void:
 
 # ------------------------------------------------------------------ النباتات والصخور (لكل بلاطة)
 const ROCK_COLS := [Color("9a8a7c"), Color("8a7a6c"), Color("a39282"), Color("7c6e62"), Color("b09a86")]
-const SHRUB_COLS := [Color("7a8a48"), Color("6a7a40"), Color("8f8a50"), Color("9b7f50"), Color("75824a")]
-const GRASS_COLS := [Color("d8c27a"), Color("cbb066"), Color("b9a258"), Color("a8a055"), Color("d9b77a"), Color("bfa86a")]
+const SHRUB_COLS := [Color(1, 1, 1), Color(0.88, 0.94, 0.86), Color(1.05, 0.98, 0.86), Color(0.94, 0.9, 0.8), Color(0.9, 1.0, 0.92)]
+const GRASS_COLS := [Color(1, 1, 1), Color(1.06, 0.98, 0.84), Color(0.92, 0.94, 0.82), Color(0.86, 0.96, 0.76), Color(1.08, 0.96, 0.8), Color(0.96, 0.92, 0.8)]
 
 ## صخور الجبال (الجبال لسه legacy وكلها قريبة من المدينة) — مرة واحدة
 func _build_jebel_rocks() -> void:
@@ -800,10 +831,10 @@ func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
 	var col_on := not collided.has(k)
 	collided[k] = true
 	var L := {}
-	for key in ["baobab", "acaciaA", "acaciaB", "heglig", "doumA", "doumB", "shrub", "grass", "scrub", "rock"]:
+	for key in ["baobab", "acaciaA", "acaciaB", "heglig", "doumA", "doumB", "shrub", "usher", "grass", "scrub", "rock"]:
 		var src: Scatter = S[key]
-		var ch := 100.0 if key == "grass" or key == "scrub" else (150.0 if key == "shrub" else T)
-		L[key] = Scatter.new(src.mesh, ch, src.max_dist, src.cast, src.mat)
+		var ch := 100.0 if key == "grass" or key == "scrub" else (150.0 if key == "shrub" or key == "usher" else T)
+		L[key] = src.like(ch, src.max_dist, src.cast)
 	var hsl := func(h: float, s: float, l0: float, l1: float) -> Color: return lin_hsl(h, s, g.randf_range(l0, l1))
 	var area := T * T / (1380.0 * 1380.0)          # نسبة البلاطة من مساحة النسخة الأولى
 	# الدوم على ضفاف الخيران الحقيقية
@@ -868,7 +899,7 @@ func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
 				"shrub":
 					if not _veg_free(x, z, 4.5, -10) or W.khor_dist(x, z) < 8: continue
 					var s := g.randf_range(0.6, 1.4)
-					L["shrub"].add(x, gh(x, z) - 0.15, z, g.randf() * 6.28, s, s * g.randf_range(0.7, 1.2), SHRUB_COLS[g.randi() % SHRUB_COLS.size()])
+					L["usher" if hash(Vector2i(int(x), int(z))) % 5 == 0 else "shrub"].add(x, gh(x, z) - 0.05, z, g.randf() * 6.28, s, s * g.randf_range(0.7, 1.2), SHRUB_COLS[g.randi() % SHRUB_COLS.size()])
 				"grass":
 					if g.randf() > WorldData.ss(0.3, 0.6, WorldData.f01(W.n_grass, x - 30.0, z + 80.0)) + 0.1: continue
 					if W.road_dist(x, z) < 3.8 or W.near_settlement(x, z, -12) != null or W.in_town(x, z, 0) \
@@ -900,11 +931,9 @@ func _build_water() -> void:
 ## وأكبر واحد (حفير فريق أهلك) بيفضل فيهو شوية. 0.85 = المستوى القديم (2.7 متر تحت الحافة)
 var ponds: Array[MeshInstance3D] = []
 var _pond_w := -1.0
-var _pond_lit := -1.0
 func set_water(w: float) -> void:
-	var lit := snappedf(lerpf(0.72, 1.0, WorldClock.daylight), 0.05)          # الموية ما تلمع بالليل
-	if absf(w - _pond_w) < 0.003 and lit == _pond_lit: return
-	_pond_w = w; _pond_lit = lit
+	if absf(w - _pond_w) < 0.003: return
+	_pond_w = w
 	for i in ponds.size():
 		var h: Dictionary = W.hafirs[i]
 		var r: float = h["r"]
@@ -916,8 +945,7 @@ func set_water(w: float) -> void:
 		ponds[i].scale = Vector3(k, 1.0, k)
 		ponds[i].position.y = float(h["h0"]) - down
 		# الموية القليلة عكرة
-		var pc := Color(0.42, 0.5, 0.47, 0.88).lerp(Color(0.46, 0.38, 0.27, 0.94), WorldData.ss(0.7, 0.2, w))
-		(ponds[i].material_override as StandardMaterial3D).albedo_color = Color(pc.r * lit, pc.g * lit, pc.b * lit, pc.a)
+		(ponds[i].material_override as ShaderMaterial).set_shader_parameter("murk", WorldData.ss(0.7, 0.2, w))
 	terrain_mat.set_shader_parameter("pond", pond_depth(w, true) / 4.5)
 
 ## الموية كم متر تحت حافة الحفير (القاع 4.5)
@@ -941,12 +969,7 @@ func _hafir_water(h: Dictionary) -> void:
 	var cm := CylinderMesh.new()
 	cm.top_radius = float(h["r"]) * 0.95; cm.bottom_radius = cm.top_radius; cm.height = 0.05; cm.radial_segments = 40
 	mi.mesh = cm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.42, 0.5, 0.47, 0.88)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.roughness = 0.12
-	m.metallic_specular = 0.8
-	mi.material_override = m
+	mi.material_override = Looks.water(cm.top_radius)
 	mi.position = Vector3(h["x"], float(h["h0"]) - 2.7, h["z"])
 	add_child(mi)
 	ponds.append(mi)

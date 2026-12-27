@@ -58,7 +58,7 @@ func _ready() -> void:
 		for safe: Vector2 in [Vector2(44, 18), Vector2(90, 30)]:
 			for sz: String in PadLayout.SIZES:
 				for lf in [false, true]:
-					for c: String in ["buttons", "stick"]:
+					for c: String in ["arrows", "buttons", "stick"]:
 						GraphicsSettings.moto_ctl = c
 						for t in 6:
 							PadLayout.reset(); PadLayout.size = sz; PadLayout.left = lf

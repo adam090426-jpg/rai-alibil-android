@@ -18,7 +18,8 @@ var _pts := PackedVector2Array()
 var _h := PackedFloat32Array()
 var _odd := false
 
-func _init(head: Vector3, tail: Vector3) -> void:
+## wide: نص المسافة بين الفانوسين (العربية)، و 0 = فانوس واحد في النص
+func _init(head: Vector3, tail: Vector3, wide := 0.0) -> void:
 	_h.resize(COLS * ROWS)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -42,7 +43,10 @@ func _init(head: Vector3, tail: Vector3) -> void:
 	_patch.top_level = true
 	st = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for q: Array in [[head, 0.42, 1.0, Color(1.0, 0.86, 0.58)], [tail, 0.26, -1.0, Color(1.0, 0.09, 0.03)]]:
+	var all := []
+	for x: float in ([0.0] if wide == 0.0 else [wide, -wide]):
+		all.append([head + Vector3(x, 0, 0), 0.42, 1.0, Color(1.0, 0.86, 0.58)]); all.append([tail + Vector3(x, 0, 0), 0.26, -1.0, Color(1.0, 0.09, 0.03)])
+	for q: Array in all:
 		for c: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
 			st.set_color(q[3]); st.set_uv(c); st.set_uv2(Vector2(q[1], q[2])); st.add_vertex(q[0])
 	_glow.mesh = st.commit()

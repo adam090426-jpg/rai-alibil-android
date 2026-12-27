@@ -19,7 +19,8 @@ static var refresh := 60.0
 ## الاتعلّمناه من القياس في الوضع التلقائي (-1 / 0 = لسه)
 static var learned_tier := -1
 static var learned_fps := 0
-static var moto_ctl := "buttons"            # تحكم الموتر: buttons (بنزين وفرامل) أو stick (الجويستيك لوحدو)
+const CTLS := ["arrows", "wheel", "tilt", "buttons", "stick"]
+static var moto_ctl := "arrows"             # تحكم السواقة: الشرح في player._drive_moto
 static var buzz := true                      # هزّة التلفون (core/haptic.gd)
 static var coached := false                   # شاف دليل أول مرة (ui/coach.gd)
 static var on_change := Callable()            # main.gd: بيطبّق التغيير على اللعبة الشغالة
@@ -100,7 +101,8 @@ static func _load() -> void:
 	mode = m if MODES.has(m) else "auto"
 	var f := int(c.get_value("graphics", "fps", 0))
 	fps = f if FPS_CHOICES.has(f) else 0
-	moto_ctl = "stick" if str(c.get_value("controls", "moto", "buttons")) == "stick" else "buttons"
+	var ct := str(c.get_value("controls", "drive", "arrows"))          # مفتاح جديد: التحكم القديم كان الكل حافظو
+	moto_ctl = ct if CTLS.has(ct) else "arrows"
 	buzz = c.get_value("controls", "buzz", true) != false
 	coached = c.get_value("controls", "coached", false) is bool and c.get_value("controls", "coached", false)
 	PadLayout.read(c.get_value("controls", "size", "medium"), c.get_value("controls", "left", false), c.get_value("controls", "moved", {}))
@@ -117,7 +119,7 @@ static func _save() -> void:
 	c.set_value("learned", "version", UpdateCheck.version_text())
 	c.set_value("learned", "tier", learned_tier)
 	c.set_value("learned", "fps", learned_fps)
-	c.set_value("controls", "moto", moto_ctl)
+	c.set_value("controls", "drive", moto_ctl)
 	c.set_value("controls", "buzz", buzz)
 	c.set_value("controls", "coached", coached)
 	c.set_value("controls", "size", PadLayout.size)

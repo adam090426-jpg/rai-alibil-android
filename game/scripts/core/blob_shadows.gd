@@ -9,6 +9,7 @@ const MAN := Vector2(1.5, 1.5)
 const GOAT := Vector2(1.2, 2.0)
 const CAMEL := Vector2(2.4, 4.2)
 const MOTO := Vector2(1.1, 2.7)
+const CAR := Vector2(2.6, 6.2)
 
 var player: Player
 var herd: Herd
@@ -58,7 +59,7 @@ func _find() -> void:
 	var c := player.human.position
 	var all: Array[Node3D] = []
 	for cm in herd.camels: all.append(cm)
-	all.append(player.moto)
+	for f in player.fleet: all.append(f)
 	all.append_array(traffic.bikes)
 	for g in herd.goats: all.append(g["node"])
 	_near = all.filter(func(n: Node3D) -> bool: return absf(n.position.x - c.x) < RANGE and absf(n.position.z - c.z) < RANGE)
@@ -74,7 +75,7 @@ func _process(dt: float) -> void:
 	for i in MAX - 1:
 		var mi := _pool[i + 1]
 		mi.visible = i < _near.size() and is_instance_valid(_near[i]) and _near[i].visible
-		if mi.visible: _put(mi, _near[i], CAMEL * _near[i].scale.x if _near[i] is Camel or _near[i] is TrafficCamel else (Vector2(_near[i].wide * 2.7, _near[i].half_len * 2.5) if _near[i] is TrafficCar else (MOTO if _near[i] is Motorbike or _near[i] is TrafficBike else GOAT)))
+		if mi.visible: _put(mi, _near[i], CAMEL * _near[i].scale.x if _near[i] is Camel or _near[i] is TrafficCamel else (Vector2(_near[i].wide * 2.7, _near[i].half_len * 2.5) if _near[i] is TrafficCar else CAR if _near[i] is Car else (MOTO if _near[i] is Motorbike or _near[i] is TrafficBike else GOAT)))
 
 ## على الأرض نفسها وبميلها (لو الراعي ناطّي الظل بيفضل تحت)
 func _put(mi: MeshInstance3D, o: Node3D, sz: Vector2) -> void:

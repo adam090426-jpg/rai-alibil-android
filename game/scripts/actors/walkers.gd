@@ -22,10 +22,34 @@ class End:
 	var area: Area = null
 	var node := -1                     # نقطة في شارع بعيد (ما باب)
 	var shop := Vector2.INF            # مكان باب الدكان (للمواعيد)
+	var yard := -1                     # جوه حوش البيت ده
 
 static var doors := {}
 static var shops := {}
-static func reset() -> void: doors.clear(); shops.clear()
+static var yards := {}
+static func reset() -> void: doors.clear(); shops.clear(); yards.clear()
+
+class Yard:
+	var id := 0
+	var c: Vector2
+	var rooms: Array[End] = []         # أبواب الأوض: بيطلعو منها وبيرجعو ليها
+	var spots: Array[End] = []
+
+## حوش فيهو ناس: rooms = [[باب، اتجاه]…]، free = نقاط فاضية في الحوش
+static func add_yard(id: int, c: Vector2, rooms: Array, free: Array[Vector2]) -> void:
+	var y := Yard.new()
+	y.id = id; y.c = c
+	for r: Array in rooms:
+		var e := End.new()
+		e.out = Vector2(sin(r[1]), cos(r[1])); e.p = (r[0] as Vector2) + e.out * 0.05; e.thru = true; e.yard = id
+		y.rooms.append(e)
+	for p in free:
+		var e := End.new()
+		e.p = p; e.out = (c - p).normalized() if c.distance_to(p) > 0.5 else Vector2(0, 1); e.yard = id
+		y.spots.append(e)
+	var k := Vector2i((c / CELL).floor())
+	if not yards.has(k): yards[k] = []
+	yards[k].append(y)
 
 static func _put(d: Dictionary, e: End) -> void:
 	var k := Vector2i((e.p / CELL).floor())
@@ -52,6 +76,7 @@ class Area:
 	var kind := ""
 	var gate: End = null               # الباب البرّه
 	var inner: Array[End] = []         # أبواب المباني جوه
+	var spots: Array[End] = []         # نقاط في الحوش الفاضي
 	var ready := false
 	const EDGE := 16.0
 	var _g := AStarGrid2D.new()
@@ -87,6 +112,16 @@ class Area:
 				if absf(q.x - p.x) + absf(q.z - p.y) > 0.02: _g.set_point_solid(Vector2i(x, y))
 		_row += rows
 		ready = _row >= _n.y
+		if ready and kind != "market" and gate:
+			var r := RandomNumberGenerator.new()
+			r.seed = hash(id)
+			for t in 60:
+				if spots.size() >= 14: break
+				var l := Vector2(r.randf_range(-0.46, 0.46) * float(f["w"]), r.randf_range(-0.46, 0.46) * float(f["d"]))
+				if _g.is_point_solid(_cell(world(l))): continue
+				var e := End.new()
+				e.p = world(l); e.out = Vector2.from_angle(r.randf() * TAU); e.area = self
+				spots.append(e)
 	func _free(p: Vector2) -> Vector2i:
 		var c := _cell(p)
 		var best := Vector2i(-1, -1); var bd := 1e9
@@ -181,6 +216,7 @@ var prof := {}
 var _herd_near := false                # في قطيع قريب؟
 var _doors: Array = []
 var _shops: Array = []
+var _yards: Array = []                 # حيشان فيها ناس جنبنا شديد
 var _near: Array[Area] = []            # ساحات حوالينا وجاهزة
 var _at := Vector2(1e9, 0)
 var _t := 0.0
@@ -198,7 +234,7 @@ func setup(m: Node) -> void:
 	if not WorldData.market.is_empty():
 		var mk := Area.new(WorldData.market); mk.kind = "market"; areas.append(mk)
 	for f: Dictionary in WorldData.facilities:
-		if not f["kind"] in ["school", "public", "mosque", "health", "market"]: continue
+		if not f["kind"] in ["school", "public", "mosque", "health", "market", "hq", "police", "prison", "base"]: continue
 		var a := Area.new(f)
 		areas.append(a)
 		if f["kind"] != "market" and f.get("wall", true): _facility_ends(a)
@@ -265,10 +301,20 @@ static func pull(kind: String, h: float) -> float:
 	match kind:
 		"shop": return 5.0 * smoothstep(6.8, 8.0, h) * (1.0 - 0.6 * smoothstep(12.3, 13.2, h) * (1.0 - smoothstep(14.2, 15.2, h))) * (1.0 - smoothstep(18.0, 20.0, h))
 		"school": return 9.0 if (h > 6.3 and h < 7.8) or (h > 12.8 and h < 14.4) else (0.6 if h > 7.8 and h < 12.8 else 0.0)
-		"public": return 3.0 * smoothstep(7.4, 8.4, h) * (1.0 - smoothstep(14.0, 15.0, h))
+		"public", "hq": return 3.0 * smoothstep(7.4, 8.4, h) * (1.0 - smoothstep(14.0, 15.0, h))
 		"mosque": 
 			for t: float in [5.0, 12.6, 16.0, 18.5, 19.8]: if absf(h - t) < 0.45: return 7.0
 			return 0.0
+		"police": return 0.5 + 1.2 * smoothstep(8.0, 9.0, h) * (1.0 - smoothstep(17.0, 19.0, h))
+		"prison": return 1.4 if h > 9.0 and h < 13.0 else 0.0
+		"yard": return smoothstep(5.6, 6.4, h) * (1.0 - smoothstep(20.5, 21.8, h)) * (0.5 if h > 11.5 and h < 14.0 else 1.0)
+		"commute": return 5.0 if (h > 6.2 and h < 7.7) or (h > 13.0 and h < 14.4) else (1.6 if (h > 7.7 and h < 8.8) or (h > 14.4 and h < 17.6) else 0.0)
+		"in_school": return 12.0 if h > 10.0 and h < 10.6 else (1.5 if h > 6.8 and h < 13.6 else 0.0)
+		"in_health": return 2.0 + 2.5 * smoothstep(6.5, 8.0, h) * (1.0 - smoothstep(18.0, 20.0, h))
+		"in_public", "in_hq": return 2.0 if h > 8.0 and h < 14.8 else 0.0
+		"in_police": return 2.2 if h > 6.5 and h < 21.0 else 0.7
+		"in_prison": return 3.0 if (h > 8.5 and h < 11.2) or (h > 15.5 and h < 17.5) else 1.0
+		"in_base": return 3.5 if h > 5.6 and h < 20.5 else 0.8
 		"health": return 1.2 + 6.0 * smoothstep(6.0, 7.5, h) * (1.0 - smoothstep(18.0, 21.0, h))
 		"visit": return (1.0 + 2.0 * smoothstep(15.5, 17.0, h)) * smoothstep(5.5, 7.0, h) * (1.0 - smoothstep(20.5, 22.5, h))
 	return 0.0
@@ -280,13 +326,14 @@ func wanted() -> int:
 	var k := busy(WorldClock.hour, WorldClock.rain)
 	var room := _doors.size() / 5.0 + _shops.size() / 3.0
 	for a in _near:
-		if a.kind == "health": k = maxf(k, 0.2)             # المستشفى فاتح طول الليل
-		if a.gate: room += 3.0
+		if a.kind in ["health", "police", "prison", "base"]: k = maxf(k, 0.2)             # المستشفى فاتح طول الليل
+		if a.gate: room += 3.0 + (a.spots.size() * 0.45 if a.dist(_at_player()) < 25.0 else 0.0)
+	room += mini(_yards.size(), 3)
 	return ceili(minf(float(DebugShot.args.get("walkers", MAX[Quality.tier])), room) * k - 0.2)
 
 func _scan(c: Vector2) -> void:
 	_at = c
-	_doors.clear(); _shops.clear(); _near.clear()
+	_doors.clear(); _shops.clear(); _near.clear(); _yards.clear()
 	var r := see() * 0.8
 	var o := Vector2i((c / CELL).floor())
 	var n := ceili(r / CELL)
@@ -295,6 +342,9 @@ func _scan(c: Vector2) -> void:
 			var k := o + Vector2i(dx, dy)
 			for e: End in doors.get(k, []): if e.p.distance_to(c) < r: _doors.append(e)
 			for e: End in shops.get(k, []): if e.p.distance_to(c) < r: _shops.append(e)
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			for y: Yard in yards.get(o + Vector2i(dx, dy), []): if y.c.distance_to(c) < 42.0: _yards.append(y)
 	for a in areas:
 		if a.ready and a.dist(c) < r: _near.append(a)
 	for e: End in _shops:
@@ -338,6 +388,9 @@ func _home(c: Vector2) -> End:
 			d = absf(d - 70.0) + _rng.randf() * 60.0
 			if d < bd: bd = d; best = e
 		if best: return best
+	return _street()
+
+func _street() -> End:
 	var star := traffic.graph.star
 	for i in 10:                            # من آخر الشارع
 		if traffic._ring.is_empty(): break
@@ -354,10 +407,12 @@ func _trip() -> Array:
 	var h: float = WorldClock.hour
 	var bag := {}
 	if not _shops.is_empty(): bag["shop"] = pull("shop", h) * (1.0 if _shops.size() < 12 else 2.2)
-	if _doors.size() > 3: bag["visit"] = pull("visit", h)
+	if _doors.size() > 3: bag["visit"] = pull("visit", h); bag["commute"] = pull("commute", h)
+	if not _yards.is_empty(): bag["yard"] = pull("yard", h) * minf(_yards.size(), 3) * 0.9
 	for a in _near:
 		if a.inner.is_empty(): continue
 		bag[a] = pull(a.kind, h)
+		if a.spots.size() > 2: bag[[a]] = pull("in_" + a.kind, h) * (1.0 if a.dist(_at) < 25.0 else 0.25)
 	var sum := 0.0
 	for k: Variant in bag: sum += bag[k]
 	if sum <= 0.0: return []
@@ -369,6 +424,20 @@ func _trip() -> Array:
 			var a: End = _pick(_doors)
 			var b := _home(a.p)
 			return ["visit", a, b] if b and b != a else []
+		if k is String and k == "yard":                      # من الأوضة للحوش
+			var y: Yard = _pick(_yards)
+			return ["yard", _pick(y.rooms), _pick(y.spots)] if list.filter(func(w: Walker) -> bool: return w.b.yard == y.id).size() < 3 else []
+		if k is String and k == "commute":                   # مدرسة وشغل بعيد: من الباب لآخر الشارع، وبالعكس
+			var a: End = _pick(_doors)
+			var b := _street()
+			if b == null: return []
+			var kid := (h < 7.7 or (h > 13.0 and h < 14.4)) and _rng.randf() < 0.75
+			return ["school" if kid else "work", a, b] if h < 10.0 else ["school" if kid else "work", b, a]
+		if k is Array:                                       # جوه المرفق
+			var ar: Area = k[0]
+			var b: End = _pick(ar.spots)
+			var a: End = _pick(ar.inner)
+			return ["in_" + ar.kind, a, b] if b.p.distance_to(a.p) > 4.0 else []
 		if k is String:
 			var a := _shop_for(_at, 1e9)
 			if a == null: return []
@@ -429,6 +498,9 @@ func _work() -> bool:
 	var b: End = _job["b"]
 	match _job["n"]:
 		0:
+			if a.yard >= 0 and a.yard == b.yard:
+				_job["raw"] = PackedVector2Array([a.p, a.p + a.out * (1.3 if a.thru else 0.3), b.p + b.out * (1.3 if b.thru else 0.3), b.p]); _job["n"] = 3
+				return false
 			if a.area and a.area == b.area:
 				var p := a.area.path(a.p + a.out * 1.8, b.p + b.out * 1.8)
 				if p.is_empty(): return true
@@ -529,12 +601,13 @@ func _done() -> void:
 	if j["any"]: at = _rng.randf() * len * 0.9
 	elif not a.thru and [0, 1, 2, 3].any(func(k: int) -> bool: return _seen(line[k])): return
 	var n := 1
-	if j["why"] in ["visit", "school", "mosque", "health"] and _rng.randf() < 0.45: n = 2 if _rng.randf() < 0.7 else 3
+	if j["why"] in ["visit", "school", "mosque", "health", "in_school"] and _rng.randf() < 0.45: n = 2 if _rng.randf() < 0.7 else 3
 	var lead: Walker = null
 	for i in n:
 		w = _person(j["why"])
 		w.a = a; w.b = j["b"]
 		if j["why"] == "shop": w.stops = _rng.randi_range(1, 4 if _shops.size() > 40 else 2)
+		elif j["why"] == "yard" or str(j["why"]).begins_with("in_"): w.stops = _rng.randi_range(2, 5)
 		w.set_line(line, maxf(at - i * 0.35, 0.0))
 		w.lat = [0.0, 0.85, -0.85][i]
 		if lead: w.pace = lead.pace; w.lead = lead
@@ -550,7 +623,14 @@ func _person(why: String) -> Walker:
 	var w := Walker.new()
 	w.why = why; w.seed = _rng.randf()
 	var r := _rng.randf()
+	if why.begins_with("in_"): return _staff(w, why, r)
 	match why:
+		"yard":                                            # أولاد بيجرو، والأم والأب في شغل البيت
+			w.kind = 2 if r < 0.34 else (3 if r < 0.62 else (1 if r < 0.88 else 0))
+			w.colour = Color(str(_pick([TrafficBike.SHIRTS, People.TOBES, People.TOBES, People.ROBES][[2, 3, 1, 0].find(w.kind)])))
+			w.size = _rng.randf_range(0.6, 0.86) if w.kind > 1 else _rng.randf_range(0.95, 1.03)
+			w.pace = _rng.randf_range(1.6, 2.7) if w.kind > 1 else _rng.randf_range(0.8, 1.15)
+			return w
 		"school":
 			w.kind = 2 if r < 0.5 else 3
 			w.colour = Color(UNIFORM_B if w.kind == 2 else UNIFORM_G)
@@ -564,6 +644,27 @@ func _person(why: String) -> Walker:
 	w.colour = Color(str(_pick(pal))) * _rng.randf_range(0.92, 1.04)
 	w.size = _rng.randf_range(0.94, 1.04)
 	w.pace = _rng.randf_range(0.95, 1.4) * (0.9 if w.kind == 1 else 1.0)
+	return w
+
+## الناس الشغالين جوه المرفق
+func _staff(w: Walker, why: String, r: float) -> Walker:
+	w.pace = _rng.randf_range(1.0, 1.4); w.kind = 2; w.colour = Color("e8ecea")
+	match why:
+		"in_school":
+			if WorldClock.hour > 10.0 and WorldClock.hour < 10.65:         # الفسحة: جري ولعب
+				w.kind = 2 if r < 0.55 else 3
+				w.colour = Color(UNIFORM_B if w.kind == 2 else UNIFORM_G); w.size = _rng.randf_range(0.7, 0.9); w.pace = _rng.randf_range(2.0, 3.0)
+			elif r < 0.6: w.kind = 1; w.colour = Color(FacilityLife.WHITE_TOBE)
+		"in_health": w.kind = 1 if r < 0.7 else 2; w.colour = Color(FacilityLife.WHITE_TOBE)
+		"in_hq":
+			if r < 0.3: w.colour = Color("e08a2a")                         # عمال البلدية
+			elif r < 0.6: w.kind = 0; w.colour = Color("f1ede4")
+			elif r < 0.75: w.kind = 1; w.colour = Color(str(_pick(People.TOBES)))
+			w.item = 1.0 if r > 0.5 else 0.0
+		"in_public": w.kind = 0 if r < 0.4 else (1 if r < 0.6 else 2); w.colour = Color(str(_pick(People.TOBES if w.kind == 1 else (People.ROBES if w.kind == 0 else TrafficBike.SHIRTS))))
+		"in_police": w.colour = Color(FacilityLife.POLICE)
+		"in_prison": w.colour = Color("6f7f6a")
+		"in_base": w.colour = Color(FacilityLife.ARMY); w.pace *= 1.0 if r < 0.6 else 1.9
 	return w
 
 func _seen(p: Vector2) -> bool: return traffic.seen(Vector3(p.x, WorldData.get_height(p.x, p.y), p.y))
@@ -612,6 +713,16 @@ func _manage(c: Vector2, dt: float) -> void:
 ## خلّص من الدكان: دكان تاني، أو البيت
 func _again(w: Walker) -> void:
 	var e: End = null
+	if w.why == "yard" or w.why.begins_with("in_"):        # نقطة تانية، أو يرجع الأوضة
+		var rooms: Array = []; var spots: Array = []
+		if w.b.area: rooms = w.b.area.inner; spots = w.b.area.spots
+		else:
+			for y: Yard in _yards: if y.id == w.b.yard: rooms = y.rooms; spots = y.spots
+		if rooms.is_empty(): w.tries += 1; w.stand = 3.0; return
+		e = _pick(spots if w.stops > 0 and w.tries < 2 else rooms)
+		if e == w.b: w.stand = 0.4; return
+		_start(w.why, w.b, e, w, false)
+		return
 	if w.stops > 0 and not _shops.is_empty(): e = _shop_for(w.pos, 45.0)
 	if e == null: e = _home(w.pos)
 	if e: _start(w.why, w.b, e, w, false)
@@ -810,7 +921,8 @@ func _step(w: Walker, dt: float, c: Vector2) -> void:
 	w.y = WorldData.get_height(p.x, p.y) + lift
 	if arrived and not w.b.thru:
 		w.next = true
-		if w.b.node < 0: w.stand = _rng.randf_range(10.0, 38.0); w.stops -= 1; if _rng.randf() < 0.75: w.item = 1.0
+		if w.why == "yard" or w.why.begins_with("in_"): w.stand = _rng.randf_range(0.3, 2.5) if w.pace > 1.55 else _rng.randf_range(4.0, 18.0); w.stops -= 1
+		elif w.b.node < 0: w.stand = _rng.randf_range(10.0, 38.0); w.stops -= 1; if _rng.randf() < 0.75: w.item = 1.0
 		else: w.tries = 9; w.stand = 1e6                       # آخر الشارع: يختفي أول ما ما يكون باين
 
 ## اللاعب ما بيدخل في زول

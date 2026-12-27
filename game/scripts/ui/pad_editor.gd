@@ -22,7 +22,7 @@ func _init(h: Hud) -> void:
 	visible = false
 	_skin = BtnSkin.new(h.font)
 	add_child(_skin)
-	for a: Array in [["run", "جري", "run"], ["jump", "قفز", "jump"], ["act", "المكان", "shop"], ["mount", "ركوب", "camel"], ["gas", "بنزين", "gas"], ["brake", "فرامل", "brake"], ["mode", "عالي", "fast"], ["horn", "بوري", "horn"]]:
+	for a: Array in [["run", "جري", "run"], ["jump", "قفز", "jump"], ["act", "المكان", "shop"], ["mount", "ركوب", "camel"], ["gas", "بنزين", "gas"], ["brake", "فرامل", "brake"], ["mode", "عالي", "fast"], ["horn", "بوري", "horn"], ["hand", "يد", "hbrake"]]:
 		var b := RoundBtn.new(a[1], a[2], PadLayout.D[a[0]])
 		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(b); _skin.add(b)

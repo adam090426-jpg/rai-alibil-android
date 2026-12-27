@@ -106,7 +106,8 @@ func _warm_up() -> void:
 	# الكرت بيجهّز الحاجة لما تتشاف فعلاً: نعمل ليل ممطر
 	for k: Array in [["w_lamps", 1.0], ["w_hour", 20.0], ["w_wet", 1.0]]: RenderingServer.global_shader_parameter_set(k[0], k[1])
 	# الإبل والغنم والموتر كمان: أول ما يظهروا قريبين كان في وقفة
-	var show: Array[Node3D] = [player.moto]
+	var show: Array[Node3D] = []
+	for f in player.fleet: show.append(f)
 	for c in herd.camels.slice(0, 2): show.append(c)
 	for g: Dictionary in herd.goats.slice(0, 2): show.append(g["node"])
 	var was: Array = []
@@ -128,6 +129,7 @@ func _warm_up() -> void:
 ## اللاعب اختار مكانو: نبني الأرض حواليهو وننزّلو فيها
 func _begin(place: Dictionary) -> void:
 	SaveGame.new_game()
+	life.homes.refresh()
 	world.load_around(place["pos"])
 	player.start_at(place)
 	hud.start_game()
@@ -161,7 +163,7 @@ func apply_graphics() -> void:
 	if world: world.apply_quality()
 	if herd:
 		for c in herd.camels: if c is BishariCamel: (c as BishariCamel).apply_quality()
-	if player: player.moto.apply_quality()
+	if player: for f in player.fleet: f.apply_quality()
 	traffic.apply_quality(); walkers.apply_quality()
 	_apply_blobs()
 	if DebugShot.args.has("lines"): lines = float(DebugShot.args["lines"])

@@ -88,6 +88,7 @@ func _line(p: Dictionary, k: int) -> Array:
 	var pen: Vector2 = p["pen"]
 	var a := LifeClock.h01(k, 44) * TAU
 	var g: Vector2 = p["pos"] + Vector2.from_angle(a) * (float(p["r"]) + 9.0)
+	while WorldData.village_at(g.x, g.y) != null and WorldData.plot_at(g.x, g.y).z < 12.0: g += Vector2.from_angle(a) * 9.0      # أول الأثر برّه البيوت
 	if pen != Vector2.INF:
 		a = PI + lerpf(-1.7, 1.7, LifeClock.h01(k, 44))
 		g = pen + Vector2(-Herd.THORN - 2.4, 0)

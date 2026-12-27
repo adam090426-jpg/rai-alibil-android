@@ -14,14 +14,55 @@ const H_WHITE := 0.5
 const H_DARK := 0.3
 const H_SKIN := 0.1
 
-const KEYS := ["manStand", "manSit", "womanStand", "womanSit"]
+const PANTS := 0.7                     # بنطلون: غامق من لون القميص
+const KEYS := ["manStand", "manSit", "womanStand", "womanSit", "boyStand", "boySit", "girlStand", "girlSit", "shirtStand", "shirtSit", "capStand", "coatStand"]
 const ROBES := ["f1ede4", "f1ede4", "ebe6da", "dfe6ea", "d9cfb8", "b9c4c8", "c9bda6", "8f9a94"]
 const TOBES := ["c8503c", "d98a2b", "3f7fa8", "7a4a8c", "2f8f7a", "d8a8b4", "e0c060", "b03a5c", "f0e4d8", "5c8fb8"]
 
 ## مواعيد الزول: المجموعة مضروبة في ألفا لون النسخة، والشادر بيخفي الغايب. نفس الحساب هنا للعوائق (present)
-enum {YARD, YARD_SIT, TRADER, BUYER, FIRE}
+enum {YARD, YARD_SIT, TRADER, BUYER, FIRE, MOTHER, FATHER, ELDER, KID, KID_PLAY, TODDLER, LINE, CLASS, BREAK, BREAK_PLAY, TEACHER, STAFF, GUARD, NURSE, INMATE, DRILL, VISITOR, COMMON}
 const GROUP_A := [1.0, 12.0, 144.0, 1728.0, 20736.0]
+## المجموعات من MOTHER لتحت: [بداية، فرق، نهاية، فرق] مرتين، وبعدها [نسبة الموجودين برّه المواعيد، بيدخلو من المطر؟]. الشادر بياخد نفس الجدول
+const WHEN := [
+	[5.6, 1.0, 11.0, 1.2, 14.6, 0.8, 18.8, 1.0, 0.0, 1.0],      # MOTHER
+	[5.5, 0.6, 7.2, 0.8, 16.4, 1.2, 20.2, 1.2, 0.0, 1.0],       # FATHER: قبل الشغل وبعدو
+	[6.2, 0.8, 11.4, 0.8, 15.0, 0.8, 20.0, 1.0, 0.0, 1.0],      # ELDER
+	[5.8, 0.3, 6.5, 0.2, 14.3, 0.4, 18.9, 0.7, 0.0, 1.0],       # KID: في المدرسة الصباح
+	[5.8, 0.3, 6.4, 0.2, 14.9, 0.8, 18.4, 0.6, 0.0, 1.0],       # KID_PLAY
+	[7.2, 0.8, 11.6, 0.6, 15.0, 0.6, 18.4, 0.6, 0.0, 1.0],      # TODDLER
+	[6.85, 0.12, 7.35, 0.05, 30.0, 0.0, 30.0, 0.0, 0.0, 1.0],   # LINE: طابور الصباح
+	[7.42, 0.05, 9.95, 0.03, 10.7, 0.05, 13.2, 0.1, 0.0, 1.0],  # CLASS
+	[10.0, 0.05, 10.6, 0.08, 30.0, 0.0, 30.0, 0.0, 0.0, 1.0],   # BREAK: فسحة الفطور
+	[10.0, 0.05, 10.58, 0.08, 30.0, 0.0, 30.0, 0.0, 0.0, 1.0],  # BREAK_PLAY
+	[6.6, 0.3, 13.6, 0.6, 30.0, 0.0, 30.0, 0.0, 0.0, 0.0],      # TEACHER
+	[7.7, 0.7, 14.4, 0.8, 30.0, 0.0, 30.0, 0.0, 0.0, 0.0],      # STAFF
+	[0.0, 0.0, 24.0, 0.0, 30.0, 0.0, 30.0, 0.0, 1.0, 0.0],      # GUARD: طول اليوم
+	[6.4, 0.6, 20.0, 0.8, 30.0, 0.0, 30.0, 0.0, 0.4, 0.0],      # NURSE: وردية ليل صغيرة
+	[8.4, 0.3, 11.0, 0.3, 15.4, 0.3, 17.4, 0.3, 0.0, 1.0],      # INMATE: ساعات الحوش
+	[6.0, 0.05, 7.3, 0.05, 16.6, 0.05, 17.5, 0.05, 0.0, 1.0],   # DRILL
+	[8.3, 0.9, 13.0, 0.9, 30.0, 0.0, 30.0, 0.0, 0.0, 1.0],      # VISITOR
+	[6.8, 0.8, 11.2, 0.6, 14.8, 0.6, 20.6, 0.8, 0.2, 0.0]]      # COMMON: سكن القاعدة
 const NODES := "life_people"
+
+## لون النسخة شايل المجموعة: الألفا للباقي من 5، وإشارة الأحمر والأخضر والأزرق للخمسات
+static func paint(c: Color, g: int) -> Color:
+	var k := g / 5
+	c.a = GROUP_A[g % 5]
+	if k & 1: c.r = -maxf(c.r, 0.01)
+	if k & 2: c.g = -maxf(c.g, 0.01)
+	if k & 4: c.b = -maxf(c.b, 0.01)
+	return c
+
+static func group_of(c: Color) -> int:
+	return GROUP_A.find(snappedf(c.a, 1.0)) + (5 if c.r < 0.0 else 0) + (10 if c.g < 0.0 else 0) + (20 if c.b < 0.0 else 0)
+
+## ناس البيت: من 4 لـ 7، نفس الأسرة كل مرة (الأب والأم، وأولاد، وحبوبة أو جد في بعض البيوت)
+static func family(j: int) -> PackedStringArray:
+	var out := PackedStringArray(["father", "mother"])
+	for i in 2 + int(LifeClock.h01(j, 31) * 3.999):
+		var r := LifeClock.h01(j, 32 + i)
+		out.append(("grandma" if r < 0.09 else "grandpa") if r < 0.17 and i == 0 else ("toddler" if r < 0.34 else ("boy" if r < 0.68 else "girl")))
+	return out
 
 static var _mat: ShaderMaterial
 static var _solid: Array = []          # [العائق, المجموعة, البذرة] للواقفين في السوق
@@ -33,6 +74,13 @@ static func seed_of(x: float, z: float) -> float: return fposmod(x * 0.137 + z *
 ## الزول ده موجود هسه؟ (نفس people.gdshader)
 static func present(g: int, s: float, h: float, hot: bool, wet: float) -> bool:
 	if g == FIRE: return true
+	if g >= MOTHER:
+		var t: Array = WHEN[g - MOTHER]
+		if t[9] > 0.5 and wet > 0.3: return false
+		var u := fposmod(s * 13.7, 1.0)
+		var v := fposmod(s * 5.3, 1.0)
+		if (h >= t[0] + t[1] * u and h <= t[2] + t[3] * v) or (h >= t[4] + t[5] * u and h <= t[6] + t[7] * v): return true
+		return fposmod(s * 29.1, 1.0) < t[8]
 	var a := fposmod(s * 13.7, 1.0)
 	var b := fposmod(s * 5.3, 1.0)
 	var c := fposmod(s * 29.1, 1.0)
@@ -62,6 +110,10 @@ static func _windows(h: float) -> int:
 	if WorldClock.rain <= 0.3:
 		if (h > 5.6 and h < 11.7) or (h > 14.7 and h < 19.1): m |= 1 << YARD
 		if h > 5.9 and h < 23.9: m |= 1 << YARD_SIT
+	for i in WHEN.size():
+		var t: Array = WHEN[i]
+		if t[9] > 0.5 and WorldClock.rain > 0.3: continue
+		if t[8] > 0.0 or (h >= t[0] and h <= t[2] + t[3]) or (h >= t[4] and h <= t[6] + t[7]): m |= 1 << (MOTHER + i)
 	return m
 
 static func solid(x: float, z: float, r: float, g: int) -> void:
@@ -92,9 +144,10 @@ static func tag(sc: Scatter) -> void:
 	var i := 0
 	for items: Array in sc.cells.values():
 		var g := 0
-		for it: Array in items: g |= 1 << GROUP_A.find(snappedf((it[1] as Color).a, 1.0))
+		for it: Array in items: g |= 1 << group_of(it[1])
 		var n := sc.nodes[i]
 		n.set_meta("g", g)
+		if DebugShot.args.has("folktest"): n.set_meta("who", items.map(func(it: Array) -> Array: return [group_of(it[1]), (it[0] as Transform3D).origin]))
 		n.add_to_group(NODES)
 		n.visible = (g & m) != 0
 		i += 1
@@ -103,13 +156,18 @@ static func mat() -> ShaderMaterial:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://shaders/people.gdshader")
+		var w := PackedVector4Array()
+		for t: Array in WHEN: w.append_array([Vector4(t[0], t[1], t[2], t[3]), Vector4(t[4], t[5], t[6], t[7]), Vector4(t[8], t[9], 0, 0)])
+		_mat.set_shader_parameter("when_t", w)
 	return _mat
 
 static func mesh(key: String) -> ArrayMesh:
 	var k := MeshKit.new(77)
 	var sit := key.ends_with("Sit")
 	if key.begins_with("man"): _man(k, sit)
-	else: _woman(k, sit)
+	elif key.begins_with("woman"): _woman(k, sit)
+	elif key.begins_with("boy") or key.begins_with("girl"): _child(k, key.begins_with("girl"), sit)
+	else: _shirt(k, sit, key.begins_with("cap"), key.begins_with("coat"))
 	return k.commit()
 
 static func _a(part: float, shade := 1.0) -> Color: return Color(shade, shade, shade, part)
@@ -220,3 +278,74 @@ static func _woman(k: MeshKit, sit: bool) -> void:
 	else:
 		_arm(k, Vector3(0.21, 1.27, 0), Vector3(0.28, 1.02, 0.02), Vector3(0.09, 1.0, 0.23), 0.45, c)
 		_arm(k, Vector3(-0.21, 1.27, 0), Vector3(-0.28, 1.02, -0.01), Vector3(-0.27, 0.8, 0.09), 0.6, c)
+
+## قميص وبنطلون: موظف، وعسكري بكاب، ودكتور بلابكوت
+static func _shirt(k: MeshKit, sit: bool, cap: bool, coat: bool, hair := true) -> void:
+	var c := _a(CLOTH)
+	var o := -0.42 if sit else 0.0
+	for s: float in [1.0, -1.0]:
+		if sit:                                          # قاعد على كرسي
+			_limb(k, Vector3(s * 0.1, 0.5, 0.0), Vector3(s * 0.11, 0.5, 0.42), 0.085, 0.07, _a(PANTS))
+			_limb(k, Vector3(s * 0.11, 0.5, 0.42), Vector3(s * 0.11, 0.08, 0.40), 0.07, 0.055, _a(PANTS))
+			k.box(Vector3(0.09, 0.07, 0.25), _a(DARK), MeshKit.T(Vector3(s * 0.11, 0.035, 0.46)))
+		else:
+			_limb(k, Vector3(s * 0.09, 0.9, 0), Vector3(s * 0.1, 0.08, 0), 0.088, 0.062, _a(PANTS))
+			k.box(Vector3(0.09, 0.07, 0.25), _a(DARK), MeshKit.T(Vector3(s * 0.1, 0.035, 0.05)))
+	if coat and not sit: _loft(k, [[0.52, 0.225, 0.17, 0.0], [0.9, 0.2, 0.145, 0.0]], 8, c, 0.05)
+	else: _loft(k, [[0.84 + o, 0.165, 0.12, 0.0], [0.93 + o, 0.17, 0.125, 0.0]], 8, _a(PANTS))
+	_loft(k, [[0.9 + o, 0.185, 0.135, 0.0], [1.1 + o, 0.18, 0.13, 0.0], [1.32 + o, 0.205, 0.13, 0.0], [1.41 + o, 0.17, 0.105, 0.0], [1.47 + o, 0.065, 0.065, 0.0]], 8, c)
+	_limb(k, Vector3(0, 1.44 + o, 0), Vector3(0, 1.57 + o, 0.01), 0.052, 0.05, _a(H_SKIN))
+	var y := 1.645 + o
+	_face(k, y, 0.012)
+	if cap:
+		k.box(Vector3(0.37, 0.035, 0.25), _a(DARK), MeshKit.T(Vector3(0, 0.935 + o, 0)))                              # حزام
+		_loft(k, [[y + 0.04, 0.108, 0.118, -0.005], [y + 0.12, 0.112, 0.122, -0.005], [y + 0.14, 0.06, 0.07, -0.01], [y + 0.145, 0.0, 0.0, -0.01]], 8, _a(H_CLOTH, 0.62))
+		k.box(Vector3(0.15, 0.015, 0.1), _a(H_CLOTH, 0.5), MeshKit.T(Vector3(0, y + 0.05, 0.15), Vector3(0.2, 0, 0)))
+	elif hair:
+		k.sphere_part(0.108, 8, 3, 0.0, TAU, 0.0, PI * 0.46, _a(H_DARK), MeshKit.T(Vector3(0, y + 0.02, -0.004), Vector3(-0.25, 0, 0), Vector3(0.98, 1.2, 1.06)))
+	if sit:
+		_arm(k, Vector3(0.2, 1.36 + o, 0), Vector3(0.27, 1.08 + o, 0.05), Vector3(0.14, 1.04 + o, 0.32), 0.35, c)
+		_arm(k, Vector3(-0.2, 1.36 + o, 0), Vector3(-0.27, 1.08 + o, 0.05), Vector3(-0.12, 1.04 + o, 0.34), 0.35, c)
+	else:
+		_arm(k, Vector3(0.2, 1.36, 0), Vector3(0.255, 1.09, -0.02), Vector3(0.24, 0.86, 0.07), 0.3, c)
+		_arm(k, Vector3(-0.2, 1.36, 0), Vector3(-0.255, 1.09, -0.02), Vector3(-0.24, 0.86, 0.07), 0.3, c)
+
+## طفل طولو حوالي 1.25 م: نفس الجسم مصغّر، وراسو أكبر شوية
+static func _child(k: MeshKit, girl: bool, sit: bool) -> void:
+	var from := k.verts.size()
+	if girl:
+		var c := _a(CLOTH)
+		var o := -0.6 if sit else 0.0
+		if sit: _loft(k, [[0.0, 0.36, 0.32, 0.12], [0.13, 0.37, 0.33, 0.12], [0.24, 0.28, 0.24, 0.07], [0.34, 0.185, 0.145, 0.0], [0.46, 0.175, 0.13, 0.0]], 9, c, 0.07)
+		else:
+			for s: float in [1.0, -1.0]:
+				_limb(k, Vector3(s * 0.085, 0.62, 0), Vector3(s * 0.09, 0.07, 0), 0.05, 0.042, _a(WHITE))
+				k.box(Vector3(0.085, 0.07, 0.23), _a(DARK), MeshKit.T(Vector3(s * 0.09, 0.035, 0.04)))
+			_loft(k, [[0.32, 0.25, 0.22, 0.0], [0.6, 0.22, 0.185, 0.0], [0.92, 0.175, 0.135, 0.0], [1.06, 0.175, 0.13, 0.0]], 9, c, 0.09)
+		_loft(k, [[1.05 + o, 0.175, 0.13, 0.0], [1.3 + o, 0.195, 0.13, 0.0], [1.4 + o, 0.15, 0.105, 0.0], [1.46 + o, 0.07, 0.07, 0.0]], 8, c)
+		_loft(k, [[1.24 + o, 0.2, 0.15, 0.0], [1.36 + o, 0.19, 0.14, -0.01], [1.46 + o, 0.12, 0.115, -0.025]], 8, _a(WHITE))
+		if sit:
+			_arm(k, Vector3(0.19, 1.34 + o, 0), Vector3(0.27, 0.48, 0.08), Vector3(0.16, 0.34, 0.3), 0.7, c)
+			_arm(k, Vector3(-0.19, 1.34 + o, 0), Vector3(-0.27, 0.48, 0.08), Vector3(-0.16, 0.34, 0.3), 0.7, c)
+		else:
+			_arm(k, Vector3(0.19, 1.34, 0), Vector3(0.25, 1.07, -0.02), Vector3(0.24, 0.84, 0.07), 0.7, c)
+			_arm(k, Vector3(-0.19, 1.34, 0), Vector3(-0.25, 1.07, -0.02), Vector3(-0.24, 0.84, 0.07), 0.7, c)
+		var y := 1.58 + o
+		_loft(k, [[y - 0.14, 0.125, 0.115, -0.03], [y - 0.04, 0.122, 0.118, -0.035], [y + 0.05, 0.12, 0.122, -0.03], [y + 0.11, 0.09, 0.1, -0.025], [y + 0.147, 0.0, 0.0, -0.03]], 8, _a(H_WHITE))
+		_face(k, y - 0.015, 0.03)
+	elif sit:
+		var c := _a(CLOTH)
+		_loft(k, [[0.0, 0.36, 0.30, 0.12], [0.1, 0.38, 0.31, 0.12], [0.2, 0.27, 0.22, 0.07], [0.3, 0.17, 0.13, 0.0]], 9, _a(PANTS), 0.05)
+		_loft(k, [[0.28, 0.185, 0.135, 0.0], [0.5, 0.18, 0.13, 0.0], [0.72, 0.205, 0.13, 0.0], [0.81, 0.17, 0.105, 0.0], [0.87, 0.065, 0.065, 0.0]], 8, c)
+		_limb(k, Vector3(0, 0.84, 0), Vector3(0, 0.97, 0.01), 0.052, 0.05, _a(H_SKIN))
+		_face(k, 1.045, 0.012)
+		k.sphere_part(0.106, 8, 3, 0.0, TAU, 0.0, PI * 0.46, _a(H_DARK), MeshKit.T(Vector3(0, 1.063, -0.004), Vector3(-0.25, 0, 0), Vector3(0.98, 1.18, 1.06)))
+		_arm(k, Vector3(0.2, 0.76, 0), Vector3(0.28, 0.48, 0.08), Vector3(0.16, 0.34, 0.3), 0.3, c)
+		_arm(k, Vector3(-0.2, 0.76, 0), Vector3(-0.28, 0.48, 0.08), Vector3(-0.16, 0.34, 0.3), 0.3, c)
+	else: _shirt(k, false, false, false)
+	var neck := (1.47 if not girl else 1.42) - (0.6 if sit else 0.0)
+	for i in range(from, k.verts.size()):
+		var v: Vector3 = k.verts[i]
+		var part := int(k.cols[i].a * 10.0 + 0.5)
+		if part % 2 == 1 and part != 7: v = Vector3(0, neck, 0) + (v - Vector3(0, neck, 0)) * 1.4
+		k.verts[i] = v * 0.7

@@ -4,12 +4,12 @@ extends Control
 ## طبقة زي طبقة الدرب: بتتحرّك مع الخريطة، وبتترسم تاني لما حاجة تتغيّر بس.
 
 const OPEN_COL := Color("7fcf7a")
-const LEGEND := [["shop", "دكان فاتح", OPEN_COL], ["sack", "شغل وتوصيل", UiKit.GOLD], ["home", "أهلك", Color("ffe9c0")], ["camel", "بيع وشرا الإبل", Color("f0b070")], ["moto", "موترك", Color("ff8a70")]]
+const LEGEND := [["shop", "دكان فاتح", OPEN_COL], ["sack", "شغل وتوصيل", UiKit.GOLD], ["home", "أهلك وبيتك", Color("ffe9c0")], ["camel", "بيع وشرا الإبل", Color("f0b070")], ["moto", "موترك وعربيتك", Color("ff8a70")]]
 
 var hud: Hud
 var _t := 0.0
 var _hour := -1
-var _moto := Vector2.INF
+var _moto := {}
 
 func _init(h: Hud) -> void:
 	hud = h
@@ -21,12 +21,15 @@ func refresh() -> void: queue_redraw()
 ## 4 مرات في الثانية: نص ساعة لعب جديدة (فتح وقفل الدكاكين) أو الموتر اتحرّك
 func tick() -> void:
 	var h := int(WorldClock.t * 2.0)
-	var m: Vector2 = _moto_at()
-	if h != _hour or (m != _moto and (m == Vector2.INF or _moto == Vector2.INF or m.distance_to(_moto) > 1.0)): _hour = h; _moto = m; queue_redraw()
+	var m := _parked()
+	if h != _hour or m.hash() != _moto.hash(): _hour = h; _moto = m; queue_redraw()
 
-func _moto_at() -> Vector2:
+## الموتر والعربيات الواقفة: نوع ← مكان (بالمتر)
+func _parked() -> Dictionary:
 	var p: Player = hud.player
-	return Vector2.INF if p.on_moto else Vector2(p.moto.position.x, p.moto.position.z)
+	var out := {}
+	for v in p.fleet: if not p.on_moto or v != p.veh: out[v.kind] = Vector2(v.position.x, v.position.z).round()
+	return out
 
 func _paint() -> void:
 	if hud.player == null or hud._map_drawn <= 0.0: return
@@ -52,13 +55,19 @@ func _paint() -> void:
 		put.call(Vector2(c["x"], c["z"]), "home" if c.get("home", false) else "sack", LEGEND[2][2] if c.get("home", false) else UiKit.GOLD, r)
 	for v: Dictionary in WorldData.villages: put.call(Vector2(v["x"], v["z"]), "sack", UiKit.GOLD, r)
 	if big and ppm < 0.3 and not WorldData.market.is_empty(): put.call(Vector2(WorldData.market["x"], WorldData.market["z"]), "shop", OPEN_COL, r)
+	for h: Dictionary in Homes.LIST:               # بيتو طوالي، والمعروضة في الخريطة الكبيرة لما تقرّب
+		if Homes.owned(h["id"]): put.call(Vector2(h["x"], h["z"]), "home", LEGEND[2][2], r)
+		elif big and ppm >= 0.12: put.call(Vector2(h["x"], h["z"]), "home", Color("c98a6a"), small)
 	var f := HerdBook.market()
 	if not f.is_empty(): put.call(Vector2(f["x"], f["z"]), "camel", LEGEND[3][2], r)
-	var m := _moto_at()
-	if m != Vector2.INF:                           # لو فوق علامة أهلك: جنبها، عشان الاتنين يبانو
-		for c: Dictionary in WorldData.camps:
-			if c.get("home", false) and absf(m.x - float(c["x"])) * ppm < r * 2.0 and absf(m.y - float(c["z"])) * ppm < r * 2.0: m = Vector2(float(c["x"]) + r * 2.15 / ppm, c["z"])
-		put.call(m, "moto", LEGEND[4][2], r)
+	var all := _parked()
+	var used: Array[Vector2] = []
+	for c: Dictionary in WorldData.camps: if c.get("home", false): used.append(Vector2(c["x"], c["z"]))
+	for k: String in all:                          # لو فوق علامة أهلك أو بعض: جنبها، عشان كلهم يبانو
+		var m: Vector2 = all[k]
+		for u in used: if absf(m.x - u.x) * ppm < r * 2.0 and absf(m.y - u.y) * ppm < r * 2.0: m = Vector2(u.x + r * 2.15 / ppm, u.y)
+		used.append(m)
+		put.call(m, "moto" if k == "moto" else "car", LEGEND[4][2], r)
 
 static func mark(c: CanvasItem, p: Vector2, ic: String, col: Color, r: float) -> void:
 	RoundBtn.disc(c, p, r, Color(0.10, 0.055, 0.03, 0.92), col)

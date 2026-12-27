@@ -12,6 +12,7 @@ var jump_pressed := false
 var mount_pressed := false
 # الموتر
 var gas_on := false
+var hand_on := false
 var brake_on := false
 var horn_on := false
 var on_moto := false
@@ -170,7 +171,7 @@ func _ready() -> void:
 	set_btn = _button("إعدادات", "gear", 62)
 	set_btn.pressed.connect(open_settings)
 	time_btn = _button("راحة", "moon", 62)
-	time_btn.pressed.connect(open_rest)
+	time_btn.pressed.connect(open_rest.bind({}))
 	wallet_btn = _button("المحفظة", "wallet", 62)
 	wallet_btn.pressed.connect(open_life.bind({}))
 	for b: RoundBtn in [set_btn, time_btn, wallet_btn]: b.caption = false; b.visible = false
@@ -308,12 +309,12 @@ func open_settings() -> void:
 	settings.open()
 
 ## الراحة: لازم يكون واقف على رجليهو
-func open_rest() -> void:
+func open_rest(house := {}) -> void:
 	if player.ride or player.on_moto or player.cur_speed() > 0.5: _say("انزل واقيف أول عشان ترتاح"); return
 	let_go()
 	joy = Vector2.ZERO; joy_id = -1; look_ids.clear(); btn_ids.clear()
 	joy_draw.queue_redraw()
-	rest.open()
+	rest.open(house)
 
 ## المعيشة: st = المكان الواقف فيهو، أو {} للمحفظة بس
 func open_life(st: Dictionary) -> void:
@@ -395,10 +396,12 @@ func set_moto(on: bool, m: Motorbike) -> void:
 		_layout()                         # زرار النزول وزرار الأمانة ليهم مكان تاني فوق الموتر
 		if touch: run_btn.visible = not on and map_mode == 0
 		moto_hud.show_for(on and map_mode == 0)
+		joy = Vector2.ZERO; joy_id = -1; joy_draw.queue_redraw()
+		time_btn.icon_name = "wheel" if on else "moon"             # وهو سايق ما بيرتاح: نفس الزرار بيبدّل طريقة التحكم
 	if on: moto_hud.feed(m)
 
 func let_go() -> void:
-	gas_on = false; brake_on = false; horn_on = false
+	gas_on = false; brake_on = false; horn_on = false; hand_on = false
 	_hold = null
 	if quick: quick.close()
 	moto_hud.release()
@@ -455,6 +458,12 @@ func _hit(p: Vector2) -> Control:
 	if needs.visible and needs.get_global_rect().grow(4).has_point(p): return needs
 	return null
 
+const CTL_NAMES := {"arrows": "أسهم", "wheel": "دركسون", "tilt": "ميزان (ميّل التلفون)", "buttons": "جويستيك وبنزين", "stick": "الجويستيك لوحدو"}
+func next_ctl() -> void:
+	var i := GraphicsSettings.CTLS.find(GraphicsSettings.moto_ctl)
+	GraphicsSettings.set_moto_ctl(GraphicsSettings.CTLS[(i + 1) % GraphicsSettings.CTLS.size()])
+	_say("التحكم: " + str(CTL_NAMES[GraphicsSettings.moto_ctl]))
+
 func _press(c: Control, down: bool) -> void:
 	if c is RoundBtn and c != run_btn: (c as RoundBtn).held = down
 	if moto_hud.press(c, down): pass
@@ -473,7 +482,7 @@ func _press(c: Control, down: bool) -> void:
 	elif c == set_btn:
 		if not down: open_settings()      # لما الإصبع يترفع، عشان نفس اللمسة ما تضغط زرار في اللوحة
 	elif c == time_btn:
-		if not down: open_rest()
+		if not down: next_ctl() if on_moto and touch else open_rest()
 	elif c == wallet_btn or c == needs:
 		if not down: open_life({})
 
@@ -502,23 +511,25 @@ func _input(e: InputEvent) -> void:
 				# إصبع على زرار: ما بيحرّك الكاميرا ولا الجويستيك لحدي ما يترفع
 				btn_ids[e.index] = hit
 				_press(hit, true)
-			elif jx < vs.x * 0.42 and e.position.y > vs.y * 0.3 and joy_id == -1:
+			elif on_moto and jx < vs.x * 0.42 and e.position.y > vs.y * 0.3 and moto_hud.grab(e.index, e.position): pass
+			elif jx < vs.x * 0.42 and e.position.y > vs.y * 0.3 and joy_id == -1 and (not on_moto or moto_hud.uses_joy()):
 				# الجويستيك بيظهر مكان الإصبع (بس جوه الشاشة)
 				joy_id = e.index
 				var edge := SAFE_X + JOY_R
 				joy_base = Vector2(clampf(e.position.x, 0.0 if PadLayout.left else edge, vs.x - edge if PadLayout.left else vs.x), clampf(e.position.y, 0, vs.y - SAFE_Y - JOY_R))
 				joy_knob = e.position; joy = Vector2.ZERO
-			elif jx >= vs.x * 0.42 or e.position.y <= vs.y * 0.3:
+			elif jx >= vs.x * 0.42 or e.position.y <= vs.y * 0.3 or (on_moto and not moto_hud.uses_joy()):
 				look_ids[e.index] = [e.position, false]
 		else:
 			if btn_ids.get(e.index) == quick: quick.release(e.position); btn_ids.erase(e.index)
 			elif btn_ids.has(e.index): _press(btn_ids[e.index], false); btn_ids.erase(e.index)
+			moto_hud.let(e.index)
 			if e.index == joy_id: joy_id = -1; joy = Vector2.ZERO
 			look_ids.erase(e.index)
 		joy_draw.queue_redraw()
 	elif e is InputEventScreenDrag:
 		if btn_ids.get(e.index) == quick: quick.move(e.position)
-		if btn_ids.has(e.index): return
+		if btn_ids.has(e.index) or moto_hud.slide(e.index, e.position): return
 		if e.index == joy_id:
 			var d: Vector2 = e.position - joy_base
 			if d.length() > JOY_R * 1.6: joy_base = e.position - d.normalized() * JOY_R * 1.6   # الأساس بيتبع الإصبع لو بعد كتير
@@ -548,6 +559,7 @@ func _apply_look(dt: float) -> void:
 
 func _draw_joy() -> void:
 	if not touch or not started: return
+	if on_moto and not moto_hud.uses_joy(): moto_hud.draw_steer(joy_draw); return
 	var active := joy_id != -1
 	var c := joy_base if active else _joy_rest()
 	var k := joy_knob if active else c
@@ -774,7 +786,7 @@ func _draw_map() -> void:
 		if ppm >= 0.15:
 			for f in W.sports_fields: lab.call(f["name"], f["x"], f["z"], 14)
 			for f in W.facilities:
-				if ppm >= 0.3 or f["kind"] in ["health", "livestock"]: lab.call(f["name"], f["x"], f["z"], 13)
+				if ppm >= 0.3 or f["kind"] in ["health", "livestock", "hq", "police", "prison", "base"]: lab.call(f["name"], f["x"], f["z"], 13)
 		if not W.market.is_empty() and ppm >= 0.15: lab.call(W.market["name"], W.market["x"], W.market["z"], 14)
 	else:
 		for s in W.settle: lab.call(s["name"], s["x"], float(s["z"]) - 6 / maxf(ppm, 0.01), 13)

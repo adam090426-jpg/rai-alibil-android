@@ -87,8 +87,9 @@ func set_t(v: float) -> void: t = maxf(0.0, v); refresh()
 func year_day() -> int: return day % YEAR_DAYS
 func season_day() -> int: return year_day() % SEASON_DAYS + 1
 func is_night() -> bool: return daylight < 0.25
-func clock_text() -> String:
-	var m := int(hour * 60.0) / 10 * 10              # كل 10 دقايق، عشان النص ما يتغيّر كل شوية
+func clock_text() -> String: return text_at(hour)
+static func text_at(h: float) -> String:
+	var m := int(hour_of(h) * 60.0) / 10 * 10        # كل 10 دقايق، عشان النص ما يتغيّر كل شوية
 	return "%d:%02d" % [m / 60, m % 60]
 func date_text() -> String: return "%s • يوم %d" % [SEASONS[season], season_day()]
 func part_text() -> String:

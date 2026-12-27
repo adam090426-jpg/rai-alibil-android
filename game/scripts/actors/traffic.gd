@@ -4,12 +4,13 @@ extends Node3D
 ## الوسايل موجودة حوالين اللاعب بس (العدد حسب مستوى التلفون)، وبتظهر وبتختفي وهي ما باينة.
 ## كل موتر ليهو مشوار حقيقي على شبكة الشوارع (RoadGraph)، وبيسوق باليمين زي السودان.
 
-const MAX := [7, 10, 12, 15]           # السقف لكل الوسايل مع بعض، حسب مستوى التلفون
+const MAX := [8, 12, 15, 18]           # السقف لكل الوسايل مع بعض، حسب مستوى التلفون
 ## الترتيب ده بيتاخد من أولو لحدي السقف: أي مستوى بيشوف كل الأنواع المهمة
-const SLOTS := ["moto", "camel", "karo", "rickshaw", "truck", "moto", "car", "camel", "trike", "moto", "rickshaw", "karo", "truck", "moto", "camel", "car"]
+const SLOTS := ["moto", "camel", "karo", "rickshaw", "truck", "moto", "car", "car", "trike", "rickshaw", "moto", "car", "camel", "karo", "truck", "moto", "car"]
+const CARS := ["pickup", "sedan", "buffalo", "buffalo", "cruiser", "sedan", "cruiser"]
 const COUNTRY := ["camel", "truck", "trike"]      # بيجوا من برّه المدينة وبيرجعوا (دروب الأرياف)
 const NEAR_IN := 45.0                  # أقرب مكان ممكن يظهر فيهو (ورا حيطة أو ورا الكاميرا)
-const NODES_FOR_ONE := 14.0            # كم نقطة شارع (كل 12 م) حوالينا بتستاهل موتر
+const NODES_FOR_ONE := 11.0            # كم نقطة شارع (كل 12 م) حوالينا بتستاهل موتر
 const ROUND := 5.0                     # تدوير اللفّات
 
 var main: Node
@@ -395,7 +396,7 @@ func _work() -> bool:
 					amb.v = 6.0; amb.siren = true
 				return true
 			var b: TrafficBike = TrafficBike.new(_rng.randi()) if kd == "moto" else (TrafficCamel.new(_rng.randi()) if kd == "camel" else TrafficCar.new(_rng.randi(), kd))
-			b.cls = "truck" if kd in ["lorry", "daffar"] else ("car" if kd in ["pickup", "sedan"] else kd)
+			b.cls = "truck" if kd in ["lorry", "daffar"] else ("car" if kd in CARS else kd)
 			b.set_line(_job[2][0], _job[2][1], _job[2][2], 1.0)
 			var bad := b.length() < 80.0 or bikes.any(func(o: TrafficBike) -> bool: return o.flat().distance_to(b.flat()) < 6.0 + (o.half_len + b.half_len) * 1.5)
 			if not _job[4]: for m: float in [0.0, 1.0, 2.5, 4.0, 9.0]: bad = bad or _seen2(b.point(m))      # ما يطلع قدام عينك
@@ -477,7 +478,7 @@ func _spawn(anywhere: bool, cls := "moto") -> void:
 	_job = []
 	var kd := cls
 	if cls == "truck": kd = "lorry" if _rng.randf() < 0.45 else "daffar"
-	elif cls == "car": kd = "pickup" if _rng.randf() < 0.55 else "sedan"
+	elif cls == "car": kd = CARS[_rng.randi() % CARS.size()]
 	if (cls in COUNTRY or (cls == "karo" and _rng.randf() < 0.35)) and not _ring_route.is_empty():
 		var trip := _country_trip(anywhere, cls == "truck")
 		if not trip.is_empty(): _job = [2, trip[0], trip, 0, anywhere, kd]; return
@@ -553,7 +554,7 @@ func _things(c: Vector2) -> Array:
 	var out: Array = []
 	var r := 0.45
 	var vel := Vector2(sin(pl.heading), cos(pl.heading)) * pl.cur_speed()
-	if pl.on_moto: r = 0.8; vel = Vector2(sin(pl.moto.heading()), cos(pl.moto.heading())) * pl.moto.v
+	if pl.on_moto: r = 0.8 if pl.veh == pl.moto else 1.5; vel = Vector2(sin(pl.veh.heading()), cos(pl.veh.heading())) * pl.veh.v
 	elif pl.ride: r = 1.2
 	out.append([c, r, true, vel, null])
 	_herd_age -= 1
@@ -570,7 +571,10 @@ var _herd: Array = []
 var _herd_age := 0
 func _herd_things(c: Vector2, pl: Player) -> void:
 	var out: Array = []
-	if not pl.on_moto: out.append([Vector2(pl.moto.position.x, pl.moto.position.z), 0.8, false, Vector2.ZERO, null])
+	for v in pl.fleet:
+		if pl.on_moto and v == pl.veh: continue
+		if v == pl.moto: out.append([Vector2(v.position.x, v.position.z), 0.8, false, Vector2.ZERO, null]); continue
+		for k: float in [1.4, -1.4]: out.append([Vector2(v.position.x + sin(v.heading()) * k, v.position.z + cos(v.heading()) * k), 1.3, false, Vector2.ZERO, null])
 	for cm in main.herd.camels:
 		if cm != pl.ride and absf(cm.position.x - c.x) < 260.0 and absf(cm.position.z - c.y) < 260.0: out.append([Vector2(cm.position.x, cm.position.z), 1.3, false, Vector2.ZERO, null])
 	for g: Dictionary in main.herd.goats:
@@ -606,9 +610,21 @@ func _cross(b: TrafficBike, o: TrafficBike, f: Vector2) -> bool:
 			if db <= 0.0 and dn > 0.4: _turn_of[key] = ib
 			elif dn <= 0.0 and db > 0.4: _turn_of[key] = io
 			if _turn_of[key] == io: b.gap = minf(b.gap, maxf(db + 0.3, 0.0))
+			else: _body_in_way(b, o)
 			return true
 	_turn_of.erase(key)
 	return o.forward().dot(f) > -0.8 and o.forward().dot(f) < 0.97
+
+## المرور لينا، لكن جسم التاني واقف في دربنا: نقيف قبلو، ما ندخل فيهو (بعد شوية المرور بيبقى ليهو ويطلع)
+func _body_in_way(b: TrafficBike, o: TrafficBike) -> void:
+	var h := o.forward() * o.half_len
+	var c := o.flat()
+	var near := pow((b.wide + o.wide) * 0.6 + 0.15, 2)
+	for k in b.path.size():
+		if b.path[k].distance_squared_to(Geometry2D.get_closest_point_to_segment(b.path[k], c - h, c + h)) > near: continue
+		var d := b.path_s + k * TrafficBike.STEP - b.s - b.half_len
+		if d > 0.0: b.gap = minf(b.gap, maxf(d - 0.4, 0.0))      # لو لامسين خلاص: يطلع
+		return
 
 func _look(b: TrafficBike, things: Array) -> void:
 	var p := b.flat()
@@ -725,12 +741,29 @@ func _look(b: TrafficBike, things: Array) -> void:
 		var clear := Collision.collide(Vector3(n.x, 0, n.y), b.wide + (0.1 if b.half_len < 1.2 else 0.25))
 		var w := (Vector2(clear.x, clear.z) - n).limit_length(1.2)
 		if w.length_squared() > b.nudge_goal.length_squared(): b.nudge_goal = w
+	_spare_player(b, things[0])
 	if b.waiting > 4.0 and not b.blocked_by_player: b.ghost = 3.0        # اتنين وقفوا لبعض
 	if b.blocked_by_player and b.waiting > 1.2 and b.waiting < 1.45 and b.engine and not _horn.playing:
 		_horn.volume_db = -16.0 - p.distance_to(_at_player()) * 0.4
 		_horn.play()
 
 func _at_player() -> Vector2: return Vector2(main.player.pos.x, main.player.pos.z)
+
+## آخر كلمة: الدرب البيمشيهو الجسم فعلاً (مع زحزحة الحيطة) فيهو اللاعب؟ يقيف قبلو مهما كان، ويستنى
+func _spare_player(b: TrafficBike, t: Array) -> void:
+	var far := b.half_len + 1.4 + b.v * 0.5 + b.v * b.v / 7.0
+	if b.flat().distance_to(t[0]) > far + b.wide + 2.0: return
+	var need: float = b.wide + t[1] + 0.15
+	var rate := minf(1.6, 0.25 + b.v * 0.45) / maxf(b.v, 0.6)
+	var m := b.half_len * 0.6
+	while m < far:
+		var w := b.dir_at(b.s + m)
+		var q := b.point(b.s + m) + Vector2(-w.y, w.x) * move_toward(b.side, b.side_goal, rate * maxf(m - b.half_len, 0.0)) + b.nudge
+		if q.distance_to(t[0]) < need:
+			var room := maxf(m - b.half_len - 0.3, 0.0)
+			if room < b.gap: b.gap = room; b.blocked_by_player = true
+			return
+		m += 0.5
 
 ## اللاعب (أو جملو أو موترو) ما بيدخل في موتر ماشي
 func push(p: Vector3, r: float) -> Vector3:

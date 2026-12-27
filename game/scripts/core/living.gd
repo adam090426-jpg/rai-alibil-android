@@ -10,8 +10,8 @@ signal changed
 const START_MONEY := 100
 const LOW := 25.0                        # تحت ده بننبّه مرة واحدة
 const LOG_MAX := 30
-## النقص في ساعة اللعب: [صاحي، نايم، شغال]. الراحة بتزيد في النوم
-const DRAIN := {"food": [4.0, 2.0, 5.0], "water": [6.0, 3.0, 8.0], "rest": [4.0, -12.5, 10.0]}
+## النقص في ساعة اللعب: [صاحي، نايم، شغال، نايم على سريرو]. الراحة بتزيد في النوم
+const DRAIN := {"food": [4.0, 2.0, 5.0, 2.0], "water": [6.0, 3.0, 8.0, 3.0], "rest": [4.0, -12.5, 10.0, -Homes.REST]}
 const NEEDS := {"food": "الأكل", "water": "الموية", "rest": "الراحة"}
 const WARN_TEXT := {"food": "جعت. كُل من دكان، أو عند أهلك", "water": "عطشت. اشرب من زير أو من دكان", "rest": "تعبت. ارتاح شوية من زرار الساعة"}
 ## البيتباع والبيتاكل. bag = بيتشال معاك، وأكتر عدد
@@ -21,11 +21,13 @@ const GOODS := {
 	"zeer": {"name": "موية من الزير", "price": 0, "water": 60.0},
 	"zad": {"name": "زاد للدرب", "price": 8, "bag": 4, "food": 45.0},
 	"jerry": {"name": "موية للدرب", "price": 2, "bag": 3, "water": 50.0},
+	"home_tea": {"name": "شاي من مطبخك", "price": 1, "water": 8.0, "rest": 8.0},
+	"kisra": {"name": "كسرة وملاح من بيتك", "price": 3, "food": 65.0},
 	"asida": {"name": "عصيدة مع أهلك", "price": 0, "food": 70.0},
 	"guest_tea": {"name": "شاي ضيافة", "price": 0, "water": 8.0, "rest": 8.0},
 	"milk": {"name": "لبن", "bag": 6, "food": 20.0, "water": 20.0},
 }
-const SELLS := {"shop": ["ful", "tea", "zeer", "zad", "jerry"], "home": ["asida", "guest_tea", "zeer"], "camp": ["guest_tea", "zeer"]}
+const SELLS := {"shop": ["ful", "tea", "zeer", "zad", "jerry"], "home": ["asida", "guest_tea", "zeer"], "camp": ["guest_tea", "zeer"], "house": ["kisra", "home_tea", "zeer", "jerry"]}
 const MILK_PRICE := 15
 const MILK_WET := 2                      # حلبة الناقة الشاربة
 ## اليومية: مرة في اليوم. قريبة من مصاريف اليوم، عشان النوم والشغل ما يبقو ماكينة قروش
@@ -46,7 +48,10 @@ const CARGO := {
 var main: Node
 var book := HerdBook.new(self)           # دفتر الإبل، وبيعها وشراها
 var gear := Gear.new(self)               # الحاجات البتتشرى بالتوفير، والأمانة الظاهرة
+var homes := Homes.new(self)             # بيوتو والبوفالة
 var search := Neighbour.new(self)        # جمل الجيران الضايع
+var errands := Errands.new(self)         # المشاوير الكبيرة
+var journey := Journey.new(self)         # الوصول السريع
 var here := {}                           # المكان الواقف فيهو: {kind, name, pos} أو {}
 var label := ""                          # كلام زرار الفعل
 var _act := ""
@@ -96,8 +101,12 @@ static func _fix(raw: Dictionary) -> Dictionary:
 	s["milked"] = done
 	s["herd"] = HerdBook.fix(raw.get("herd"))
 	s["gear"] = Gear.fix(raw.get("gear"))
+	s["homes"] = Homes.fix(raw.get("homes"))
 	s["coach"] = Coach.fix(raw.get("coach"))
 	Neighbour.fix(s, raw)
+	s["errand"] = Errands.fix(raw.get("errand"))
+	s["errands"] = int(clampf(SaveGame._num(raw.get("errands"), 0.0), 0.0, 1e7))
+	s["been"] = Journey.fix(raw.get("been"))
 	return s
 
 func money() -> int: return d()["money"]
@@ -118,13 +127,13 @@ func add(n: int, what: String) -> bool:
 	return true
 
 # ------------------------------------------------------------------ الوقت
-## mode: 0 صاحي، 1 نايم، 2 شغال
+## mode: 0 صاحي، 1 نايم، 2 شغال، 3 نايم على سريرو
 func pass_time(h: float, mode := 0) -> void:
 	var s := d()
 	for k: String in NEEDS:
 		var was: float = s[k]
 		s[k] = clampf(was - DRAIN[k][mode] * h, 0.0, 100.0)
-		if mode != 1 and was > LOW and s[k] <= LOW and main: main.hud._say(WARN_TEXT[k])
+		if mode != 1 and mode != 3 and was > LOW and s[k] <= LOW and main: main.hud._say(WARN_TEXT[k])
 	if h > 0.2: changed.emit()
 
 ## بعد قفزة في الساعة (نوم أو يومية)
@@ -144,6 +153,7 @@ func _process(dt: float) -> void:
 	_t = 0.25
 	book.tick()
 	search.tick()
+	journey.tick(0.25)
 	look()
 	gear.tick()
 	if d()["coach"]["on"]: pass                      # الدليل بيقول الكلام ده
@@ -160,7 +170,9 @@ func _here() -> Vector2: return Vector2(main.player.pos.x, main.player.pos.z)
 func look() -> void:
 	var pl: Player = main.player
 	here = {}; _act = ""; label = ""; _naga = -1
-	if at_goal():
+	if errands.there():
+		if pl.cur_speed() < 2.6: _act = "errand"; label = errands.label()
+	elif at_goal():
 		if pl.cur_speed() < 2.0: _act = "deliver"; label = "سلّم الأمانة"
 	elif search.ready():
 		if pl.cur_speed() < 2.6: _act = "return"; label = "سلّم الناقة" if search.female() else "سلّم الجمل"
@@ -175,12 +187,19 @@ func look() -> void:
 		if here.get("kind") == "shop": _act = "open"; label = "خش الدكان"
 		elif here.get("kind") == "cattle": _act = "open"; label = "سوق المواشي"
 		elif _naga >= 0: _act = "milk"; label = "احلب الناقة"
+		elif here.get("kind") == "house" and here["bed"]: _act = "sleep"; label = "نوم"
+		elif here.get("kind") == "house": _act = "open"; label = "بيتك" if here["own"] else "البيت للبيع"
+		elif here.get("kind") == "office": _act = "open"; label = "اسأل عن شغل"
 		elif not here.is_empty(): _act = "open"; label = "أهلك" if here["kind"] == "home" else "سلّم عليهم"
-	main.hud.set_act_label(label, ACT_ICON.get(here.get("kind", ""), "hand") if _act == "open" else {"deliver": "sack", "milk": "milk", "drive": "camel", "return": "camel", "water": "drop"}.get(_act, "hand"))
+	main.hud.set_act_label(label, ACT_ICON.get(here.get("kind", ""), "hand") if _act == "open" else {"deliver": "sack", "errand": "sack", "milk": "milk", "drive": "camel", "return": "camel", "water": "drop", "sleep": "bed"}.get(_act, "hand"))
 
-const ACT_ICON := {"shop": "shop", "home": "home", "cattle": "camel", "camp": "hand"}
+const ACT_ICON := {"shop": "shop", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "hand"}
 
 static func station(p: Vector2) -> Dictionary:
+	var h := Homes.at(p)
+	if not h.is_empty():
+		var own := Homes.owned(h["id"])
+		return {"kind": "house", "name": h["name"], "pos": Vector2(h["x"], h["z"]), "id": h["id"], "own": own, "bed": own and Homes.bed(h).distance_to(p) < 2.3}
 	var shop := _shop(p)
 	if shop != Vector2.INF: return {"kind": "shop", "name": "دكان • " + WorldData.place_name(shop.x, shop.y), "pos": shop}
 	var cattle := HerdBook.market()
@@ -190,7 +209,7 @@ static func station(p: Vector2) -> Dictionary:
 		if p.distance_to(Vector2(c["x"], c["z"])) < (24.0 if home else 30.0): return {"kind": "home" if home else "camp", "name": c["name"], "pos": Vector2(c["x"], c["z"])}
 	for v: Dictionary in WorldData.villages:
 		if p.distance_to(Vector2(v["x"], v["z"])) < 40.0: return {"kind": "camp", "name": v["name"], "pos": Vector2(v["x"], v["z"])}
-	return {}
+	return Errands.office(p)
 
 ## أقرب دكان فاتح قدامك (نفس أبواب ومواعيد الناس الماشين)
 static func _shop(p: Vector2) -> Vector2:
@@ -209,7 +228,7 @@ static func shop_open(e: Walkers.End) -> bool:
 	return People.shop_open(People.seed_of(e.shop.x, e.shop.y), h) if e.shop != Vector2.INF else h > 7.0 and h < 18.5
 
 # ------------------------------------------------------------------ الاختيار السريع (ui/quick_pick.gd)
-const QUICK_ICON := {"ful": "food", "asida": "food", "zad": "food", "tea": "tea", "guest_tea": "tea", "zeer": "drop", "jerry": "drop", "milk": "milk"}
+const QUICK_ICON := {"ful": "food", "asida": "food", "kisra": "food", "home_tea": "tea", "zad": "food", "tea": "tea", "guest_tea": "tea", "zeer": "drop", "jerry": "drop", "milk": "milk"}
 ## الممكن تاكلو أو تشربو هسه: من الشايلو، وبعدو من المكان. [{id, label, side, icon, ok}]
 func quick() -> Array:
 	look()
@@ -221,6 +240,7 @@ func quick() -> Array:
 		if bag(id) > 0: out.append({"id": "use:" + id, "label": {"zad": "كُل من الزاد", "jerry": "اشرب من مويتك", "milk": "اشرب لبن"}[id], "side": "معاك %d" % bag(id), "icon": QUICK_ICON[id], "ok": not _useless(GOODS[id])})
 	for id: String in SELLS.get(here.get("kind", ""), []):
 		var g: Dictionary = GOODS[id]
+		if here["kind"] == "house" and not here["own"]: break
 		if g.has("bag"): continue
 		out.append({"id": "buy:" + id, "label": g["name"], "side": "بلاش" if g["price"] == 0 else "%d جنيه" % g["price"], "icon": QUICK_ICON[id], "ok": not _useless(g) and money() >= g["price"]})
 	if here.get("kind") == "shop" and bag("milk") > 0: out.append({"id": "sell", "label": "بيع اللبن", "side": "%d جنيه" % (bag("milk") * MILK_PRICE), "icon": "wallet", "ok": true})
@@ -243,11 +263,13 @@ func act() -> void:
 	look()                                 # الزرار ممكن يكون قديم بربع ثانية
 	match _act:
 		"deliver": deliver()
+		"errand": errands.act(); look()
 		"milk": milk()
 		"drive": book.start_drive(); look()
 		"water": book.water(); look()
 		"return": search.hand_over(); look()
 		"stay": book.stop_drive(); look()
+		"sleep": main.hud.open_rest(Homes.get_home(here["id"]))
 		"open": main.hud.open_life(here)
 
 ## صفارة النداء (tools/build_whistle_sound.js)
@@ -352,6 +374,7 @@ static func pay_for(m: float) -> int: return roundi((BASE_PAY + PER_KM * m / 100
 
 ## 3 مشاوير بالكتير (قريب، وسط، بعيد) لأماكن حقيقية من الخريطة. بتتغيّر كل 4 ساعات، وبعد كل مشوار
 func offers(st: Dictionary) -> Array:
+	if errands.active(): return []
 	var p: Vector2 = st["pos"]
 	var key := "%d %d %d %d" % [int(WorldClock.t / 4.0), int(d()["jobs"]), roundi(p.x / 40.0), roundi(p.y / 40.0)]
 	if key == _offers_key: return _offers

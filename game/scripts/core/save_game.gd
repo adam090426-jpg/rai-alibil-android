@@ -150,7 +150,10 @@ static func capture(player: Player, guide: NavGuide, extra := {}) -> Dictionary:
 		p["riding"] = {"owner": player.ride.owner_id, "n": _owned(player.herd, player.ride.owner_id).find(player.ride)}
 	s["player"] = p
 	s["clock"] = _r(WorldClock.t)
-	s["moto"] = {"x": _r(player.moto.position.x), "z": _r(player.moto.position.z), "ry": _r(wrapf(player.moto.heading(), -PI, PI)), "on": player.on_moto}
+	s["moto"] = {"x": _r(player.moto.position.x), "z": _r(player.moto.position.z), "ry": _r(wrapf(player.moto.heading(), -PI, PI)), "on": player.on_moto and player.veh == player.moto}
+	var cars := {}
+	for f in player.fleet: if f != player.moto: cars[f.kind] = {"x": _r(f.position.x), "z": _r(f.position.z), "ry": _r(wrapf(f.heading(), -PI, PI)), "on": player.on_moto and player.veh == f}
+	s["cars"] = cars
 	var old := {}                                  # المفاتيح الزيادة لكل جمل (جوع، اسم...)
 	if s.get("camels") is Array:
 		for e: Variant in s["camels"]: if e is Dictionary and _is_num(e.get("n")): old[int(e.get("id", e["n"]))] = e      # id من 0.1.9: الترتيب بيتغيّر مع البيع
@@ -235,11 +238,25 @@ static func restore(main: Node, state: Dictionary) -> bool:
 	if _is_num(mo.get("x")) and _is_num(mo.get("z")):
 		player.moto.place(_play(mo["x"], mo["z"]), wrapf(_num(mo.get("ry"), 0.0), -PI, PI))
 		if mo.get("on") is bool and mo["on"] and player.ride == null:
-			player.moto.place(at, player.heading)
+			player.moto.place(at, player.heading); player.veh = player.moto
 			player.near_moto = true
 			player.toggle_mount()
 			player.mount_t = 0.0; player._mt_t = 1.0; player.ride_k = 1.0
 	else: player.park_moto(at, player.heading)
+	# العربيات. الحفظات القديمة ما فيها: اللاندكروزر بتجي جنبو
+	var cars := _dict(state.get("cars"))
+	for k: String in Car.SPECS:
+		var c := _dict(cars.get(k))
+		if not _is_num(c.get("x")) or not _is_num(c.get("z")):
+			if k == "cruiser": player.park_car(k, at)
+			else: player.drop_car(k)
+			continue
+		var f := player.give_car(k, _play(c["x"], c["z"]), wrapf(_num(c.get("ry"), 0.0), -PI, PI))
+		if c.get("on") is bool and c["on"] and player.ride == null and not player.on_moto:
+			f.place(at, player.heading)
+			player.veh = f; player.near_moto = true; player.toggle_mount()
+			player.mount_t = 0.0; player._mt_t = 1.0; player.ride_k = 1.0
+	if main.get("life") != null: main.life.homes.refresh()
 	# الكاميرا وراهو طوالي (ما تطير من بعيد)
 	var d := player.dist * (1.45 if player.ride else 1.0)
 	var cp := player.pos + Vector3(sin(player.yaw) * cos(player.pitch) * d, (3.0 if player.ride else 1.6) + sin(player.pitch) * d, cos(player.yaw) * cos(player.pitch) * d)
