@@ -1,0 +1,154 @@
+{
+ "_note": "الشخصيات المعروفة وكلامهم. كلهم من خيال اللعبة. الشرح في docs/TALK_GUIDE_AR.md. بعد أي تعديل شغّل: godot --headless --path game res://scripts/core/talk_test.tscn -- --talktest",
+ "people": {
+  "um": {
+   "name": "حاجة آمنة", "who": "أمك", "call": "كلّم أمك",
+   "camp": "home", "at": [4.6, -3.7], "look_at": [0, 0], "hours": [5.6, 21.5],
+   "model": "amna", "body": "womanSit", "color": "2f6f92", "mat": true,
+   "talks": [
+    {"if": {"none": ["met_um"]}, "go": "hello"},
+    {"if": {"flags": {"zad": "promised"}, "bag": {"zad": 1}}, "go": "has_zad"},
+    {"if": {"flags": {"bashir": "promised"}, "none": ["um_bashir"]}, "go": "about_promise"},
+    {"if": {"flags": {"bashir": "refused"}, "none": ["um_bashir"]}, "go": "about_refuse"},
+    {"if": {"flags": {"bashir": "taught"}, "none": ["um_proud"]}, "go": "proud"},
+    {"if": {"buddy": "with", "none": ["um_with"]}, "go": "with_him"},
+    {"if": {"none": ["zad"]}, "go": "need_zad"},
+    {"if": {"flags": {"zad": "promised"}, "days": {"zad": 3}}, "go": "where_zad"},
+    {"if": {"flags": {"zad": "promised"}}, "go": "wait_zad"},
+    {"if": {"flags": {"zad": "refused"}, "days": {"zad": 1}}, "go": "need_zad"},
+    {"if": {"trust": 4}, "go": "warm"},
+    {"go": "plain"}
+   ],
+   "nodes": {
+    "hello": {"set": {"met_um": "yes"}, "say": "حبابك يا ولدي. تعال أقعد جنبي، الشاي قرّب يجهز.", "answers": [
+     {"text": "كيفك يا يمة؟", "go": "need_zad"},
+     {"text": "مستعجل يا يمة، بجيك راجع"}
+    ]},
+    "need_zad": {"say": "الحمد لله، طيبين. بس الزاد قرّب يكمل، والسوق بعيد عليّ. بتقدر تجيب لينا زاد من الدكان؟", "answers": [
+     {"text": "بجيبو ليك يا يمة", "set": {"zad": "promised"}, "trust": {"um": 1}, "go": "promise"},
+     {"text": "هسه ما بقدر", "set": {"zad": "refused"}, "go": "cannot"}
+    ]},
+    "promise": {"say": "الله يرضى عليك. ما تستعجل، لما تمشي على السوق بس."},
+    "cannot": {"say": "ما مشكلة يا ولدي. الله يسهّل أمرك."},
+    "has_zad": {"say": "شايفة معاك زاد في الشيلة. ده لينا؟", "answers": [
+     {"text": "أيوه، جبتو ليك", "take": {"zad": 1}, "set": {"zad": "done"}, "trust": {"um": 2}, "give": {"milk": 1}, "go": "thanks"},
+     {"text": "لا، ده زادي للدرب", "go": "keep"}
+    ]},
+    "thanks": {"say": "الله يبارك فيك يا ولدي. قلت وعملت. شيل اللبن ده معاك في الدرب."},
+    "keep": {"say": "خليهو معاك. درب السفر محتاج زاد. وأنا مستنياك."},
+    "where_zad": {"say": "الزاد لسه ما جا يا ولدي. نسيت كلامك معاي؟", "answers": [
+     {"text": "ما نسيت، بجيبو", "set": {"zad": "promised"}, "go": "wait_zad"},
+     {"text": "اعذريني، ما حأقدر", "set": {"zad": "refused"}, "trust": {"um": -1}, "go": "cannot"}
+    ]},
+    "wait_zad": {"say": "مستنية الزاد من الدكان يا ولدي. امشي بالسلامة وارجع بالسلامة."},
+    "about_promise": {"say": "بشير فرحان شديد. قال لي انت حتعلّمو سواقة الإبل. كلامك ده جد؟", "answers": [
+     {"text": "جد يا يمة، بعلّمو", "set": {"um_bashir": "sure"}, "trust": {"um": 1}, "go": "glad"},
+     {"text": "قلتو ليهو ساكت", "set": {"um_bashir": "joke", "bashir": "refused"}, "trust": {"um": -1, "bashir": -1}, "go": "careful"}
+    ]},
+    "glad": {"say": "كلامك ده فرّحني. أخوك بيشوف فيك كل شي."},
+    "careful": {"say": "الولد بيصدّق كلامك. ما توعدو بحاجة وانت ما بتعملها."},
+    "about_refuse": {"say": "بشير زعلان الليلة. قال انت أبيت تعلّمو الإبل.", "answers": [
+     {"text": "بمشي أراضيهو", "set": {"um_bashir": "fix"}, "trust": {"um": 1}, "go": "go_him"},
+     {"text": "لسه صغير عليها يا يمة", "set": {"um_bashir": "small"}, "go": "was_small"}
+    ]},
+    "go_him": {"say": "هو واقف قدام النار. كلمة واحدة منك بتكفيهو."},
+    "was_small": {"say": "انت برضو كنت صغير يوم مسكت أول جمل. فكّر فيها."},
+    "proud": {"set": {"um_proud": "yes"}, "say": "بشير من يومها ما عندو كلام غير الإبل. الله يخليك ليهو.", "answers": [
+     {"text": "شاطر، بيتعلم سريع", "trust": {"um": 1, "bashir": 1}},
+     {"text": "لسه قدامو كتير"}
+    ]},
+    "with_him": {"set": {"um_with": "yes"}, "say": "بشير ماشي معاك الليلة؟ خلّي بالك منو يا ولدي، وما تتأخرو بالليل.", "answers": [
+     {"text": "في عيوني يا يمة", "trust": {"um": 1}},
+     {"text": "بنرجع قبل المغرب"}
+    ]},
+    "warm": {"say": "نوّرت أهلك يا ولدي. من يوم وقفت معانا وأنا قلبي مطمّن. ماشي وين الليلة؟", "answers": [
+     {"text": "ماشي مع الإبل", "go": "camels"},
+     {"text": "ماشي السوق", "go": "market"}
+    ]},
+    "plain": {"say": "حبابك يا ولدي. ماشي وين الليلة؟", "answers": [
+     {"text": "ماشي مع الإبل", "go": "camels"},
+     {"text": "ماشي السوق", "go": "market"}
+    ]},
+    "camels": {"say": "خلّي بالك منها، واسقيها قبل ما تبعد من الموية."},
+    "market": {"say": "سلّم على الناس هناك. وما ترجع بالليل في الخلا براك."}
+   }
+  },
+  "bashir": {
+   "name": "بشير", "who": "أخوك الصغير", "call": "كلّم بشير",
+   "camp": "home", "at": [-4.2, 3.6], "look_at": [6, 8], "hours": [5.8, 20.6],
+   "model": "bashir", "scale": 0.97,
+   "talks": [
+    {"if": {"buddy": "with", "herd": true}, "go": "with_herd"},
+    {"if": {"buddy": "with"}, "go": "with"},
+    {"if": {"buddy": "guard", "herd": true}, "go": "guard_herd"},
+    {"if": {"buddy": "guard"}, "go": "guard"},
+    {"if": {"none": ["bashir"]}, "go": "ask"},
+    {"if": {"flags": {"bashir": "promised"}, "days": {"bashir": 1}}, "go": "ready"},
+    {"if": {"flags": {"bashir": "promised"}}, "go": "tomorrow"},
+    {"if": {"flags": {"bashir": "refused"}}, "go": "upset"},
+    {"if": {"flags": {"bashir": "taught"}, "days": {"bashir": 1}, "none": ["gift"]}, "go": "gift"},
+    {"if": {"flags": {"lesson": "front"}}, "go": "did_front"},
+    {"go": "did_names"}
+   ],
+   "nodes": {
+    "ask": {"say": "كنت وين؟ أنا مع الغنم من بدري. عايز أتعلّم سواقة الإبل زيك. بتعلّمني؟", "answers": [
+     {"text": "بعلّمك، بكرة نبدا", "set": {"bashir": "promised"}, "trust": {"bashir": 2}, "go": "happy"},
+     {"text": "لسه صغير عليها", "set": {"bashir": "refused"}, "trust": {"bashir": -1}, "go": "grown"},
+     {"text": "نتكلم بعدين"}
+    ]},
+    "happy": {"say": "والله؟ بكرة من الفجر بتلقاني هنا. ما تنسى!"},
+    "grown": {"say": "كل مرة تقول كده. أنا كبرت، وانت ما شايف."},
+    "tomorrow": {"say": "اتفقنا بكرة. أنا جاهز من هسه."},
+    "ready": {"say": "بكرة جات وأنا جاهز. نبدا من وين؟", "answers": [
+     {"text": "ما تجي الجمل من وراهو", "set": {"bashir": "taught", "lesson": "front"}, "trust": {"bashir": 2}, "go": "learn_front"},
+     {"text": "أحفظ اسم كل واحد فيهم", "set": {"bashir": "taught", "lesson": "names"}, "trust": {"bashir": 2}, "go": "learn_names"},
+     {"text": "الليلة مشغول، بكرة", "set": {"bashir": "promised"}, "trust": {"bashir": -1}, "go": "again"}
+    ]},
+    "learn_front": {"say": "يعني أجيهو من قدام وبالراحة، عشان يشوفني. فهمت."},
+    "learn_names": {"say": "كلهم؟ خلاص، بحفظهم واحد واحد قبل المغرب."},
+    "again": {"say": "تاني بكرة؟ طيب... بستناك."},
+    "upset": {"say": "داير مني شنو؟ مش قلت أنا صغير؟", "answers": [
+     {"text": "معليش. بكرة بعلّمك", "set": {"bashir": "promised"}, "trust": {"bashir": 2}, "go": "peace"},
+     {"text": "ولا شي"}
+    ]},
+    "peace": {"say": "جد؟ خلاص، ما زعلان. بكرة من بدري!"},
+    "gift": {"set": {"gift": "yes"}, "say": "عبّيت ليك موية للدرب. انت علّمتني، وأنا ما بنسى.", "answers": [
+     {"text": "تسلم يا بشير", "give": {"jerry": 1}, "trust": {"bashir": 1}}
+    ]},
+    "did_front": {"say": "الليلة جيت الجمل الكبير من قدام، زي ما قلت لي. وما نفر مني!", "answers": [
+     {"text": "تعال معاي", "do": "follow", "go": "coming"},
+     {"text": "شاطر. نتكلم بعدين"}
+    ]},
+    "did_names": {"say": "حفظت أسامي الإبل كلها. في واحد بس لسه بيلخبطني.", "answers": [
+     {"text": "تعال معاي", "do": "follow", "go": "coming"},
+     {"text": "شاطر. نتكلم بعدين"}
+    ]},
+    "coming": {"say": "يلا! انت قدّام وأنا وراك."},
+    "with": {"say": "أنا معاك. نمشي وين؟", "answers": [
+     {"text": "أستناني هنا", "do": "guard", "go": "waiting"},
+     {"text": "أمشي البيت", "do": "home", "go": "leaving"},
+     {"text": "خلّيك معاي"}
+    ]},
+    "with_herd": {"say": "الإبل واقفة، وأنا معاك. نعمل شنو؟", "answers": [
+     {"text": "احرس الإبل هنا", "do": "guard", "go": "guarding"},
+     {"text": "سوق الإبل البيت", "do": "home", "go": "driving"},
+     {"text": "خلّيك معاي"}
+    ]},
+    "guard": {"say": "مستنيك من بدري. نمشي؟", "answers": [
+     {"text": "تعال معاي", "do": "follow", "go": "coming"},
+     {"text": "أمشي البيت", "do": "home", "go": "leaving"},
+     {"text": "أستنى شوية"}
+    ]},
+    "guard_herd": {"say": "الإبل كلها قدام عيوني، ما فارقتها.", "answers": [
+     {"text": "تعال معاي", "do": "follow", "go": "coming"},
+     {"text": "سوق الإبل البيت", "do": "home", "go": "driving"},
+     {"text": "تمام، واصل"}
+    ]},
+    "waiting": {"say": "طيب. لو المغرب جا وانت بعيد، برجع لي أمي."},
+    "guarding": {"say": "ما تشيل هم. ولو المغرب جا وانت بعيد، بسوقهم البيت براي."},
+    "driving": {"say": "حاضر. بوصّلهم المراح واحد واحد."},
+    "leaving": {"say": "طيب. بقول لي أمي إنك جاي."}
+   }
+  }
+ }
+}

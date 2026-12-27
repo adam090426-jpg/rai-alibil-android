@@ -30,6 +30,7 @@ var _bi := {}                         # اسم العظمة → رقمها
 var _rest := {}                       # رقم العظمة → دوران الراحة
 var phase := 0.0                      # 0..1 دورة الخطوة
 var _v := 0.0                         # السرعة الحالية بعد النعومة (م/ث)
+var _g := 0.0                         # نفسها بمقياس الجمل الحقيقي (شكل المشية، شوف Pace)
 
 # --- الإجرائي القديم (احتياط)
 var body: MeshInstance3D
@@ -159,15 +160,19 @@ func step(dt: float, v: float) -> void:
 	_v = lerpf(_v, v, 1.0 - exp(-dt * 6.0))
 	if _rest_step(dt): return
 	var sp := _v
-	var freq := (0.55 + 0.12 * sp) * freq_k                         # خطوات/ث: 0.7 مشي، 1.05 خبب، 2 جري
+	# الراكب والمسوق أسرع من الجمل الحقيقي بـ Pace.K: شكل المشية من السرعة الأصلية (g)، والزيادة بتتقسم بين خطوة أسرع وخطوة أطول
+	var pk := lerpf(1.0, Pace.K, _ss(1.5, 2.0 * Pace.K, sp))
+	var g := sp / pk
+	_g = g
+	var pg := _ss(5.5, 8.5, g)                           # رهوان → عدو
+	var freq := (0.55 + 0.12 * g) * freq_k * pow(pk, lerpf(0.95, 0.3, pg))      # خطوات/ث: 0.7 مشي، 1.05 خبب، 2 جري
 	if sp > 0.05: phase = fposmod(phase + dt * freq, 1.0)
 	gait = clampf(sp / 1.25, 0.0, 1.0)                   # 0 واقف → 1 ماشي (للإجرائي والراكب)
 	if not skel:
 		bob = phase * TAU * 2.0
-		animate_gait(phase * TAU, gait * 0.6 + clampf((sp - 2.0) / 8.0, 0, 0.5))
+		animate_gait(phase * TAU, gait * 0.6 + clampf((g - 2.0) / 8.0, 0, 0.5))
 		return
-	var wp := _ss(2.2, 3.6, sp)                          # مشي → رهوان
-	var pg := _ss(5.5, 8.5, sp)                          # رهوان → عدو
+	var wp := _ss(2.2, 3.6, g)                          # مشي → رهوان
 	var duty := lerpf(lerpf(0.66, 0.5, wp), 0.36, pg)
 	var stance_d := sp * duty / maxf(freq, 0.01)         # المسافة اللي الرجل بتمشيها على الأرض
 	var amp := clampf(asin(clampf(stance_d / (2.0 * leg_len), 0.0, 0.95)), 0.0, 0.62) * gait

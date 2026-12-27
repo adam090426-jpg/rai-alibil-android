@@ -104,15 +104,15 @@ func _drive() -> void:
 	var a := here()
 	# مشية سفر في الخلا، وبعدها عدو
 	var open := PackedVector2Array([a, a + Vector2(-60, 25), a + Vector2(-140, -10), a + Vector2(-210, 40)])
-	var r := ride(open, 4.0)
+	var r := ride(open, 4.0 * Pace.K)
 	print("  open, trot: ", r)
 	ok("they leave the pen and walk behind", r["n"] == 5 and r["inside"] == 0 and herd.drive.members.all(func(m: HerdDrive.Member) -> bool: return m.join == null and xz(m.c).distance_to(here()) < 24.0), str(herd.drive.members.map(func(m: HerdDrive.Member) -> int: return roundi(xz(m.c).distance_to(here())))))
 	pl.set_process(false)
 	view(Vector3(here().x, WorldData.get_height(here().x, here().y), here().y), 2.6, 17.0, 6.0); await shot("walk")
 	var b := here()
-	r = ride(PackedVector2Array([b, b + Vector2(-150, 90), b + Vector2(-330, 60)]), 11.8)
+	r = ride(PackedVector2Array([b, b + Vector2(-150, 90), b + Vector2(-330, 60)]), 11.8 * Pace.K)
 	print("  open, gallop: ", r)
-	ok("they keep up at a gallop", r["n"] == 5 and r["top"] < 16.0 and herd.drive.members.all(func(m: HerdDrive.Member) -> bool: return xz(m.c).distance_to(here()) < 24.0))
+	ok("they keep up at a gallop", r["n"] == 5 and r["top"] < 16.0 * Pace.K and herd.drive.members.all(func(m: HerdDrive.Member) -> bool: return xz(m.c).distance_to(here()) < 24.0))
 	ok("never inside each other", r["over"] == 0, str(r))
 	# من أهلك لي سوق المواشي بالشوارع
 	var f := HerdBook.market()

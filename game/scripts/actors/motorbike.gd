@@ -5,30 +5,30 @@ extends Node3D
 ## Player بيناديها: drive() كل فريم وهو راكب، و idle() وهو واقف.
 
 const GLB := "res://assets/vehicles/gn125/GN125.glb"
-## صاحب اللعبة طلب 20% فوق المواصفات. كل السرعات والتسارع بتتضرب فيها.
-const BOOST := 1.2
-const ROAD := 28.0 * BOOST        # الطرق الكبيرة ≈ 121 كم/س
-const TRACK := 22.0 * BOOST       # دروب الأطراف وشوارع المدينة ≈ 95
-const OPEN := 15.0 * BOOST        # الخلا ≈ 65
-const LANE := 10.0 * BOOST        # الأزقة ≈ 43
+## صاحب اللعبة طلب 20% فوق المواصفات، وبعدها 65% زيادة (Pace.K). كل السرعات والتسارع بتتضرب فيها.
+const BOOST := 1.2 * Pace.K
+const ROAD := 28.0 * BOOST        # الطرق الكبيرة ≈ 200 كم/س
+const TRACK := 22.0 * BOOST       # دروب الأطراف وشوارع المدينة ≈ 157
+const OPEN := 15.0 * BOOST        # الخلا ≈ 107
+const LANE := 10.0 * BOOST        # الأزقة ≈ 71
 const SAND := 7.0 * BOOST         # بطن الخور والحفير (ما في المواصفات)
 const REVERSE := 1.5 * BOOST
-const LOW_MAX := 12.0             # السرعة الواطية: أول 3 غيارات ≈ 43 كم/س
+const LOW_MAX := 12.0 * Pace.K    # السرعة الواطية: أول 3 غيارات ≈ 71 كم/س
 const KINDS := {"arterial": ROAD, "connector": ROAD, "outskirt_track": TRACK, "town_street": TRACK, "lane": LANE, "cross_lane": LANE}
 const ACCEL_START := 4.0 * BOOST
 const ACCEL_TOP := 0.8 * BOOST
 const BRAKE := 9.0 * BOOST
-const COAST := 1.5
-const DRAG := 6.0                 # لما الأرض تبقى أبطأ من سرعتك (طلعت من الشارع للتراب)
+const COAST := 1.5 * Pace.K
+const DRAG := 6.0 * Pace.K                 # لما الأرض تبقى أبطأ من سرعتك (طلعت من الشارع للتراب)
 const WHEELBASE := 1.28
 const STEER_SLOW := deg_to_rad(32.0)
 const STEER_FAST := deg_to_rad(5.0)
 const LEAN_MAX := deg_to_rad(34.0)
-const TURN_G := 9.81 * 0.625 * 1.55   # م/ث² على الجنب (ميلان 32° الحقيقي × 1.55 عشان اللعب يبقى أسهل)
+const TURN_G := 9.81 * 0.625 * 1.55 * Pace.K   # م/ث² على الجنب (ميلان 32° الحقيقي × 1.55 عشان اللعب يبقى أسهل)
 const WHEEL_R := 0.295
 ## GN125 الحقيقي: نسب الغيارات، والتخفيض الأول × الجنزير
 const GEARS := [3.0, 1.857, 1.368, 1.095, 0.913]
-const FINAL := 3.47 * 2.93 / BOOST      # أطول 20% عشان السرعة الجديدة تطلع بنفس لفات المكنة
+const FINAL := 3.47 * 2.93 / BOOST      # أطول بنفس الزيادة عشان السرعة الجديدة تطلع بنفس لفات المكنة
 const IDLE_RPM := 1400.0
 const UP_RPM := 8200.0
 const DOWN_RPM := 4300.0
@@ -256,14 +256,14 @@ func _slide(dt: float) -> void:
 	hold = lerpf(hold, GRIP["wet"], WorldClock.wet * 0.7)
 	hold = lerpf(hold, GRIP["hand"], hand)
 	slip = clampf((slip - _omega * dt) * exp(-hold * dt), -0.75, 0.75) if absf(v) > 1.0 else 0.0
-	if v > 0.0: v = maxf(0.0, v - (absf(sin(slip)) * 7.0 + hand * 5.5) * dt)
+	if v > 0.0: v = maxf(0.0, v - (absf(sin(slip)) * 7.0 + hand * 5.5) * Pace.K * dt)
 
 func _speed(dt: float, gas: float, brake: float) -> void:
 	var here := _limit()
 	# طلعت من الشارع: مهلة قصيرة، وبعدها بيهدا بالراحة
 	_road_t = 0.0 if here >= limit else _road_t + dt
-	if here > limit: limit = move_toward(limit, here, dt * 25.0)
-	elif _road_t > 0.35: limit = move_toward(limit, here, dt * 14.0)
+	if here > limit: limit = move_toward(limit, here, dt * 25.0 * Pace.K)
+	elif _road_t > 0.35: limit = move_toward(limit, here, dt * 14.0 * Pace.K)
 	_dusty = lerpf(_dusty, 0.7 if here >= ROAD else 1.0, minf(1.0, dt * 3.0))
 	var top := limit if high else minf(limit, LOW_MAX)
 	var want := top * gas
@@ -355,10 +355,11 @@ func shove(p: Vector3, r: float) -> Vector3:
 ## الغنم بتجري من قدام الموتر
 func _scatter_goats(dt: float) -> void:
 	if absf(v) < 1.5: return
+	var see := 7.0 + maxf(0.0, absf(v) - 20.0) * 0.3
 	for g in herd.goats:
 		var n: Node3D = g["node"]
 		var d := Vector3(n.position.x - position.x, 0, n.position.z - position.z)
-		if absf(d.x) > 7.0 or absf(d.z) > 7.0: continue
+		if absf(d.x) > see or absf(d.z) > see: continue
 		var ahead := d.dot(forward())
 		var out := d - forward() * ahead
 		if ahead < -1.0 or out.length() > 2.6: continue

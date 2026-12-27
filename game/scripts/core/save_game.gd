@@ -1,6 +1,8 @@
 class_name SaveGame
 extends RefCounted
-## حفظ اللعبة (كلو static). ملف JSON واحد: user://save.json، ومعاهو نسخة احتياط save.json.bak.
+## حفظ اللعبة (كلو static). كل رحلة في خانة براها، ملف JSON واحد لكل خانة ومعاهو نسخة احتياط .bak:
+##   الخانة 1 = user://save.json (نفس ملف النسخ القديمة، عشان رحلة زمان ما تضيع) ، 2 = save_2.json ، 3 = save_3.json ...
+##   slot = الخانة الشغالة. شاشة البداية بس البتغيّرها (قبل begin/resume)، والحفظ التلقائي بيكتب فيها هي وبس.
 ##   capture (من اللعبة) → write (للملف) ... read (من الملف) → restore (في اللعبة)
 ## أي مفتاح ما بنعرفو (جوع، عطش، قروش، مهمات) بيفضل زي ما هو لما نحفظ تاني: شوف session.
 ## في الاختبارات (DebugShot.args ما فاضية) الملف الحقيقي ما بيتقري ولا بيتكتب: غيّر path أو استعمل --savepath=user://x.json
@@ -10,26 +12,39 @@ const DEFAULT_PATH := "user://save.json"
 const MAX_BYTES := 4000000
 const EVERY := 30.0
 
-static var path := DEFAULT_PATH
+const SLOTS := 4                         # كم رحلة بتتحفظ
+
+static var path := DEFAULT_PATH         # ملف الخانة 1، والباقيات اسمهن منو
+static var slot := 1
 static var play_time := 0.0             # ثواني اللعب
 ## آخر حالة اترجعت أو اتحفظت: منها بنشيل المفاتيح الزيادة. للجديد: SaveGame.session["money"] = 5 بيتحفظ براهو
 static var session := {}
 static var _task := -1
 
 # ------------------------------------------------------------------ الملف
-static func file_path() -> String: return str(DebugShot.args.get("savepath", path))
+static func _base() -> String: return str(DebugShot.args.get("savepath", path))
+static func file_path(n := slot) -> String: return _base() if n <= 1 else "%s_%d.json" % [_base().trim_suffix(".json"), n]
 
 ## اختبار شغال والمسار هو الحقيقي: ما نلمسو
-static func _blocked() -> bool: return not DebugShot.args.is_empty() and file_path() == DEFAULT_PATH
+static func _blocked() -> bool: return not DebugShot.args.is_empty() and _base() == DEFAULT_PATH
 
-static func exists() -> bool: return not read().is_empty()
+static func exists(n := slot) -> bool: return not read(n).is_empty()
 
 ## الحفظة السليمة: الملف الأساسي، ولو خربان الاحتياط، ولو الاتنين خربانين {}
-static func read() -> Dictionary:
+static func read(n := slot) -> Dictionary:
 	if _blocked(): return {}
 	flush()
-	var s := _load(file_path())
-	return s if not s.is_empty() else _load(file_path() + ".bak")
+	var s := _load(file_path(n))
+	return s if not s.is_empty() else _load(file_path(n) + ".bak")
+
+## مسح رحلة (بعد ما اللاعب يأكّد). ملفات الخانة دي بس
+static func erase(n: int) -> bool:
+	if _blocked(): return false
+	flush()
+	var ok := true
+	for x: String in [".tmp", ".bak", ""]:          # الأساسي آخر حاجة: لو وقفت في النص الرحلة لسه موجودة
+		if FileAccess.file_exists(file_path(n) + x): ok = DirAccess.remove_absolute(file_path(n) + x) == OK and ok
+	return ok
 
 ## يكتب فوراً (وبينتظر). false = ما اتكتب، والحفظة القديمة زي ما هي
 static func write(state: Dictionary) -> bool:
@@ -105,15 +120,22 @@ static func _str(v: Variant) -> String: return v if v is String else ""
 static func _r(v: float) -> float: return snappedf(v, 0.001)
 
 # ------------------------------------------------------------------ لزرار «كمّل»
-## {} لو ما في حفظة. غير كده: place, play_time (ث), play_text, date, character, start, camels, riding
-static func summary() -> Dictionary:
-	var s := read()
+## كل الخانات بالترتيب (الخانة 1 أول)، والفاضية {}
+static func journeys() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for n in range(1, SLOTS + 1): out.append(summary(n))
+	return out
+
+## {} لو ما في حفظة. غير كده: slot, place, play_time (ث), play_text, date, unix, character, start, camels, money (-1 = ما معروفة), riding
+static func summary(n := slot) -> Dictionary:
+	var s := read(n)
 	if s.is_empty(): return {}
 	var p := _dict(s.get("player"))
 	var t := maxf(0.0, _num(s.get("play_time"), 0.0))
 	var m := int(minf(t, 3.6e8) / 60.0)
 	var cams: Variant = s.get("camels")
 	return {
+		"slot": n, "unix": _num(s.get("saved_unix"), 0.0), "money": int(_num(_dict(s.get("life")).get("money"), -1.0)),
 		"place": _str(s.get("place")), "play_time": t,
 		"play_text": "%d د" % m if m < 60 else "%d س %d د" % [m / 60, m % 60],
 		"date": _str(s.get("saved_at")).left(16), "character": _str(s.get("character")), "start": _str(s.get("start")),
@@ -203,6 +225,7 @@ static func restore(main: Node, state: Dictionary) -> bool:
 		main.world.load_around(at)
 	# الإبل (المافي منها في العالم بنتجاهلو، وما بنزيد ولا بننقص)
 	herd.stop_calls(); herd.end_drive(); herd.end_water(); herd.drank.clear()
+	if main.get("life") != null: main.life.buddy.sync()
 	if main.get("life") != null: main.life.book.sync(); main.life.search.sync()             # البيع والشرا: نفس الإبل ونفس الترتيب وقت الحفظ
 	var mine := _owned(herd, "player")
 	if state.get("camels") is Array:

@@ -42,6 +42,7 @@ var time_btn: RoundBtn     # الراحة والنوم
 var rest: RestPanel
 var life: Living            # القروش والمعيشة (main.gd بيوصّلها)
 var life_panel: LifePanel
+var talk_panel: TalkPanel
 var wallet_btn: RoundBtn   # المحفظة والإبل
 var stats: Control         # القروش والساعة والفصل وعدد الإبل، فوق يمين (رسم بس)
 var needs: Control         # الأكل والموية والراحة، تحت الخريطة
@@ -190,6 +191,8 @@ func _ready() -> void:
 	root.add_child(rest)
 	life_panel = LifePanel.new(self)
 	root.add_child(life_panel)
+	talk_panel = TalkPanel.new(self)
+	root.add_child(talk_panel)
 	pad = PadEditor.new(self)
 	root.add_child(pad)
 	settings.teach.connect(func() -> void:
@@ -324,6 +327,13 @@ func open_life(st: Dictionary) -> void:
 	life_panel.life = life
 	life_panel.open(st)
 
+## الكلام مع شخصية معروفة (data/people.json)
+func open_talk(id: String) -> void:
+	let_go()
+	joy = Vector2.ZERO; joy_id = -1; look_ids.clear(); btn_ids.clear()
+	joy_draw.queue_redraw()
+	talk_panel.open(life.talk, id)
+
 func set_act_label(t: String, ic := "hand") -> void:
 	act_btn.text = t + ("" if touch or t == "" else " F")
 	act_btn.icon_name = ic
@@ -372,6 +382,7 @@ func go_back() -> void:
 	if settings.visible: settings.close(); return
 	if rest.visible: rest.close(); return
 	if life_panel.visible: life_panel.close(); return
+	if talk_panel.visible: talk_panel.close(); return
 	if map_mode == 1: close_map(); return
 	if not started and menu.back(): return
 	if not started or _back_t > 0.0: get_tree().quit(); return
@@ -487,7 +498,7 @@ func _press(c: Control, down: bool) -> void:
 		if not down: open_life({})
 
 func _input(e: InputEvent) -> void:
-	if not started or settings.visible or rest.visible or life_panel.visible or pad.visible: return
+	if not started or settings.visible or rest.visible or life_panel.visible or talk_panel.visible or pad.visible: return
 	if map_mode == 1:
 		if e is InputEventScreenTouch: big.pointer(e.index, e.position, 1 if e.pressed else -1)
 		elif e is InputEventScreenDrag: big.pointer(e.index, e.position, 0)

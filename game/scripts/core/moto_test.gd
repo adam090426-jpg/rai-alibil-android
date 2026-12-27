@@ -65,7 +65,7 @@ func _straight(kinds: Array) -> Array:
 	return best
 
 func _checks() -> void:
-	ok("20% over the spec sheet", is_equal_approx(Motorbike.ROAD, 33.6) and is_equal_approx(Motorbike.TRACK, 26.4) and is_equal_approx(Motorbike.OPEN, 18.0) and is_equal_approx(Motorbike.LANE, 12.0))
+	ok("20% over the spec sheet, then 65% more", is_equal_approx(Motorbike.ROAD, 33.6 * 1.65) and is_equal_approx(Motorbike.TRACK, 26.4 * 1.65) and is_equal_approx(Motorbike.OPEN, 18.0 * 1.65) and is_equal_approx(Motorbike.LANE, 12.0 * 1.65))
 	# الأرض المحسوبة في خيط تاني = نفس الأرض بالظبط
 	var same := true
 	for tk: Vector2i in [Vector2i(3, 4), Vector2i(5, 6), Vector2i(8, 9)]:
@@ -97,7 +97,7 @@ func _checks() -> void:
 		hud.joy = Vector2(clampf(-angle_difference(m.heading(), want) * 4.0, -1, 1), 0)
 		return Vector2(m.position.x, m.position.z).distance_to(end) < 20.0)
 	print("main road: 0-60 km/h in %.1f s, reached %.0f km/h after %.1f s and %.0f m, gear %d, peak %.0f rpm" % [box["t60"], box["top"] * 3.6, box["t"], box["d"], box["g"] + 1, box["rpm"]])
-	ok("faster than a galloping camel twice over", box["top"] > 24.0, "%.1f m/s" % box["top"])
+	ok("faster than a galloping camel twice over", box["top"] > 24.0 * Pace.K, "%.1f m/s" % box["top"])
 	ok("never over the limit", box["top"] <= Motorbike.ROAD + 0.01)
 	ok("uses the gearbox", box["g"] >= 3 and box["rpm"] < 9800.0)
 	hud.gas_on = false; hud.joy = Vector2.ZERO; hud.brake_on = true
@@ -120,7 +120,7 @@ func _checks() -> void:
 		ok("reaches the top speed on " + e[0], t < 60.0)
 		b.high = false
 		while b.v > Motorbike.LOW_MAX + 0.05 and t < 120.0: b._road_t = 0.0; b.limit = e[1]; b._speed(DT, 1.0, 0.0); t += DT
-		ok("low speed holds 43 km/h or less, gears 1-3", b.v <= Motorbike.LOW_MAX + 0.06 and b.gear <= 2, "%.1f m/s gear %d" % [b.v, b.gear + 1])
+		ok("low speed holds 71 km/h or less, gears 1-3", b.v <= Motorbike.LOW_MAX + 0.06 and b.gear <= 2, "%.1f m/s gear %d" % [b.v, b.gear + 1])
 		b.free()
 	# الاتجاه: الجويستيك يمين = يلف يمين ويميل يمين
 	_go(s[0], s[1]); hud.gas_on = true
@@ -146,7 +146,7 @@ func _checks() -> void:
 			var dir := (-nrm).rotated(ang)
 			var from := Vector2(w.x, w.z) - dir * 14.0
 			var b := Motorbike.new(pl.herd); add_child(b)
-			b.place(from, atan2(dir.x, dir.y)); b.ridden = true; b.v = 33.0
+			b.place(from, atan2(dir.x, dir.y)); b.ridden = true; b.v = 33.0 * Pace.K
 			var inside := false
 			for i in 40:
 				b.drive(DT, 0.0, 0.0, 0.0)
@@ -159,7 +159,7 @@ func _checks() -> void:
 			for i in 90: b.drive(DT, 0.0, 1.0, 0.6)
 			if b.position.distance_to(p1) < 0.8: stuck += 1
 			b.free()
-	ok("never inside a wall at 120 km/h", tries > 20 and through == 0, "%d of %d" % [through, tries])
+	ok("never inside a wall at 200 km/h", tries > 20 and through == 0, "%d of %d" % [through, tries])
 	ok("can back away after a crash", stuck <= tries / 10, "%d of %d stuck" % [stuck, tries])
 	# الركوب والنزول
 	_go(s[0], s[1]); hud.gas_on = true
@@ -198,14 +198,14 @@ func _cars() -> void:
 			top[0] = maxf(top[0], m.v); top[1] += DT
 			hud.joy = Vector2(clampf(-angle_difference(m.heading(), s[1]) * 4.0, -1, 1), 0)
 			return false)
-		ok(k + ": gets moving", top[0] > 20.0 and top[0] <= Motorbike.ROAD + 0.01, "%.0f km/h in 14 s" % (top[0] * 3.6))
+		ok(k + ": gets moving", top[0] > 20.0 * Pace.K and top[0] <= Motorbike.ROAD + 0.01, "%.0f km/h in 14 s" % (top[0] * 3.6))
 		ok(k + ": the driver sits inside", pl.human.position.distance_to(m.position) < 1.6)
 		# اللفّة العادية ما بتزحلق كتير، وفرامل اليد بتزحلق
-		m.v = 16.0; hud.gas_on = false; hud.joy = Vector2(1, 0)
+		m.v = 16.0 * Pace.K; hud.gas_on = false; hud.joy = Vector2(1, 0)
 		var most := [0.0]
 		await _run(0.9, func() -> bool: most[0] = maxf(most[0], absf(m.slip)); return false)
 		var calm: float = most[0]
-		_go(s[0], s[1]); m.v = 16.0; hud.joy = Vector2(1, 0); hud.hand_on = true; most[0] = 0.0
+		_go(s[0], s[1]); m.v = 16.0 * Pace.K; hud.joy = Vector2(1, 0); hud.hand_on = true; most[0] = 0.0
 		var h0 := m.heading()
 		await _run(0.9, func() -> bool: most[0] = maxf(most[0], absf(m.slip)); return false)
 		ok(k + ": the hand brake slides, a normal turn does not", calm < 0.2 and most[0] > calm * 1.8, "%.2f and %.2f, turned %.0f deg" % [calm, most[0], rad_to_deg(absf(angle_difference(h0, m.heading())))])
@@ -227,7 +227,7 @@ func _cars() -> void:
 			for ang: float in [0.0, 0.8]:
 				var dir := (-nrm).rotated(ang)
 				var b := Car.new(pl.herd, k); add_child(b)
-				b.place(Vector2(w.x, w.z) - dir * 14.0, atan2(dir.x, dir.y)); b.ridden = true; b.v = 33.0
+				b.place(Vector2(w.x, w.z) - dir * 14.0, atan2(dir.x, dir.y)); b.ridden = true; b.v = 33.0 * Pace.K
 				var inside := false
 				for i in 40:
 					b.drive(DT, 0.0, 0.0, 0.0)
@@ -316,7 +316,7 @@ func _trip(ctl: String, idx: int) -> Dictionary:
 		for k in range(maxi(3, at - 1), mini(at + ahead, line.size() - 6)):
 			var bend := absf((line[k] - line[k - 3 if k >= 3 else 0]).angle_to(line[mini(k + 3, line.size() - 1)] - line[k]))
 			if bend < 0.12: continue
-			var vc := clampf(sqrt(Motorbike.TURN_G * 0.6 * 7.0 / bend), 3.5, 40.0)
+			var vc := clampf(sqrt(Motorbike.TURN_G * 0.6 * 7.0 / bend), 3.5, 40.0 * Pace.K)
 			safe = minf(safe, sqrt(vc * vc + 2.0 * Motorbike.BRAKE * 0.5 * maxf(0.0, (k - at) * 2.0 - 3.0)))
 		seen.append([want, safe])
 		var now: Array = seen[maxi(0, seen.size() - 7)]

@@ -52,6 +52,9 @@ var homes := Homes.new(self)             # بيوتو والبوفالة
 var search := Neighbour.new(self)        # جمل الجيران الضايع
 var errands := Errands.new(self)         # المشاوير الكبيرة
 var journey := Journey.new(self)         # الوصول السريع
+var talk := Talk.new(self)               # الحوار مع الشخصيات المعروفة
+var buddy := Buddy.new(self)             # بشير لما يمشي معاك أو يحرس الإبل
+var talker := ""                         # القدامك هسه
 var here := {}                           # المكان الواقف فيهو: {kind, name, pos} أو {}
 var label := ""                          # كلام زرار الفعل
 var _act := ""
@@ -107,6 +110,8 @@ static func _fix(raw: Dictionary) -> Dictionary:
 	s["errand"] = Errands.fix(raw.get("errand"))
 	s["errands"] = int(clampf(SaveGame._num(raw.get("errands"), 0.0), 0.0, 1e7))
 	s["been"] = Journey.fix(raw.get("been"))
+	s["talk"] = Talk.fix(raw.get("talk"))
+	s["buddy"] = Buddy.fix(raw.get("buddy"))
 	return s
 
 func money() -> int: return d()["money"]
@@ -169,7 +174,7 @@ func _here() -> Vector2: return Vector2(main.player.pos.x, main.player.pos.z)
 
 func look() -> void:
 	var pl: Player = main.player
-	here = {}; _act = ""; label = ""; _naga = -1
+	here = {}; _act = ""; label = ""; _naga = -1; talker = ""
 	if errands.there():
 		if pl.cur_speed() < 2.6: _act = "errand"; label = errands.label()
 	elif at_goal():
@@ -184,13 +189,18 @@ func look() -> void:
 	elif pl.ride == null and not pl.on_moto:
 		here = station(_here())
 		_naga = _near_naga()
-		if here.get("kind") == "shop": _act = "open"; label = "خش الدكان"
+		var one: Folk.One = main.folk.near(_here()) if main.get("folk") else null
+		var mate: Folk.One = null              # الماشي معاك: بعد كل شي، إلا لو قرّبت منو قاصد
+		if one and one.free and buddy.mode() == "with" and one.at.distance_to(_here()) > 1.8: mate = one; one = null
+		if one: _act = "talk"; talker = one.id; label = one.p["call"]
+		elif here.get("kind") == "shop": _act = "open"; label = "خش الدكان"
 		elif here.get("kind") == "cattle": _act = "open"; label = "سوق المواشي"
 		elif _naga >= 0: _act = "milk"; label = "احلب الناقة"
 		elif here.get("kind") == "house" and here["bed"]: _act = "sleep"; label = "نوم"
 		elif here.get("kind") == "house": _act = "open"; label = "بيتك" if here["own"] else "البيت للبيع"
 		elif here.get("kind") == "office": _act = "open"; label = "اسأل عن شغل"
 		elif not here.is_empty(): _act = "open"; label = "أهلك" if here["kind"] == "home" else "سلّم عليهم"
+		elif mate: _act = "talk"; talker = mate.id; label = mate.p["call"]
 	main.hud.set_act_label(label, ACT_ICON.get(here.get("kind", ""), "hand") if _act == "open" else {"deliver": "sack", "errand": "sack", "milk": "milk", "drive": "camel", "return": "camel", "water": "drop", "sleep": "bed"}.get(_act, "hand"))
 
 const ACT_ICON := {"shop": "shop", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "hand"}
@@ -234,6 +244,7 @@ func quick() -> Array:
 	look()
 	var out := []
 	if main.herd.drive and main.player.ride == null: out.append({"id": "stay", "label": "خلّي إبلك هنا", "side": "%d راس" % main.herd.drive.members.size(), "icon": "camel", "ok": true})
+	if buddy.can_talk() and buddy.at.distance_to(_here()) < 12.0 and main.player.ride == null and not main.player.on_moto: out.append({"id": "buddy", "label": "كلّم بشير", "side": "معاك" if buddy.mode() == "with" else "حارس", "icon": "hand", "ok": true})
 	for c: Camel in book.callable_now().slice(0, 2):
 		out.append({"id": "call:%d" % c.uid, "label": "نادي " + book.name_of(c.uid), "side": UiKit.dist(book._away(c)), "icon": "camel", "ok": true})
 	for id: String in ["zad", "jerry", "milk"]:
@@ -250,6 +261,7 @@ func pick(id: String) -> void:
 	if not quick().any(func(i: Dictionary) -> bool: return i["id"] == id): main.hud._say("بعدت من المكان"); return
 	var why := ""
 	if id == "stay": book.stop_drive(); return
+	if id == "buddy": main.hud.open_talk(Buddy.ID); return
 	if id.begins_with("call:"):
 		var c := book.find(int(id.substr(5)))
 		if c: book.call_camel(c)
@@ -271,6 +283,7 @@ func act() -> void:
 		"stay": book.stop_drive(); look()
 		"sleep": main.hud.open_rest(Homes.get_home(here["id"]))
 		"open": main.hud.open_life(here)
+		"talk": main.hud.open_talk(talker)
 
 ## صفارة النداء (tools/build_whistle_sound.js)
 var _whistle: AudioStreamPlayer

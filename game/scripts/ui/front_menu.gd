@@ -1,6 +1,7 @@
 class_name FrontMenu
 extends Control
-## شاشات البداية: تحميل → العنوان → اختيار الشخصية → اختيار مكان البداية → اللعب.
+## شاشات البداية: تحميل → العنوان → اختيار الشخصية → اختيار مكان البداية → اللعب. و«رحلاتي» من العنوان.
+## الخانة (SaveGame.slot) بتتحدد هنا: «كمّل» = خانة الرحلة، و«رحلة جديدة» = أول خانة فاضية. ما بنكتب فوق رحلة أبداً.
 ## ورا الشاشات العالم الحقيقي نفسه (كاميرا بتلف حوالين الفريق). الأماكن من WorldData.start_places().
 
 signal begin(place: Dictionary)
@@ -14,7 +15,7 @@ const CHARACTERS := [
 ]
 const GROUPS := [["camp", "الفرقان"], ["town", "المدينة"], ["facility", "المرافق"], ["village", "القرى"]]
 
-enum {LOADING, TITLE, CHARACTER, PLACE}
+enum {LOADING, TITLE, CHARACTER, PLACE, JOURNEYS}
 
 var hud
 var step := LOADING
@@ -38,7 +39,11 @@ var _help: Panel
 var _upd_url := ""
 var _upd: Button
 var _busy: Label
-var _confirm: Panel
+var _confirm: Control                 # «تمسح الرحلة دي؟»
+var _confirm_lbl: Label
+var _erase_n := 0
+var _full := false                    # جا من «رحلة جديدة» والخانات مليانة
+var _saves: Array[Dictionary] = []    # SaveGame.journeys()، بتتقري مرة لما الشاشة تجهز وبعد المسح
 
 func _init(h) -> void:
 	hud = h
@@ -61,11 +66,12 @@ func _notification(what: int) -> void:
 
 func _rebuild() -> void:
 	_vs = size
-	for k in _pages: _pages[k].queue_free()
+	for k in _pages: _pages[k].visible = false; _pages[k].queue_free()      # مخفية: القديمة ما ترسم على خريطة الجديدة
 	_pages.clear(); _cards.clear(); _tabs.clear()
 	_pages[LOADING] = _loading_page()
 	_pages[TITLE] = _title_page()
 	_pages[CHARACTER] = _char_page()
+	_pages[JOURNEYS] = _journeys_page()
 	_pages[PLACE] = _place_page() if WorldData.built else Control.new()
 	if _pages[PLACE].get_parent() == null: add_child(_pages[PLACE])
 	show_step(step)
@@ -89,7 +95,7 @@ func show_step(s: int) -> void:
 func back() -> bool:
 	if _help and _help.visible: _help.visible = false; return true
 	if _confirm and _confirm.visible: _confirm.visible = false; return true
-	if step == CHARACTER: show_step(TITLE); return true
+	if step == CHARACTER or step == JOURNEYS: show_step(TITLE); return true
 	if step == PLACE: show_step(CHARACTER); return true
 	return false
 
@@ -102,6 +108,7 @@ func progress(k: float, text: String) -> void:
 func ready_to_play() -> void:
 	place = WorldData.start_places()[0]
 	step = TITLE
+	_saves = SaveGame.journeys()
 	_rebuild()
 
 func _loading_page() -> Control:
@@ -121,19 +128,22 @@ func _title_page() -> Control:
 	var p := _page()
 	_brand(p)
 	var r: float = _vs.x - hud.SAFE_X
-	var sv := SaveGame.summary()
+	var sv := _latest()
 	var y := 330.0
 	if not sv.is_empty():                  # في رحلة محفوظة: «كمّل» هو الزرار الكبير
 		var c := UiKit.button("كمّل", true, 36)
-		c.pressed.connect(_resume_pressed)
+		c.pressed.connect(func(): _resume_slot(sv["slot"]))
 		UiKit.put(p, c, Rect2(r - 360, y, 360, 80))
-		UiKit.put(p, UiKit.label("%s • لعبت %s" % [str(sv["place"]).left(26), sv["play_text"]], 17, Color(UiKit.SAND, 0.85), HORIZONTAL_ALIGNMENT_CENTER), Rect2(r - 360, y + 82, 360, 30))
+		UiKit.put(p, UiKit.label("%s • %s • لعبت %s" % [_hero(sv)["name"], str(sv["place"]).left(22), sv["play_text"]], 17, Color(UiKit.SAND, 0.85), HORIZONTAL_ALIGNMENT_CENTER), Rect2(r - 360, y + 82, 360, 30))
 		y += 122.0
-	var b := UiKit.button("ابدأ الرحلة" if sv.is_empty() else "رحلة جديدة", sv.is_empty(), 36 if sv.is_empty() else 27)
-	b.pressed.connect(func():
-		if sv.is_empty(): show_step(CHARACTER)
-		else: _confirm.visible = true)
-	UiKit.put(p, b, Rect2(r - 360, y, 360, 80 if sv.is_empty() else 62))
+	var b := UiKit.button("ابدأ الرحلة" if sv.is_empty() else "رحلة جديدة", sv.is_empty(), 36 if sv.is_empty() else 25)
+	b.pressed.connect(_new_journey)
+	if sv.is_empty(): UiKit.put(p, b, Rect2(r - 360, y, 360, 80))
+	else:
+		UiKit.put(p, b, Rect2(r - 174, y, 174, 62))
+		var j := UiKit.button("رحلاتي", false, 25)
+		j.pressed.connect(func(): _open_journeys(false))
+		UiKit.put(p, j, Rect2(r - 360, y, 174, 62))
 	y += 96.0 if sv.is_empty() else 76.0
 	var h := UiKit.button("كيف تلعب؟", false, 23)
 	h.pressed.connect(func(): _help.visible = true)
@@ -167,21 +177,109 @@ func _title_page() -> Control:
 	ok.pressed.connect(func(): _help.visible = false)
 	UiKit.put(_help, ok, Rect2(290, 422, 220, 70))
 	_help.visible = false
-	_confirm = Panel.new()
-	_confirm.add_theme_stylebox_override("panel", UiKit.box(Color(0.11, 0.06, 0.03, 0.97), UiKit.GOLD, 24))
-	UiKit.put(p, _confirm, Rect2(_vs.x / 2 - 330, 220, 660, 270))
-	UiKit.put(_confirm, UiKit.label("تبدا رحلة جديدة؟", 34, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 18, 660, 60))
-	UiKit.put(_confirm, UiKit.label("رحلتك المحفوظة حتروح وتتحفظ الجديدة مكانها", 22, UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 84, 660, 50))
+	return p
+
+func _hero(sv: Dictionary) -> Dictionary:
+	for c: Dictionary in CHARACTERS: if c["id"] != "" and c["id"] == sv["character"]: return c
+	return CHARACTERS[0]                   # حفظات زمان ما فيها شخصية: كان في الراعي بس
+
+## آخر رحلة اتلعبت، أو {}
+func _latest() -> Dictionary:
+	var best := {}
+	for sv in _saves: if not sv.is_empty() and (best.is_empty() or sv["unix"] > best["unix"]): best = sv
+	return best
+
+## أول خانة فاضية، أو 0
+func _free_slot() -> int:
+	for i in _saves.size(): if _saves[i].is_empty(): return i + 1
+	return 0 if not _saves.is_empty() else 1
+
+func _new_journey() -> void:
+	var n := _free_slot()
+	if n == 0: _open_journeys(true)
+	else: _new_in(n)
+
+func _new_in(n: int) -> void:
+	SaveGame.slot = n
+	show_step(CHARACTER)
+
+# ------------------------------------------------------------------ رحلاتي
+func _open_journeys(full: bool) -> void:
+	_full = full
+	step = JOURNEYS
+	_rebuild()
+
+func _journeys_page() -> Control:
+	var p := _page()
+	var r: float = _vs.x - hud.SAFE_X
+	UiKit.put(p, UiKit.bold(UiKit.label("الخانات مليانة، امسح رحلة عشان تبدا جديدة" if _full else "رحلاتي", 28 if _full else 38, UiKit.GOLD), hud.font), Rect2(r - 640, hud.SAFE_Y - 6, 640, 62))
+	var b := UiKit.button("رجوع", false, 24)
+	b.pressed.connect(back)
+	UiKit.put(p, b, Rect2(hud.SAFE_X, hud.SAFE_Y + 8, 140, 62))
+	var h := minf(138.0, (_vs.y - 98.0 - hud.SAFE_Y) / maxf(1.0, _saves.size()) - 8.0)
+	for i in _saves.size():
+		var at := Rect2(r - 640, 98 + i * (h + 8.0), 640, h)
+		if _saves[i].is_empty():
+			var e := UiKit.button("خانة فاضية: ابدأ رحلة جديدة", false, 25)
+			e.pressed.connect(func(): _new_in(i + 1))
+			UiKit.put(p, e, at)
+		else: _journey_card(p, at, _saves[i])
+	_confirm = Control.new()                   # بيغطي الشاشة كلها عشان ما تنضغط رحلة وراهو
+	_confirm.mouse_filter = Control.MOUSE_FILTER_STOP
+	UiKit.put(p, _confirm, Rect2(Vector2.ZERO, _vs))
+	_confirm.draw.connect(func(): _confirm.draw_rect(Rect2(Vector2.ZERO, _vs), Color(0.05, 0.02, 0.01, 0.6)))
+	var box := Panel.new()
+	box.add_theme_stylebox_override("panel", UiKit.box(Color(0.11, 0.06, 0.03, 0.97), UiKit.GOLD, 24))
+	UiKit.put(_confirm, box, Rect2(_vs.x / 2 - 330, 210, 660, 290))
+	UiKit.put(box, UiKit.label("تمسح الرحلة دي؟", 34, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 18, 660, 60))
+	_confirm_lbl = UiKit.label("", 22, UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER)
+	UiKit.put(box, _confirm_lbl, Rect2(0, 80, 660, 40))
+	UiKit.put(box, UiKit.label("ما بترجع تاني", 22, UiKit.WARN, HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 120, 660, 40))
 	var no := UiKit.button("لا، خليها", true, 26)
 	no.pressed.connect(func(): _confirm.visible = false)
-	UiKit.put(_confirm, no, Rect2(346, 164, 260, 72))
-	var yes := UiKit.button("أيوه، جديدة", false, 26)
-	yes.pressed.connect(func(): _confirm.visible = false; show_step(CHARACTER))
-	UiKit.put(_confirm, yes, Rect2(54, 164, 260, 72))
+	UiKit.put(box, no, Rect2(346, 184, 260, 72))
+	var yes := UiKit.button("أيوه، امسحها", false, 26)
+	yes.pressed.connect(_erase)
+	UiKit.put(box, yes, Rect2(54, 184, 260, 72))
 	_confirm.visible = false
 	return p
 
-func _resume_pressed() -> void:
+func _journey_card(p: Control, at: Rect2, sv: Dictionary) -> void:
+	var c := Panel.new()
+	c.add_theme_stylebox_override("panel", UiKit.box(Color(0.13, 0.07, 0.04, 0.86), UiKit.GOLD if sv == _latest() else Color(1, 0.9, 0.7, 0.45), 18))
+	UiKit.put(p, c, at)
+	var h := at.size.y
+	var ch := _hero(sv)
+	var t := TextureRect.new()
+	t.texture = load(ch["pic"]) if ResourceLoader.exists(ch["pic"]) else null
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiKit.put(c, t, Rect2(640 - 118, 8, 110, h - 16))
+	var info := "لعبت %s • الإبل %d" % [sv["play_text"], sv["camels"]]
+	if sv["money"] >= 0: info += " • %d جنيه" % sv["money"]
+	UiKit.put(c, UiKit.label("%s • %s" % [ch["name"], str(sv["place"]).left(24)], 24), Rect2(164, h * 0.06, 344, h * 0.32))
+	UiKit.put(c, UiKit.label(info, 18, Color(UiKit.SAND, 0.88)), Rect2(164, h * 0.38, 344, h * 0.26))
+	UiKit.put(c, UiKit.label("آخر مرة %s" % sv["date"], 16, Color(UiKit.SAND, 0.65)), Rect2(164, h * 0.65, 344, h * 0.26))
+	var go := UiKit.button("كمّل", true, 26)
+	go.pressed.connect(func(): _resume_slot(sv["slot"]))
+	UiKit.put(c, go, Rect2(14, 10, 140, h * 0.5 - 6))
+	var del := UiKit.button("امسح", false, 20)
+	del.pressed.connect(func():
+		_erase_n = sv["slot"]
+		_confirm_lbl.text = "%s • %s • لعبت %s" % [ch["name"], str(sv["place"]).left(24), sv["play_text"]]
+		_confirm.visible = true)
+	UiKit.put(c, del, Rect2(14, h * 0.5 + 12, 140, h * 0.5 - 22))
+
+func _erase() -> void:
+	SaveGame.erase(_erase_n)
+	_saves = SaveGame.journeys()
+	_full = _full and _free_slot() == 0
+	if _latest().is_empty(): step = TITLE
+	_rebuild()
+
+func _resume_slot(n: int) -> void:
+	SaveGame.slot = n
 	_wait_cover("بنرجع لرحلتك...")
 	await get_tree().process_frame
 	await get_tree().process_frame

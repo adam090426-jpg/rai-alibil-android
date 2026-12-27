@@ -4,8 +4,8 @@ extends Node3D
 ## بيمشي على الخط زي القضيب: العجلة القدّام والورا كل واحدة في مكانها على الخط، فاللفّة بتطلع طبيعية ورخيصة.
 
 const DIR := "res://assets/vehicles/traffic/"
-const TOP := {"arterial": 13.0, "connector": 14.0, "outskirt_track": 10.0, "town_street": 8.5, "lane": 5.0}      # م/ث
-const GRIP := 2.4                     # م/ث² في اللفّة (سواق عادي، ما سباق)
+const TOP := {"arterial": 13.0, "connector": 14.0, "outskirt_track": 10.0, "town_street": 8.5, "lane": 5.0}      # م/ث، قبل Pace.K (بيتضرب في traffic.drive_line)
+const GRIP := 2.4 * Pace.K                     # م/ث² في اللفّة (سواق عادي، ما سباق)
 const SHIRTS := ["ffffff", "8fb0d8", "c86a5a", "7fae86", "e0c070", "5f6f86", "b890b8", "444a50"]
 const ROBES := ["ffffff", "ffffff", "e6eef2", "d6e2ea", "e8dcc0", "cfd4d2", "bfc9b8"]
 
@@ -194,11 +194,11 @@ func plan() -> void:
 	for d: float in [look * 0.35, look * 0.7, look]:
 		var a := absf(here.angle_to(dir_at(s + d)))
 		if a > 0.12: cap = minf(cap, maxf(1.8, sqrt(GRIP * maxf(d, 2.0) / a)))
-	cap = minf(cap, sqrt(2.0 * 2.5 * maxf(left() - 0.5, 0.0)))
+	cap = minf(cap, sqrt(2.0 * 2.5 * Pace.K * maxf(left() - 0.5, 0.0)))
 
 func trace_path() -> void:
 	path_s = s - half_len
-	var n := int((half_len * 2.0 + clampf(4.0 + v * v / 5.0 + v * 1.2, 7.0, 28.0)) / STEP) + 1
+	var n := int((half_len * 2.0 + clampf(4.0 + v * v / (5.0 * Pace.K) + v * 1.2, 7.0, 28.0 * Pace.K)) / STEP) + 1
 	path.resize(n)
 	for k in n:
 		var d := path_s + k * STEP
@@ -210,9 +210,10 @@ func path_dir(k: int) -> Vector2: return dir_at(path_s + k * STEP)
 func advance(dt: float) -> void:
 	_seg = _find(s)
 	var want := minf(top[_seg] * speed_k, cap)
-	want = minf(want, sqrt(2.0 * 3.5 * maxf(gap - 0.8, 0.0)))
+	want = minf(want, sqrt(2.0 * 3.5 * Pace.K * maxf(gap - 0.8, 0.0)))
 	if want < 0.25: want = 0.0
-	v = move_toward(v, want, dt * (pull if want > v else 5.5))
+	var stop := clampf(v * v / (2.0 * maxf(gap - 0.8, 0.3)), 5.5 * Pace.K, 16.0)      # حاجة ظهرت قريب: فرملة طوارئ
+	v = move_toward(v, want, dt * (pull * Pace.K if want > v else stop))
 	s = minf(s + v * dt, length())
 	gap -= v * dt                      # لحدي ما نفحص تاني
 	side = move_toward(side, side_goal, dt * minf(1.6, 0.25 + v * 0.45))

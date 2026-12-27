@@ -81,7 +81,7 @@ func _call() -> void:
 	await shot("coming", 60)
 	pl.set_process(false)
 	var r := await run_call(c)
-	ok("it arrives", r["how"] == "here" and r["d"] < 4.1 and r["bad"] == 0 and r["top"] < 7.0, str(r))
+	ok("it arrives", r["how"] == "here" and r["d"] < 4.1 and r["bad"] == 0 and r["top"] < 7.0 * Pace.K, str(r))
 	herd.update(DT, pl.pos.x, pl.pos.z)
 	var p0 := xz(c); sim(20.0)
 	ok("and waits beside you", xz(c).distance_to(p0) < 4.0, "%.1f" % xz(c).distance_to(p0))

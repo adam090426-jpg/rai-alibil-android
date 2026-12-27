@@ -10,9 +10,9 @@ const HALF_W := 0.92
 const WHEEL := Vector3(0.36, 1.20, 0.44)      # مركز الدركسون
 const PEDAL := Vector3(0.36, 0.62, 0.78)
 ## أسرع من الموتر في الخلا والرملة، وأبطأ في الأزقة
-const OFF := 20.0
-const DEEP := 12.0
-const NARROW := 10.5
+const OFF := 20.0 * Pace.K
+const DEEP := 12.0 * Pace.K
+const NARROW := 10.5 * Pace.K
 
 var q: Dictionary
 var _bodies: Array[MeshInstance3D] = []
@@ -30,7 +30,7 @@ func _build() -> void:
 	base = float(q["f"]) - float(q["b"]); wheel_r = 0.40; final = FINAL * wheel_r / WHEEL_R
 	var m: float = q["mid"]
 	probes = [m + float(q["half"]) - HALF_W, m + 0.55, m - 0.55, m - float(q["half"]) + HALF_W]
-	rad = HALF_W; rear = -float(q["b"]) + 0.3; rev = 5.0; door = Vector2(1.6, 0.15)
+	rad = HALF_W; rear = -float(q["b"]) + 0.3; rev = 5.0 * Pace.K; door = Vector2(1.6, 0.15)
 	cam_back = 2.6; cam_up = 0.35; tone = 0.6; turn_k = 0.92
 	cargo_at = q["cargo"]
 	for lod: String in ["hero", "near", "far"]:

@@ -33,12 +33,26 @@ func on_world_ready(main: Node) -> void:
 	var hud = main.hud
 	var pl = main.player
 	if args.has("title"): return
-	if args.has("menu"):                 # --menu=title | char | place (مع --place=market مثلاً)
+	if args.has("menu"):                 # --menu=title | char | place | journeys | full | erase (مع --savepath لملف تجربة، ومع --place=market مثلاً)
 		for s in WorldData.start_places(): if s["id"] == args.get("place", ""): hud.menu.place = s
 		hud.menu._rebuild()
+		if args["menu"] in ["journeys", "full", "erase"]:
+			hud.menu._open_journeys(args["menu"] == "full")
+			if args["menu"] == "erase": hud.menu.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.is_visible_in_tree() and b.text == "امسح")[-1].pressed.emit()
+			return
 		hud.menu.show_step({"title": 1, "char": 2, "place": 3}[args["menu"]]); return
 	hud.start_game()
 	if args.has("settings"): hud.open_settings()
+	if args.has("talk"):                 # --talk=um|bashir : واقف قدامو والحوار مفتوح (--talkfar: من غير حوار)
+		var o: Folk.One = main.folk.find(args["talk"])
+		var q: Vector2 = o.at + Vector2(sin(o.yaw), cos(o.yaw)) * 1.9
+		pl.place_at(q.x, q.y); main.life.look()
+		if not args.has("talkfar"): hud.open_talk(args["talk"])
+	if args.has("buddy"):                # --buddy : بشير اتعلّم وماشي معاك من فريق أهلك (مع --ride: كل واحد في جملو)
+		var bo: Folk.One = main.folk.find(Buddy.ID)
+		main.life.d()["talk"]["f"] = {"bashir": ["taught", 1], "lesson": ["names", 1], "gift": ["yes", 1]}
+		pl.place_at(bo.at.x + 1.6, bo.at.y); main.folk.tick(true); main.life.buddy.order("follow")
+		if args["buddy"] == "talk": hud.open_talk(Buddy.ID)
 	if args.has("clean"): hud.root.visible = false
 	if args.has("pos"):
 		var p: PackedStringArray = args["pos"].split(",")
@@ -379,14 +393,14 @@ func _camel_test(main: Node) -> void:
 	var side := c.global_transform.basis.x.normalized()
 	if dir != "": await _snap(main, dir + "/ct_sit.png", c.position + Vector3(0, 1.6, 0), c.position + side * 5.5 + Vector3(0, 2.2, 0))
 	# المشي: الخف الفي الأرض لازم يكون في مستواها وما ينزلق
-	for sp in [1.25, 2.2, 4.2]:
+	for sp in [1.25, 2.2 * Pace.K, 4.2 * Pace.K]:
 		var hi := 0.0; var lo := INF; var slip := 0.0; var n := 0
 		var last := {}
 		for i in 400:
 			c.step(1.0 / 60.0, sp)
 			if i < 100: continue
 			for k in ["FL", "FR", "HL", "HR"]:
-				var wp := smoothstep(2.2, 3.6, c._v)
+				var wp := smoothstep(2.2, 3.6, c._g)
 				var duty := lerpf(0.66, 0.5, wp)
 				if fposmod(c.phase - lerpf(Camel.W_OFF[k], Camel.P_OFF[k], wp), 1.0) >= duty: last.erase(k); continue
 				var a: Vector3 = c.model.transform * c.skel.transform * c.skel.get_bone_global_pose(c._bi["Leg_Foot." + k]).origin
@@ -395,7 +409,7 @@ func _camel_test(main: Node) -> void:
 				if last.has(k): slip += absf((a.z - last[k]) * c.scale.z * 60.0 + sp); n += 1
 				last[k] = a.z
 		_ok("feet on the ground at %.2f m/s" % sp, hi < 0.13 and lo > -0.04, "lowest %.3f highest %.3f m, mean slip %.2f m/s" % [lo, hi, slip / maxi(n, 1)])
-		if dir != "" and sp < 3.0:
+		if dir != "" and sp < 4.0:
 			await _snap(main, dir + "/ct_walk_%d.png" % int(sp * 100), c.position + Vector3(0, 1.4, 0), c.position + side * 6.5 + Vector3(0, 1.6, 0))
 	for m in pl.herd.camels: m.visible = true
 	pl.set_process(true)
@@ -524,6 +538,8 @@ func _cost_test(main) -> void:
 	var sun = main.find_children("*", "DirectionalLight3D", true, false)[0]
 	groups["(all shadows)"] = [sun]
 	groups["(herd)"] = main.find_children("*", "Camel", true, false)
+	groups["(folk)"] = [main.folk]
+	if args.has("only"): groups = {args["only"]: groups[args["only"]]}      # --only="(folk)" : مجموعة واحدة بس
 	if args.has("brief"): groups = {}
 	for key in groups:
 		var g: Array = groups[key].filter(func(n): return is_instance_valid(n) and n.visible)
@@ -825,20 +841,37 @@ func _menu_test(main) -> void:
 	var clock0: float = WorldClock.t
 	# حفظ ثم «كمّل»
 	SaveGame.path = "user://menutest_save.json"
+	for n in range(1, SaveGame.SLOTS + 1): SaveGame.erase(n)
 	hud.guide.set_dest(Vector2(-916, 1560), "سوق أبو جبيهة")
 	var was: Vector3 = main.player.pos
 	_ok("save written", SaveGame.write(SaveGame.capture(main.player, hud.guide)))
 	main.player.set_hero("shepherd"); m.character = 0
 	hud.guide.clear(); main.player.place_at(243.0, -860.0); WorldClock.new_game()
 	hud.started = false; hud.menu.visible = true; hud.menu.set_process(true); hud.menu.ready_to_play(); await _wait(0.3)
-	await _tap(_find_btn(m, "رحلة")); _ok("new journey asks first", m._confirm.visible)
-	await _tap(_find_btn(m, "لا")); _ok("keeps the saved one", not m._confirm.visible and m.step == FrontMenu.TITLE)
+	await _tap(_find_btn(m, "رحلة")); _ok("new journey takes a free slot", m.step == FrontMenu.CHARACTER and SaveGame.slot == 2)
+	await _tap(_find_btn(m, "رجوع"))
+	# رحلاتي: 3 خانات زيادة مليانة
+	var saved := SaveGame.read(1)
+	for n in [2, 3, 4]:
+		SaveGame.slot = n; saved["saved_unix"] = n; saved["character"] = "shepherd"; SaveGame.write(saved)
+	hud.menu.ready_to_play(); await _wait(0.3)
+	await _tap(_find_btn(m, "رحلة")); _ok("full: asks which journey to erase", m.step == FrontMenu.JOURNEYS and m._full)
+	_ok("journey buttons inside the screen", m.find_children("*", "Button", true, false).all(func(b): return not b.is_visible_in_tree() or scr.encloses(b.get_global_rect())))
+	var dels: Array = m.find_children("*", "Button", true, false).filter(func(b): return b.is_visible_in_tree() and b.text == "امسح")
+	_ok("four journeys shown", dels.size() == 4)
+	await _tap(dels[2]); _ok("erase asks first", m._confirm.visible and m._erase_n == 3)
+	await _tap(dels[0]); _ok("nothing behind the question can be pressed", m._erase_n == 3)
+	await _tap(_find_btn(m, "لا")); _ok("no keeps it", not m._confirm.visible and SaveGame.exists(3))
+	await _tap(dels[2]); await _tap(_find_btn(m, "أيوه")); _ok("yes erases only that one", not SaveGame.exists(3) and SaveGame.exists(1) and SaveGame.exists(2) and SaveGame.exists(4))
+	await _tap(_find_btn(m, "خانة")); _ok("empty slot starts a journey there", m.step == FrontMenu.CHARACTER and SaveGame.slot == 3)
+	await _tap(_find_btn(m, "رجوع")); await _tap(_find_btn(m, "رحلاتي")); _ok("journeys opens from the title", m.step == FrontMenu.JOURNEYS and not m._full)
+	_ok("phone back goes to the title", m.back() and m.step == FrontMenu.TITLE)
 	await _tap(_find_btn(m, "كمّل")); await _wait(4.0)
 	_ok("continue brings the journey back", hud.started and not m.visible and main.player.pos.distance_to(was) < 3.0 and hud.guide.has_dest)
 	_ok("and the same character", main.player.hero == "young_man" and m.character == 1 and main.player.get_children().filter(func(n: Node) -> bool: return n is ShepherdModel).size() == 1)
+	_ok("continue took the last played one", SaveGame.slot == 1)
 	_ok("and the time of day", absf(WorldClock.t - clock0) < 0.4, "%.2f %.2f" % [WorldClock.t, clock0])
-	for x in ["", ".bak", ".tmp"]:
-		if FileAccess.file_exists(SaveGame.path + x): DirAccess.remove_absolute(SaveGame.path + x)
+	for n in range(1, SaveGame.SLOTS + 1): SaveGame.erase(n)
 	hud.go_back(); _ok("back button asks first", hud.started and hud._back_t > 0.0)
 	print("MENUTEST DONE  fails=", _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

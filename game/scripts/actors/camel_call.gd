@@ -8,7 +8,7 @@ const HEAR := 180.0                   # أبعد مسافة بيسمع منها
 const RAD := 0.95                     # نص عرض الجمل
 const PAD := 28                       # كم متر زيادة حوالين الخط، للّفات
 const NEAR := 3.3                     # أقل من مسافة الركوب (4.2 في player.gd)
-const TROT := 5.2                     # م/ث
+const TROT := 5.2 * Pace.K                     # م/ث
 const STEPS := 1.9
 
 var camel: Camel
@@ -47,7 +47,7 @@ func step(dt: float, me: Vector2) -> float:
 	if camel.lie > 0.0 or camel.graze > 0.3: return 0.0                    # يقوم أول
 	if not busy() and (_aim == Vector2.INF or (_since > 1.0 and _aim.distance_to(me) > 6.0)): _plan(at, me)
 	if _path.is_empty():
-		v = move_toward(v, 0.0, dt * 5.0)
+		v = move_toward(v, 0.0, dt * 5.0 * Pace.K)
 		if busy() or _since < 0.5: return v
 		if not _whole and _aim.distance_to(me) < 6.0: result = "near"; return 0.0
 		_tries += 1
@@ -62,7 +62,7 @@ func step(dt: float, me: Vector2) -> float:
 	camel.rotation.y += clampf(diff, -2.6 * dt, 2.6 * dt)
 	var want := minf(lerpf(STEPS, trot, clampf((d - 7.0) / 14.0, 0.0, 1.0)), lerpf(STEPS, trot, clampf(to.length() / 6.0, 0.0, 1.0)) if _path.size() > 1 else trot)
 	want *= clampf(1.25 - absf(diff) * 0.8, 0.12, 1.0)
-	v = move_toward(v, want, dt * (3.0 if want > v else 6.0))
+	v = move_toward(v, want, dt * (3.0 if want > v else 6.0) * Pace.K)
 	var p := Collision.collide(Vector3(at.x + dir.x * v * dt, 0, at.y + dir.y * v * dt), 0.9)
 	camel.position.x = p.x; camel.position.z = p.z
 	var got := (_v2(p) - at).dot(dir)

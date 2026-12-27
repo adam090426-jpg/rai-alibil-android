@@ -24,6 +24,7 @@ var weather := Weather.new()
 var night_lights := NightLights.new()
 var traffic := Traffic.new()
 var walkers := Walkers.new()
+var folk := Folk.new()                # الشخصيات المعروفة (data/people.json)
 var life := Living.new()
 var _res_t := -8.0                    # أول 8 ثواني العالم لسه بيتحمّل، ما بنحكم عليها
 var _res_n := 0
@@ -85,6 +86,8 @@ func _ready() -> void:
 	traffic.setup(self)
 	stage.add_child(walkers)
 	walkers.setup(self)
+	stage.add_child(folk)
+	folk.setup(self)
 	add_child(life)
 	life.setup(self); hud.life = life
 	player.traffic = traffic; player.moto.traffic = traffic
@@ -129,6 +132,7 @@ func _warm_up() -> void:
 ## اللاعب اختار مكانو: نبني الأرض حواليهو وننزّلو فيها
 func _begin(place: Dictionary) -> void:
 	SaveGame.new_game()
+	life.buddy.sync()
 	life.homes.refresh()
 	world.load_around(place["pos"])
 	player.start_at(place)
@@ -190,7 +194,7 @@ func _settle() -> void:
 	_res_t = minf(_res_t, -4.0); _res_n = 0
 
 func _process(dt: float) -> void:
-	WorldClock.running = hud != null and hud.started and hud.map_mode == 0 and not hud.settings.visible and not hud.rest.visible and not hud.life_panel.visible
+	WorldClock.running = hud != null and hud.started and hud.map_mode == 0 and not hud.settings.visible and not hud.rest.visible and not hud.life_panel.visible and not hud.talk_panel.visible
 	if not Quality.mobile() or player == null or (not DebugShot.args.is_empty() and not DebugShot.args.has("adapt")): return
 	if not hud.started or hud.map_mode > 0: return       # القوائم والخريطة ما بتقيس اللعب
 	_play_t += dt

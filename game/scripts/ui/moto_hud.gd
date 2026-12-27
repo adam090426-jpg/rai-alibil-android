@@ -175,7 +175,7 @@ func draw_steer(c: Control) -> void:
 			c.draw_circle(o + Vector2(110 * s, 0), 15, Color(ink, 0.9), true, -1.0, true)
 
 ## عدّاد نص دايرة: القوس بيتملى مع السرعة، والرقم والغيار في النص
-const DIAL_TOP := 135.0
+const DIAL_TOP := 135.0 * Pace.K
 func _draw_dial() -> void:
 	if _m == null: return
 	var o := Vector2(dial.size.x * 0.5, 88)

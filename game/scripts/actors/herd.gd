@@ -124,6 +124,7 @@ func stock() -> Array[Camel]:
 ## طلع من العالم (ممكن الضل أو الزحمة لسه ماسكنّو فريم أو فريمين)
 func drop(c: Camel) -> void:
 	end_call(c)
+	_boy_out(c)
 	if drive: drive.remove(c)
 	if water: water.remove(c)
 	camels.erase(c)
@@ -164,6 +165,7 @@ func set_player_camels(sold: Array, bought: Array) -> void:
 
 func to_home(c: Camel) -> void:
 	end_call(c)
+	_boy_out(c)
 	if drive: drive.remove(c)
 	if water: water.remove(c)
 	var pen: Dictionary = WorldData.camps[_home]["pen"]
@@ -182,7 +184,7 @@ func nearest_camel(p: Vector3, max_d: float) -> Camel:
 	var best: Camel = null
 	var bd := max_d
 	for c in camels:
-		if not c.rideable: continue
+		if not c.rideable or c.ridden: continue           # الراكبو بشير
 		var d := Vector2(c.position.x - p.x, c.position.z - p.z).length()
 		if d < bd: bd = d; best = c
 	return best
@@ -294,12 +296,57 @@ func end_call(c: Camel) -> void:
 	calls.erase(c)
 
 func stop_calls() -> void: for c: Camel in calls.keys(): end_call(c)
-func _exit_tree() -> void: stop_calls(); end_drive(); end_water()
+func _exit_tree() -> void: stop_calls(); end_drive(); end_boy(); end_water()
 
 # ------------------------------------------------------------------ سوق القطيع (actors/herd_drive.gd)
 var drive: HerdDrive
 
-func busy(c: Camel) -> bool: return calls.has(c) or (drive != null and drive.has(c)) or (water != null and water.has(c))
+func busy(c: Camel) -> bool: return calls.has(c) or (drive != null and drive.has(c)) or (boy != null and boy.has(c)) or (water != null and water.has(c))
+
+# ------------------------------------------------------------------ جمل بشير، أو الإبل السايقها (actors/buddy.gd)
+var boy: HerdDrive
+var boy_up: Camel                     # الراكبو هسه، أو null لو سايقهم راجل
+var boy_at := Vector2.ZERO            # بشير، لما يسوق راجل
+var boy_lost := false
+
+func start_boy(list: Array[Camel], at: Vector2, up: Camel = null) -> void:
+	end_boy()
+	for c in list:
+		end_call(c)
+		if drive: drive.remove(c)
+		if water: water.remove(c)
+		if not c.placed: _place(c)
+		c.path.clear(); c.target = null; c.stuck = 0.0
+	boy_up = up; boy_at = at; boy_lost = false
+	boy = HerdDrive.new(list, at, 5.0 if up else 3.5, 2.5 if up else 0.0)
+	if up: up.ridden = true; up.dress_up(false)
+	_line_up()
+
+func end_boy() -> void:
+	if boy == null: return
+	if is_instance_valid(boy_up): boy_up.ridden = false
+	for m in boy.members: _settle(m.c)
+	boy.finish()
+	boy = null; boy_up = null; boy_lost = false
+	_line_up()
+
+func _boy_out(c: Camel) -> void:
+	if boy == null or not boy.has(c): return
+	if c == boy_up: end_boy()
+	else: boy.remove(c)
+
+## القطيع بيفضّي محل لبشير وراك
+func _line_up() -> void:
+	if drive == null: return
+	drive.first = 8.8 if boy_up else 6.0
+	drive._order()
+
+## يرجع المراح: القريب بيمشي براهو، والبعيد بنختّو هناك
+func go_home(c: Camel) -> void:
+	if _v2(c.position).distance_to(home_pen()) > 130.0: to_home(c); return
+	var pen: Dictionary = WorldData.camps[_home]["pen"]
+	c.home = Vector3(pen["x"], 0, pen["z"]); c.range_r = pen["r"]
+	_after_water(c)
 
 # ------------------------------------------------------------------ السقي (actors/herd_water.gd)
 var water: HerdWater
@@ -345,7 +392,7 @@ func start_drive(list: Array[Camel], me: Vector2) -> void:
 		end_call(c)
 		if not c.placed: _place(c)
 		c.path.clear(); c.target = null; c.stuck = 0.0
-	drive = HerdDrive.new(list, me)
+	drive = HerdDrive.new(list, me, 8.8 if boy_up else 6.0)
 
 ## الواقفين: هنا بيتهم لحدي ما تسوقهم تاني. جنب المراح: بيرجعو لي مراحهم
 func end_drive() -> void:
@@ -571,9 +618,11 @@ func update(dt: float, px: float, pz: float) -> void:
 	_t = now
 	_beat = (_beat + 1) % 15
 	if drive: _lead(Vector2(px, pz), dt)
+	if boy:
+		if not boy.lead(Vector2(px, pz) if boy_up else boy_at, dt) or not boy.left.is_empty(): boy_lost = true; boy.left.clear()
 	if water: _watering()
 	for c in camels:
-		if c.ridden:
+		if c.ridden and c != boy_up:
 			c.placed = true; c.path.clear(); c.target = null; end_call(c)
 			if drive: drive.remove(c)
 			if water: water.remove(c)
@@ -581,7 +630,9 @@ func update(dt: float, px: float, pz: float) -> void:
 		var go := 0.0                   # م/ث
 		var dm: HerdDrive.Member = drive.of(c) if drive else null
 		var wm: HerdWater.Member = water.of(c) if water else null
-		if dm: go = drive.step(dm, dt); c.placed = true
+		var bm: HerdDrive.Member = boy.of(c) if boy else null
+		if bm: go = boy.step(bm, dt); c.placed = true
+		elif dm: go = drive.step(dm, dt); c.placed = true
 		elif wm: go = water.step(wm, dt); c.placed = true
 		elif calls.has(c): go = _coming(c, dt, Vector2(px, pz))
 		else:

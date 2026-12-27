@@ -19,7 +19,8 @@ func put(p: String, text: String) -> void:
 
 func wipe() -> void:
 	for e: String in ["", ".bak", ".tmp"]:
-		if FileAccess.file_exists(P + e): DirAccess.remove_absolute(P + e)
+		for n in range(1, SaveGame.SLOTS + 1):
+			if FileAccess.file_exists(SaveGame.file_path(n) + e): DirAccess.remove_absolute(SaveGame.file_path(n) + e)
 
 func mine() -> Array[Camel]: return SaveGame._owned(herd, "player")
 
@@ -185,7 +186,32 @@ func _ready() -> void:
 	var r1 := Time.get_ticks_usec()
 	SaveGame.restore(main, st)
 	print("TIME read %.2f ms, restore %.0f ms" % [(r1 - r0) / 1000.0, (Time.get_ticks_usec() - r1) / 1000.0])
+	# --- كل رحلة في خانتها
+	wipe()
+	ok("slot files: 1 is the old save file", SaveGame.file_path(1) == P and SaveGame.file_path(2) == "user://save_test_2.json" and SaveGame.file_path(4) == "user://save_test_4.json")
+	ok("all slots empty", SaveGame.journeys().size() == SaveGame.SLOTS and SaveGame.journeys().all(func(j: Dictionary) -> bool: return j.is_empty()))
+	var places := WorldData.start_places()
+	auto.every = 999.0
+	for n in [1, 2, 3]:                              # 3 رحلات بحالات مختلفة، بالحفظ التلقائي نفسو
+		SaveGame.slot = n; SaveGame.new_game(); main.life.add(n * 1000, "فحص")
+		pl.set_hero("young_man" if n == 2 else "shepherd")
+		main.world.load_around(places[n]["pos"]); pl.start_at(places[n]); SaveGame.play_time = n * 600.0
+		ok("slot %d saved" % n, auto.save())
+	var js := SaveGame.journeys()
+	ok("each journey keeps its own", js[0]["money"] == 1100 and js[1]["money"] == 2100 and js[2]["money"] == 3100 and js[1]["character"] == "young_man" and js[0]["character"] == "shepherd" and js[3].is_empty() \
+		and near(js[0]["play_time"], 600.0) and near(js[2]["play_time"], 1800.0) and js[1]["slot"] == 2, str(js.map(func(j: Dictionary) -> Variant: return j.get("money"))))
+	var sums := [stamp(P), stamp(SaveGame.file_path(3))]
+	SaveGame.slot = 2
+	ok("restore slot 2", SaveGame.restore(main, SaveGame.read()) and main.life.money() == 2100 and pl.hero == "young_man" and Vector2(pl.pos.x, pl.pos.z).distance_to(places[2]["pos"]) < 90.0)
+	main.life.add(50, "فحص"); auto.save(); SaveGame.write_async(SaveGame.capture(pl, guide)); SaveGame.slot = 1; SaveGame.flush()
+	ok("playing slot 2 never touches the others", SaveGame.summary(2)["money"] == 2150 and sums == [stamp(P), stamp(SaveGame.file_path(3))])
+	put(SaveGame.file_path(2), "xx")
+	ok("a corrupt slot uses its own backup", SaveGame.summary(2)["money"] == 2150 and SaveGame.summary(1)["money"] == 1100)
+	ok("erase one journey only", SaveGame.erase(2) and SaveGame.summary(2).is_empty() and not FileAccess.file_exists(SaveGame.file_path(2) + ".bak") and sums == [stamp(P), stamp(SaveGame.file_path(3))])
 	SaveGame.path = SaveGame.DEFAULT_PATH
+	SaveGame.slot = 2
+	ok("other real slots blocked in tests too", SaveGame._blocked() and not SaveGame.erase(1) and not SaveGame.write(st))
+	SaveGame.slot = 1
 	ok("real save untouched", not auto.save() and not SaveGame.write(st) and stamp(SaveGame.DEFAULT_PATH) == real, real)
 	SaveGame.path = P
 	wipe()

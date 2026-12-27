@@ -794,7 +794,7 @@ func _look(w: Walker, c: Vector2) -> void:
 				var ou := b.right() * (1.0 if lv >= 0.0 else -1.0)
 				var ls := ou.dot(r)
 				if absf(ls) > 0.3: w.side_goal = clampf(w.side + signf(ls) * (b.wide + 0.6 - absf(lv)), -2.6, 2.6); return
-		if b.v < 0.8 or absf(b.position.x - w.pos.x) > 32.0 or absf(b.position.z - w.pos.y) > 32.0: continue
+		if b.v < 0.8 or absf(b.position.x - w.pos.x) > 32.0 * Pace.K or absf(b.position.z - w.pos.y) > 32.0 * Pace.K: continue
 		var m := b.wide + 0.6
 		var now := 1e9; var then := 1e9; var at := Vector2.ZERO
 		var from := clampi(int(b.half_len / TrafficBike.STEP), 0, b.path.size())

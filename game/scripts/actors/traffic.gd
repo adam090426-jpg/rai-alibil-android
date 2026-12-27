@@ -453,6 +453,7 @@ func drive_line(ids: PackedInt64Array, speeds: Dictionary = TrafficBike.TOP, lap
 	for i in lane.size():
 		var h: float = roads[lr[i]]["hw"]
 		var t: float = speeds.get(roads[lr[i]]["kind"], 7.0)
+		t *= Pace.TOWN if t > 2.5 and roads[lr[i]]["kind"] in ["town_street", "lane", "cross_lane"] else Pace.K      # الجمل والكارو بطيئين أصلاً: الزيادة كاملة
 		var bend := absf((lane[i] - lane[i - 1]).angle_to(lane[i + 1] - lane[i])) if i > 0 and i < lane.size() - 1 else 0.0
 		if bend < 0.2: out.append(lane[i]); hw.append(h); top.append(t); continue
 		var ra := minf(rounding, lane[i].distance_to(lane[i - 1]) * 0.48)
@@ -601,8 +602,8 @@ func _cross(b: TrafficBike, o: TrafficBike, f: Vector2) -> bool:
 			var turn := b.path_dir(k).dot(o.path_dir(j))
 			if turn < -0.8: return false       # وش لوش
 			if not _turn_of.has(key):
-				var late_b := db < b.v * b.v / 9.0 + 0.5      # ما بيلحق يقيف؟ الأولوية ليهو
-				var late_o := dn < o.v * o.v / 9.0 + 0.5
+				var late_b := db < b.v * b.v / (9.0 * Pace.K) + 0.5      # ما بيلحق يقيف؟ الأولوية ليهو
+				var late_o := dn < o.v * o.v / (9.0 * Pace.K) + 0.5
 				if b.siren != o.siren and late_b == late_o: _turn_of[key] = ib if b.siren else io
 				elif late_b != late_o: _turn_of[key] = ib if late_b else io
 				else: _turn_of[key] = ib if maxf(db, 0.0) / maxf(b.v, 1.0) + (0.0 if ib < io else 0.01) < maxf(dn, 0.0) / maxf(o.v, 1.0) else io
@@ -632,7 +633,7 @@ func _look(b: TrafficBike, things: Array) -> void:
 	var r := b.right()
 	b.plan()
 	b.trace_path()
-	var see := 4.0 + b.half_len + b.v * 1.2 + b.v * b.v / 5.0
+	var see := 4.0 + b.half_len + b.v * 1.2 + b.v * b.v / (5.0 * Pace.K)
 	b.gap = INF
 	b.blocked_by_player = false
 	var bends := absf(f.angle_to(b.dir_at(b.s + see * 0.5))) > 0.12 or absf(f.angle_to(b.dir_at(b.s + see))) > 0.12
@@ -751,7 +752,7 @@ func _at_player() -> Vector2: return Vector2(main.player.pos.x, main.player.pos.
 
 ## آخر كلمة: الدرب البيمشيهو الجسم فعلاً (مع زحزحة الحيطة) فيهو اللاعب؟ يقيف قبلو مهما كان، ويستنى
 func _spare_player(b: TrafficBike, t: Array) -> void:
-	var far := b.half_len + 1.4 + b.v * 0.5 + b.v * b.v / 7.0
+	var far := b.half_len + 1.4 + b.v * 0.5 + b.v * b.v / (7.0 * Pace.K)
 	if b.flat().distance_to(t[0]) > far + b.wide + 2.0: return
 	var need: float = b.wide + t[1] + 0.15
 	var rate := minf(1.6, 0.25 + b.v * 0.45) / maxf(b.v, 0.6)
@@ -845,5 +846,5 @@ func _sound(c: Vector2) -> void:
 		var d := a[i].flat().distance_to(c)
 		var vol := 0.34 * a[i].loud / (1.0 + d * d / 60.0) * (1.0 - smoothstep(40.0, 60.0, d))
 		p.volume_db = linear_to_db(maxf(vol, 0.0005))
-		p.pitch_scale = (0.75 + fmod(a[i].v, 4.5) * 0.12 + a[i].v * 0.035) * a[i].pitch
+		p.pitch_scale = (0.75 + fmod(a[i].v / Pace.K, 4.5) * 0.12 + a[i].v / Pace.K * 0.035) * a[i].pitch
 		if not p.playing: p.play(_rng.randf() * 0.2)

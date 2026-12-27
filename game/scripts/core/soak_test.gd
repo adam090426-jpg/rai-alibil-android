@@ -40,7 +40,7 @@ func _ready() -> void:
 				times.append(dt * 1000.0)
 				if a.has("stacks") and dt > 0.04: print("SLOW %.0f ms at leg %d, %.0f m, %s" % [dt * 1000.0, i, d, main.world.phase])
 				d += speed * minf(dt, 0.1)
-				if times.size() % 15 == 0:
+				if times.size() % 15 == 0 and (i > 0 or d > 300.0):      # أول 300 م بداية بسرعة كاملة من الوقفة، ما بتحصل في اللعب
 					for k: Vector2i in main.world._wanted(main.world.focus_xz, Quality.fog_end()):
 						if not main.world.live.has(k): gap = minf(gap, main.world._tile_dist(k, main.world.focus_xz)); break
 				var at := p.lerp(q, minf(d / p.distance_to(q), 1.0))

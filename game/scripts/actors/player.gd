@@ -5,14 +5,14 @@ extends Node3D
 
 const WALK := 5.5
 const RUN := 11.5
-## سرعات الجمل الحقيقية (1 وحدة = 1 م). الجويستيك: شوية → مشي هادئ، نصه → مشية سفر، للآخر → خبب.
+## سرعات الجمل: الحقيقية × Pace.K (صاحب اللعبة طلبها أسرع). الجويستيك: شوية → مشي هادئ، نصه → مشية سفر، للآخر → خبب.
 ## زرار «جري» / Shift → عدو.
-const CAMEL_SLOW := 1.25        # مشي هادئ ~4.5 كم/س
-const CAMEL_TRAVEL := 2.2       # مشية سفر ~8 كم/س
-const CAMEL_TROT := 4.2         # خبب / هملجة ~15 كم/س
-const CAMEL_GALLOP := 12.0      # عدو ~43 كم/س
-const CAMEL_ACCEL := 2.4        # م/ث² (من الوقوف للعدو في ~5 ث)
-const CAMEL_DECEL := 3.5
+const CAMEL_SLOW := 1.25 * Pace.K     # مشي هادئ ~7 كم/س
+const CAMEL_TRAVEL := 2.2 * Pace.K    # مشية سفر ~13 كم/س
+const CAMEL_TROT := 4.2 * Pace.K      # خبب / هملجة ~25 كم/س
+const CAMEL_GALLOP := 12.0 * Pace.K   # عدو ~71 كم/س
+const CAMEL_ACCEL := 2.4 * Pace.K        # م/ث² (من الوقوف للعدو في ~5 ث)
+const CAMEL_DECEL := 3.5 * Pace.K
 var ride_speed := 0.0
 const JUMP_V := 7.0
 const GRAVITY := 20.0
@@ -171,7 +171,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_E: toggle_mount()
-			KEY_F: if hud and hud.started and not hud.life_panel.visible: hud.life.act()
+			KEY_F: if hud and hud.started and not hud.life_panel.visible and not hud.talk_panel.visible: hud.life.act()
 			KEY_M: if hud: hud.toggle_map()
 			KEY_SPACE: if hud: hud.jump_pressed = true
 			KEY_SHIFT: if on_moto: veh.high = not veh.high
@@ -267,7 +267,7 @@ func _drive_moto(dt: float, inp: Vector2) -> void:
 	elif ctl in ["arrows", "keys"]:
 		# ضغطة خفيفة = تعديل صغير، والضغطة الطويلة بتلف للآخر. ولما يفك، الدركسون بيرجع براهو
 		var to: float = clampf(inp.x, -1.0, 1.0) if ctl == "keys" else hud.moto_hud.steer()
-		var quick := lerpf(4.2, 2.4, clampf(moto.v / 26.0, 0.0, 1.0))
+		var quick := lerpf(4.2, 2.4, clampf(moto.v / (26.0 * Pace.K), 0.0, 1.0))
 		_key_turn = move_toward(_key_turn, to, dt * (7.5 if to == 0.0 or signf(to) != signf(_key_turn) else quick))
 		turn = _key_turn
 		if ctl == "keys": gas = maxf(gas, maxf(0.0, inp.y)); brake = maxf(brake, maxf(0.0, -inp.y))
@@ -349,10 +349,12 @@ func _process(dt: float) -> void:
 			c.rotation.y += diff * minf(1, dt * turn)
 			want = target_speed * maxf(0, cos(diff))
 		ride_speed = move_toward(ride_speed, want, dt * (CAMEL_ACCEL if want > ride_speed else CAMEL_DECEL))
-		c.position.x += sin(c.rotation.y) * ride_speed * dt
-		c.position.z += cos(c.rotation.y) * ride_speed * dt
 		c.step(dt, ride_speed)
-		var cp := Collision.collide(traffic.push(c.position, 1.0) if traffic else c.position, 1.1)
+		var cp := c.position
+		var n := maxi(1, ceili(ride_speed * dt / 0.7))      # خطوات صغيرة: في العدو ما ينط فوق حيطة رفيعة
+		for i in n:
+			cp += Vector3(sin(c.rotation.y), 0, cos(c.rotation.y)) * ride_speed * dt / n
+			cp = Collision.collide(traffic.push(cp, 1.0) if traffic else cp, 1.1)
 		cp = WorldData.clamp_play(cp)
 		cp.y = WorldData.get_height(cp.x, cp.z)
 		c.position = cp
@@ -448,7 +450,7 @@ func _camera(dt: float, P: Vector3) -> void:
 	var aspect := get_viewport().get_visible_rect().size.aspect()
 	var d := dist * (1.3 if aspect < 1 else 1.0) * lerpf(1.0, 1.45, rk)
 	if _moto_cam: d += moto.cam_back * ride_k
-	if on_moto: d = maxf(d * 0.7, d - moto.v * 0.11)      # الكاميرا بتتأخر مع السرعة، فبنقرّبها بنفس القدر
+	if on_moto: d = maxf(d * 0.7, d - moto.v * 0.11 / Pace.K)      # الكاميرا بتتأخر مع السرعة، فبنقرّبها بنفس القدر
 	var cpch := cos(pitch)
 	var look_at_p := Vector3(P.x, P.y + look_h, P.z)
 	var want := Vector3(P.x + sin(yaw) * cpch * d, P.y + look_h + sin(pitch) * d, P.z + cos(yaw) * cpch * d)
@@ -459,7 +461,7 @@ func _camera(dt: float, P: Vector3) -> void:
 		var lift: float = WorldData.get_height(q.x, q.z) + 0.7 - q.y
 		if lift > 0: want.y += lift / f
 	if cam.position != _cam_out: _cam_far = cam.position; _cam_k = 1.0
-	_cam_far = _cam_far.lerp(want, 1.0 - exp(-dt * 10))
+	_cam_far = _cam_far.lerp(want, 1.0 - exp(-dt * 10 * (Pace.K if on_moto or ride else 1.0)))      # الراكب أسرع: الكاميرا تلحقو بنفس المسافة
 	_cam_far.y = maxf(_cam_far.y, WorldData.get_height(_cam_far.x, _cam_far.z) + 0.45)
 	# الحيطان والبيوت: تقرّب منو طوالي عشان ما تدخل فيها، وترجع بعيد بالراحة. الزاوية والتحكم زي ما هم
 	var k := Collision.sight(look_at_p, _cam_far, 0.45)

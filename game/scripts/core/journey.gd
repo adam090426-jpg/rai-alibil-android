@@ -5,7 +5,7 @@ extends RefCounted
 ## الحالة: life.been = [ids من WorldData.start_places()]
 
 const NEAR := 70.0
-const SPEED := {"foot": 6.0, "camel": 7.0, "wheels": 10.0}          # م/ث في المتوسط
+const SPEED := {"foot": 6.0, "camel": 7.0 * Pace.K, "wheels": 10.0 * Pace.K}          # م/ث في المتوسط
 const HOUR_S := 120.0
 
 var life: Living

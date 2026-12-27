@@ -190,6 +190,6 @@ func pick(p: Vector2) -> void:
 	var all: Dictionary = hud.map_marks._parked()
 	var hit := ""
 	for k: String in all: if to_screen(all[k]).distance_to(p) < minf(bd, 24.0): hit = k; bd = to_screen(all[k]).distance_to(p)
-	if hit != "": hud.guide.set_dest(all[hit], "موترك" if hit == "moto" else hud.player.car(hit).label)
+	if hit != "": hud.guide.set_dest(all[hit], "موترك" if hit == "moto" else "بشير" if hit == "bashir" else hud.player.car(hit).label)
 	elif best.is_empty(): hud.guide.set_dest(w, WorldData.place_name(w.x, w.y))
 	else: hud.guide.set_dest(best["pos"], best["name"])

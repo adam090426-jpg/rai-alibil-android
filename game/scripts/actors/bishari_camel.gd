@@ -157,7 +157,7 @@ func _pose_leg(k: String, front: bool, p: float, duty: float, amp: float, knee: 
 	else:
 		var q := (p - duty) / (1.0 - duty)
 		x = lerpf(-half, half, _ss(0.0, 1.0, q))
-		y += sin(q * PI) * lerpf(0.16, 0.30, clampf((_v - 1.2) / 3.0, 0.0, 1.0)) * gait
+		y += sin(q * PI) * lerpf(0.16, 0.30, clampf((_g - 1.2) / 3.0, 0.0, 1.0)) * gait
 	if not front: x += 0.08 * gait                     # الرجل الورا بتشتغل قدام شوية تحت الجسم
 	var t := a + b + Vector2(x, y)
 	var la := a.length()
@@ -177,7 +177,7 @@ func _pose_leg(k: String, front: bool, p: float, duty: float, amp: float, knee: 
 	_rot("Leg_Foot." + k, Vector3.RIGHT, (hip + fold) * (1.0 - 0.5 * air))
 
 ## الجسم بينزل شوية في المشي عشان الرجل تصل قدام وورا
-func _drop() -> float: return (0.07 + 0.05 * _ss(2.2, 4.0, _v)) * gait
+func _drop() -> float: return (0.07 + 0.05 * _ss(2.2, 4.0, _g)) * gait
 
 ## زاوية الخط من تحت لقدام
 static func _tilt(v: Vector2) -> float: return atan2(v.x, -v.y)

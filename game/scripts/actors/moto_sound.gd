@@ -55,7 +55,7 @@ func step(dt: float, on: bool, rpm: float, throttle: float, v: float) -> void:
 	var loud := lerpf(0.30, 0.52, _load) * g
 	_layer("engine_low", loud * sqrt(1.0 - x), rpm / LOW_RPM)
 	_layer("engine_high", loud * 0.85 * sqrt(x), rpm / HIGH_RPM)
-	_layer("roll", 0.30 * smoothstep(4.0, 34.0, absf(v)), lerpf(0.7, 1.4, clampf(absf(v) / 34.0, 0.0, 1.0)))
+	_layer("roll", 0.30 * smoothstep(4.0, 34.0 * Pace.K, absf(v)), lerpf(0.7, 1.4, clampf(absf(v) / (34.0 * Pace.K), 0.0, 1.0)))
 
 func silence() -> void:
 	for a: AudioStreamPlayer in _p.values(): a.stop()

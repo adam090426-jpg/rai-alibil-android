@@ -5,6 +5,8 @@ extends RefCounted
 ## عظمتين في كل طرف: فوق ← مفصل ← نهاية. بيشتغل في النسخة الكاملة والخفيفة لأن أسماء العظام واحدة.
 
 var bike: Motorbike
+var hands: Array[Node3D] = []     # الراكب ورا أو جنب السواق: نقاط تانية بدل الدركسون والمساند
+var feet: Array[Node3D] = []
 var k := 0.0                    # 0..1 (بيدخل بالراحة مع الركوب)
 const LIMBS := [
 	["upperarm01.L", "lowerarm01.L", "wrist.L"], ["upperarm01.R", "lowerarm01.R", "wrist.R"],
@@ -19,7 +21,7 @@ func apply(sk: Skeleton3D) -> void:
 	for i in 4:
 		var left := i % 2 == 0
 		var side := b.x * (1.0 if left else -1.0)
-		var ends: Array[Node3D] = bike.grips if i < 2 else bike.pegs
+		var ends: Array[Node3D] = (bike.grips if hands.is_empty() else hands) if i < 2 else (bike.pegs if feet.is_empty() else feet)
 		var t: Vector3 = inv * ends[i % 2].global_position
 		var pole: Vector3
 		if i < 2:

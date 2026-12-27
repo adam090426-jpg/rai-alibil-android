@@ -157,7 +157,9 @@ func _process(dt: float) -> void:
 	if building: return
 	var near := _wanted(focus_xz, load_r)
 	if quick:
-		var to := focus_xz + _vel.limit_length(40.0) * 6.0
+		# سريع: بنبدا البلاطات القدام بدري (أقل من مسافة المسح الفوق، فما بتتبني وتتمسح)
+		for k in _wanted(focus_xz + (_vel * 3.0).limit_length(170.0), load_r): if not near.has(k): near.append(k)
+		var to := focus_xz + _vel.limit_length(60.0) * 6.0
 		var rank := func(q: Vector2i) -> float:
 			var c: Vector2 = W.tile_origin(q) + Vector2.ONE * WorldData.TILE * 0.5
 			return WorldData.seg_dist(c, focus_xz, to)

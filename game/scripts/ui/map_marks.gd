@@ -28,6 +28,8 @@ func tick() -> void:
 func _parked() -> Dictionary:
 	var p: Player = hud.player
 	var out := {}
+	var b: Buddy = hud.life.buddy if hud.life else null
+	if b and b.mode() == "guard": out["bashir"] = b.at.round()
 	for v in p.fleet: if not p.on_moto or v != p.veh: out[v.kind] = Vector2(v.position.x, v.position.z).round()
 	return out
 
@@ -67,7 +69,7 @@ func _paint() -> void:
 		var m: Vector2 = all[k]
 		for u in used: if absf(m.x - u.x) * ppm < r * 2.0 and absf(m.y - u.y) * ppm < r * 2.0: m = Vector2(u.x + r * 2.15 / ppm, u.y)
 		used.append(m)
-		put.call(m, "moto" if k == "moto" else "car", LEGEND[4][2], r)
+		put.call(m, {"moto": "moto", "bashir": "hand"}.get(k, "car"), LEGEND[4][2], r)
 
 static func mark(c: CanvasItem, p: Vector2, ic: String, col: Color, r: float) -> void:
 	RoundBtn.disc(c, p, r, Color(0.10, 0.055, 0.03, 0.92), col)
