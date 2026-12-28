@@ -62,7 +62,7 @@ func _people() -> void:
 		var arr := []; arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = PackedVector3Array(); arr[Mesh.ARRAY_NORMAL] = PackedVector3Array(); arr[Mesh.ARRAY_COLOR] = PackedColorArray(); arr[Mesh.ARRAY_INDEX] = PackedInt32Array()
 		for p: Array in CROWDS[n]:
-			var src := People.mesh(p[0]).surface_get_arrays(0)
+			var src := People.simple(p[0]).surface_get_arrays(0)
 			var pal: Array = People.ROBES if str(p[0]).begins_with("man") else People.TOBES
 			var cloth := Color(str(pal[p[3]]))
 			var t := Transform3D(Basis(Vector3.UP, p[2]).scaled(Vector3.ONE * (0.88 if n == "rickshaw" else 0.94)), p[1])

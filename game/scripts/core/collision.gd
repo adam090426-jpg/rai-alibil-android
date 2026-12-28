@@ -92,10 +92,22 @@ static func _hit(col: Col, a: Vector3, d: Vector3, m: float) -> float:
 		if t0 > t1: return 1.0
 	return t0
 
+## نفس collide لكن بيشوف كل المربعات البتلمسها الدايرة: الشجرة الجنب حد المربع ما بتظهر فجأة (للمركبات)
+static func collide_wide(p: Vector3, r: float) -> Vector3:
+	var a := Vector2i(floori((p.x - r) / CG), floori((p.z - r) / CG))
+	var b := Vector2i(floori((p.x + r) / CG), floori((p.z + r) / CG))
+	for i in range(a.x, b.x + 1):
+		for j in range(a.y, b.y + 1):
+			var l = grid.get(Vector2i(i, j))
+			if l != null: p = _push_out(l, p, r)
+	return p
+
 ## يدفع النقطة p (نصف قطرها r) لبره العوائق ويرجّعها
 static func collide(p: Vector3, r: float) -> Vector3:
 	var l = grid.get(Vector2i(int(floor(p.x / CG)), int(floor(p.z / CG))))
-	if l == null: return p
+	return p if l == null else _push_out(l, p, r)
+
+static func _push_out(l: Array, p: Vector3, r: float) -> Vector3:
 	for col: Col in l:
 		if col.roof: continue
 		var dx := p.x - col.x

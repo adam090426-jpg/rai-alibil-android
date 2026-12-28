@@ -22,7 +22,7 @@ var _was_v := 0.0
 var _seat_at := Vector3.ZERO
 
 func _init(h: Herd, k: String) -> void:
-	kind = k; q = SPECS[k]
+	kind = k; q = SPECS[k]; mend = true
 	super(h)
 
 func _build() -> void:

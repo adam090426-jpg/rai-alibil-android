@@ -128,18 +128,19 @@ func _cost() -> void:
 		_go(PLACES[n][0], 9.0)
 		pl.set_process(true); pl.yaw = 1.95; pl.pitch = 0.3
 		for i in 60: tr.tick(0.016); wk.tick(0.016); await get_tree().process_frame
-		var on: Array = []; var off: Array = []; var cpu := 0; var shown := 0
+		var on: Array = []; var off: Array = []; var cpu := 0; var shown := 0; var tris := 0; var draws := 0
 		wk.frozen = true
 		for i in 11:
 			wk.visible = true; wk.set_process(true)
 			on.append(await DebugShot._ms(25)); cpu = maxi(cpu, wk.us)
 			shown = 0
 			for mi in wk._mm: shown += mi.multimesh.visible_instance_count
+			tris = maxi(tris, Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)); draws = maxi(draws, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 			wk.visible = false; wk.set_process(false)
 			off.append(await DebugShot._ms(25))
 		wk.frozen = false; pl.set_process(false)
 		on.sort(); off.sort()
-		print("COST walkers %-7s tier %d people %d (in front %d)  %.2f ms with, %.2f ms without  (costs %.2f, script up to %d us)" % [n, Quality.tier, wk.list.size(), shown, on[5], off[5], on[5] - off[5], cpu])
+		print("COST walkers %-7s tier %d people %d (in front %d)  %.2f ms with, %.2f ms without  (costs %.2f, script up to %d us)  all: %d triangles, %d draws" % [n, Quality.tier, wk.list.size(), shown, on[5], off[5], on[5] - off[5], cpu, tris, draws])
 	get_tree().quit()
 
 func _shots(out: String) -> void:

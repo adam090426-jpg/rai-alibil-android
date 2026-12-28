@@ -8,12 +8,12 @@ func _ready() -> void:
 	var sun := DirectionalLight3D.new(); sun.rotation = Vector3(-0.8, 0.6, 0); add_child(sun)
 	var cam := Camera3D.new(); cam.fov = 30; add_child(cam)
 	cam.look_at_from_position(Vector3(0, 2.6, 13.5), Vector3(0, 0.1, 0))
-	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/walkers.gdshader")
+	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/walkers.gdshader"); mat.set_shader_parameter("atlas", load(People.DIR + "T_Town_People.png"))
 	for i in 4:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true
 		mm.mesh = WalkMesh.mesh(WalkMesh.KEYS[i])
-		print(WalkMesh.KEYS[i], " ", mm.mesh.surface_get_array_len(0) / 3, " tris")
+		print(WalkMesh.KEYS[i], " ", mm.mesh.surface_get_array_index_len(0) / 3, " tris")
 		mm.instance_count = 7
 		for j in 7:
 			var yaw: float = [0.4, 1.3, 1.57, 1.57, 1.57, 2.6, 0.0][j]

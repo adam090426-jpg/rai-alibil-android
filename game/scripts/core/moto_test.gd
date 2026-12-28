@@ -145,6 +145,7 @@ func _checks() -> void:
 		for ang: float in [0.0, 0.6, 1.2]:
 			var dir := (-nrm).rotated(ang)
 			var from := Vector2(w.x, w.z) - dir * 14.0
+			if not _open(from, dir, 0.6, Motorbike.R): continue        # البداية جوه بيت
 			var b := Motorbike.new(pl.herd); add_child(b)
 			b.place(from, atan2(dir.x, dir.y)); b.ridden = true; b.v = 33.0 * Pace.K
 			var inside := false
@@ -184,6 +185,12 @@ func _checks() -> void:
 	st.erase("moto")
 	ok("old save without a bike: parked next to the herder", SaveGame.restore(main, st) and not pl.on_moto and m.position.distance_to(pl.pos) < 25.0, "%.1f m" % m.position.distance_to(pl.pos))
 	ok("bike is not in a wall", Collision.collide(m.position, 0.5).distance_to(m.position) < 0.01)
+
+func _open(p: Vector2, dir: Vector2, half: float, r: float) -> bool:
+	for s: float in [-half, 0.0, half]:
+		var q := Vector3(p.x + dir.x * s, 0, p.y + dir.y * s)
+		if Collision.collide_wide(q, r).distance_to(q) > 0.02: return false
+	return true
 
 ## العربيات: الزحلقة وفرامل اليد، والحيطان، والحفظ، والركوب
 func _cars() -> void:
@@ -226,6 +233,7 @@ func _cars() -> void:
 			var nrm := Vector2(w.s, w.c) if w.hx > w.hz else Vector2(w.c, -w.s)
 			for ang: float in [0.0, 0.8]:
 				var dir := (-nrm).rotated(ang)
+				if not _open(Vector2(w.x, w.z) - dir * 14.0, dir, 2.0, Car.HALF_W): continue
 				var b := Car.new(pl.herd, k); add_child(b)
 				b.place(Vector2(w.x, w.z) - dir * 14.0, atan2(dir.x, dir.y)); b.ridden = true; b.v = 33.0 * Pace.K
 				var inside := false

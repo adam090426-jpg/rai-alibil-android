@@ -86,8 +86,8 @@ func release() -> void:
 
 # ------------------------------------------------------------------ التوجيه: أسهم، دركسون، ميزان
 ## الإصبع بيتمسك من أي مكان في الناحية دي (ما لازم يضغط على الرسمة بالظبط)، ويقدر ينزلق من سهم للتاني من غير ما يترفع.
-const LOCK := 2.1                        # كم راديان لحدي ما الدركسون يقفل
-const TILT_FULL := 24.0                  # درجات الميلان لأقصى لفّة
+const LOCK := 1.5                        # كم راديان لحدي ما الدركسون يقفل
+const TILT_FULL := 19.0                  # درجات الميلان لأقصى لفّة
 const TILT_DEAD := 1.8
 static var fake_tilt := Vector3.ZERO     # للاختبار
 var _pads: Array = [Vector2.ZERO, Vector2.ZERO, 0.0]
@@ -121,7 +121,7 @@ func _hub() -> Vector2: return (_pads[0] + _pads[1]) * 0.5
 
 ## لما الإصبع يترفع، الدركسون بيرجع للنص براهو
 func _wheel_back() -> void:
-	if _fingers.is_empty() and _angle != 0.0: _angle = move_toward(_angle, 0.0, get_process_delta_time() * 7.0); hud.joy_draw.queue_redraw()
+	if _fingers.is_empty() and _angle != 0.0: _angle = move_toward(_angle, 0.0, get_process_delta_time() * 12.0); hud.joy_draw.queue_redraw()
 	if _ctl == "tilt" and absf(steer() - _shown) > 0.03: _shown = steer(); hud.joy_draw.queue_redraw()
 
 ## -1 شمال، +1 يمين

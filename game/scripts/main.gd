@@ -26,6 +26,7 @@ var traffic := Traffic.new()
 var walkers := Walkers.new()
 var folk := Folk.new()                # الشخصيات المعروفة (data/people.json)
 var life := Living.new()
+var places := PlaceSounds.new()       # ونسة السوق والقرى
 var _res_t := -8.0                    # أول 8 ثواني العالم لسه بيتحمّل، ما بنحكم عليها
 var _res_n := 0
 var _play_t := 0.0                    # كم ثانية لعب من البداية (التلفون لسه بارد؟)
@@ -76,6 +77,7 @@ func _ready() -> void:
 	stage.add_child(hud.guide)
 	hud.menu.begin.connect(_begin)
 	hud.menu.resume.connect(_resume)
+	hud.settings.lab.connect(_open_yard)
 	SaveGame.start_autosave(self)
 	player.place_at(start.x, start.y)
 	world.focus = player
@@ -90,6 +92,8 @@ func _ready() -> void:
 	folk.setup(self)
 	add_child(life)
 	life.setup(self); hud.life = life
+	add_child(places)
+	places.setup(self)
 	player.traffic = traffic; player.moto.traffic = traffic
 	_apply_blobs()
 	hud.build_map()
@@ -140,15 +144,25 @@ func _begin(place: Dictionary) -> void:
 	if not GraphicsSettings.coached and (DebugShot.args.is_empty() or DebugShot.args.has("coach")): hud.coach.start()
 	_settle()
 
+## «ساحة السواقة» من الإعدادات، قبل ما الرحلة تبدا بس. بنستنى البلاطة البتتبني تخلص عشان نقفل العالم نضيف
+func _open_yard() -> void:
+	if hud.started: return
+	world.set_process(false)
+	while world.building: await get_tree().process_frame
+	get_tree().change_scene_to_file("res://scenes/drive_yard.tscn")
+
 ## «كمّل»: من آخر حفظ. لو الحفظة ما نفعت بنرجع للعنوان
 func _resume() -> void:
 	if SaveGame.restore(self, SaveGame.read()): hud.start_game()
 	else: hud.menu.ready_to_play()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and hud: hud.go_back()      # زرار الرجوع في أندرويد
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and hud: _back()            # زرار الرجوع في أندرويد
 	elif what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_IN]:
 		_settle()                     # كان في الخلفية: ما بنقيس الزمن ده
+		if hud and what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]: hud.drop_controls()
+
+func _back() -> void: hud.go_back()        # ساحة التجربة (core/drive_yard.gd) بترجع للعنوان بدل ما تقفل اللعبة
 
 # ------------------------------------------------------------------ مستوى الرسوميات
 ## بيطبّق المستوى والفريمات الحاليين (في البداية، ولما اللاعب يغيّر من الإعدادات، ولما التلفون ما يقدر)

@@ -21,10 +21,10 @@ const BRAKE := 9.0 * BOOST
 const COAST := 1.5 * Pace.K
 const DRAG := 6.0 * Pace.K                 # لما الأرض تبقى أبطأ من سرعتك (طلعت من الشارع للتراب)
 const WHEELBASE := 1.28
-const STEER_SLOW := deg_to_rad(32.0)
+const STEER_SLOW := deg_to_rad(37.0)
 const STEER_FAST := deg_to_rad(5.0)
 const LEAN_MAX := deg_to_rad(34.0)
-const TURN_G := 9.81 * 0.625 * 1.55 * Pace.K   # م/ث² على الجنب (ميلان 32° الحقيقي × 1.55 عشان اللعب يبقى أسهل)
+const TURN_G := 9.81 * 0.625 * 2.15 * Pace.K   # م/ث² على الجنب (ميلان 32° الحقيقي × 2.15: اللفّة أسرع وأضيق من الحقيقة عشان اللعب يبقى أسهل)
 const WHEEL_R := 0.295
 ## GN125 الحقيقي: نسب الغيارات، والتخفيض الأول × الجنزير
 const GEARS := [3.0, 1.857, 1.368, 1.095, 0.913]
@@ -34,7 +34,10 @@ const UP_RPM := 8200.0
 const DOWN_RPM := 4300.0
 const R := 0.42
 ## الأرض بتمسك العجل قدر شنو (كل ما تقل، الموتر بيزحلق أكتر في اللفّة)
-const GRIP := {"road": 10.0, "dirt": 6.5, "wet": 4.8, "hand": 1.5}
+const GRIP := {"road": 13.0, "dirt": 8.5, "wet": 6.2, "hand": 1.5}
+const STEP := 0.25                # أطول خطوة قبل ما نشوف الحيطان (لازم أقل من نص عرض أي مركبة)
+const SWING := 3.2                # راديان/ث: أسرع لفّة من خبطة في حيطة
+const EASE := 4.0                 # م/ث: لو حاجة جات فوقو، بيطلع منها بالراحة وما بينط
 
 # البيختلف من وسيلة للتانية (العربات: actors/car.gd)
 var kind := "moto"
@@ -52,6 +55,7 @@ var cam_back := 0.0
 var cam_up := 0.0
 var tone := 1.0                   # صوت المكنة
 var turn_k := 1.0
+var mend := false                 # إصلاحات العربات (docs/DRIVING_LAB_AR.md). false = السواقة القديمة، وهي المرجع في ساحة التجربة
 var cargo_at := Vector3(0, 0.975, -0.62)
 var fleet: Array[Motorbike] = []  # كل وسايل اللاعب (عشان ما يخشّو في بعض)
 
@@ -70,6 +74,9 @@ var sound: MotoSound
 
 var bar := 0.0                    # زاوية الدركسون البتبان
 var _omega := 0.0
+var _close: Array[Camel] = []
+var _swing := 0.0                 # لفّة الخبطة، بتتوزّع على الفريمات
+var _touch := 1.0                 # كم ثانية من آخر لمسة
 var _lean := 0.0
 var _slope := 0.0
 var _gas := 0.0
@@ -209,7 +216,7 @@ func heading() -> float: return _h
 var _h := 0.0
 
 func place(p: Vector2, ry: float) -> void:
-	_h = ry; v = 0.0; steer = 0.0; _omega = 0.0; _lean = 0.0; gear = 0; rpm = 0.0
+	_h = ry; v = 0.0; steer = 0.0; _omega = 0.0; _swing = 0.0; _lean = 0.0; gear = 0; rpm = 0.0
 	position = Vector3(p.x, 0, p.y)
 	_settle(1.0)
 	_dust.reset(position); _smoke.reset(position)
@@ -232,10 +239,10 @@ func dismount() -> void:
 ## gas و brake من 0 لـ 1، و turn من -1 (شمال) لـ +1 (يمين)، و pull فرامل اليد
 func drive(dt: float, gas: float, brake: float, turn: float, pull := 0.0) -> void:
 	hand = pull if absf(v) > 0.5 else 0.0
-	# الدركسون بيمشي بالراحة، وكل ما تسرع بيبقى أهدى
+	# الدركسون بيلحق الإصبع طوالي، ومع السرعة العالية أهدى شوية
 	var fast := clampf(absf(v) / ROAD, 0.0, 1.0)
 	var back := signf(turn) != signf(steer) or absf(turn) < absf(steer)
-	steer = move_toward(steer, turn, dt * (lerpf(7.0, 5.0, fast) if back else lerpf(5.0, 2.8, fast)))
+	steer = move_toward(steer, turn, dt * (lerpf(16.0, 12.0, fast) if back else lerpf(13.0, 8.0, fast)))
 	_brake = brake
 	_speed(dt, gas, brake)
 	var geo := v / base * tan(steer * lerpf(STEER_SLOW, STEER_FAST, smoothstep(0.0, 0.8, fast)))
@@ -243,7 +250,11 @@ func drive(dt: float, gas: float, brake: float, turn: float, pull := 0.0) -> voi
 	_omega = -clampf(geo * lerpf(1.0, 1.5, hand), -grip, grip)
 	_slide(dt)
 	# خطوات صغيرة عشان ما ينط فوق حيطة رفيعة في فريم واحد
-	var n := maxi(1, ceili(absf(v) * dt / 0.4))
+	var n := maxi(1, ceili(absf(v) * dt / STEP))
+	# الإبل القريبة بس: نحسبها مرة في الفريم، ما مع كل خطوة
+	_close.clear()
+	var reach := 8.0 + absf(v) * dt
+	for c in herd.camels: if absf(c.position.x - position.x) < reach and absf(c.position.z - position.z) < reach: _close.append(c)
 	for i in n: _move(dt / n)
 	_scatter_goats(dt)
 	_settle(dt)
@@ -275,7 +286,8 @@ func _speed(dt: float, gas: float, brake: float) -> void:
 		else:                       # واقف وماسك الفرامل: بعد شوية بيرجع ورا
 			_back_t += dt
 			if _back_t > 0.35: v = move_toward(v, -rev * brake, dt * rev * 1.1)
-	elif v < 0.0: v = move_toward(v, 0.0, dt * 4.0); _back_t = 0.0
+	elif v < 0.0:                   # لسه راجع لورا: البنزين بيوقّفو بسرعة عشان يمشي لقدام (في المرجع البنزين ما كان بيعمل حاجة)
+		v = move_toward(v, 0.0, dt * (4.0 + (ACCEL_START * gas if mend else 0.0))); _back_t = 0.0
 	elif v < want:
 		_back_t = 0.0
 		if _shift_t <= 0.0:
@@ -298,40 +310,72 @@ func _gearbox(dt: float) -> void:
 	var clutch := IDLE_RPM + _gas * 1900.0 if absf(v) < 4.0 else IDLE_RPM
 	rpm = lerpf(rpm, maxf(r, clutch), 1.0 - exp(-dt * 12.0))
 
+## الخطوة بتتقبل بس لو المركبة طلعت فاضية من الناحية التانية. لو ما لقت محل، بتقيف في مكانها القبل الخبطة: ما بتنط لمكان تاني أبداً.
 func _move(dt: float) -> void:
-	_h += _omega * dt
-	var f := Vector3(sin(_h), 0, cos(_h))
-	position += Vector3(sin(_h + slip), 0, cos(_h + slip)) * v * dt
-	# 3 دوائر على طولو، عشان عمود رفيع ما يدخل بين العجلتين
-	for i in probes.size():
-		var s: float = probes[i if v >= 0.0 else probes.size() - 1 - i]
-		var p := position + f * s
-		var q := _push(p)
-		var d := Vector3(q.x - p.x, 0, q.z - p.z)
-		if d.length_squared() < 1e-8: continue
-		position += d
-		# الخبطة بتاخد من السرعة حسب زاويتها: بالجنب بينزلق، وفي النص بيقيف
-		var nrm := d.normalized()
-		var into := -nrm.dot(f) * signf(v)
-		if into > 0.0:
-			var was := absf(v)
-			v *= 1.0 - into * into
-			if into > 0.85 and was > 4.0: v = -minf(1.2, was * 0.1) * signf(v)
-			if was - absf(v) > 5.0:
-				hits += 1
-				shake = clampf(was / 20.0, 0.3, 1.0)
-				sound.crash(was / 18.0)
-			# يلف الموتر مع الحيطة عشان ما يعلق فيها
-			var side := nrm.cross(f).y        # موجب: لازم يلف شمال ولا يمين؟
-			if s * v > 0.0: _h -= side * (1.0 - into * 0.6) * minf(1.0, was * dt * 1.6)
+	var p0 := position
+	var h0 := _h
+	var step := v * dt
+	_h += _omega * dt + clampf(_swing, -SWING * dt, SWING * dt)
+	_swing = 0.0; _touch += dt
+	position += Vector3(sin(_h + slip), 0, cos(_h + slip)) * step
+	var hit: Array = []
+	if not _solve(hit):
+		if _free_at(p0, h0):
+			_h = h0; position = p0 + Vector3(sin(_h + slip), 0, cos(_h + slip)) * step
+			if not _solve([]): position = p0
+		elif hit.is_empty(): position = p0
+	var moved := position - p0
+	moved.y = 0.0
+	position = p0 + moved.limit_length(absf(step) + EASE * dt)
+	if not hit.is_empty(): _bump(hit, dt)
 	position = WorldData.clamp_play(position)
+
+## يطلّع المركبة من أي حاجة لمستها. hit بياخد [اتجاه الدفعة، مكانها على طول المركبة]. بيرجّع: بقت فاضية؟
+func _solve(hit: Array) -> bool:
+	var f := Vector3(sin(_h), 0, cos(_h))
+	for k in 4:
+		var any := false
+		for i in probes.size():
+			var s: float = probes[i if v >= 0.0 else probes.size() - 1 - i]
+			var p := position + f * s
+			var q := _push(p)
+			var d := Vector3(q.x - p.x, 0, q.z - p.z)
+			if d.length_squared() < 1e-6: continue
+			position += d; any = true
+			if k == 0: hit.append([d.normalized(), s])
+		if not any: return true
+	return false
+
+func _free_at(p: Vector3, h: float) -> bool:
+	var f := Vector3(sin(h), 0, cos(h))
+	for s: float in probes: if _push(p + f * s).distance_squared_to(p + f * s) > 4e-4: return false
+	return true
+
+## الخبطة بتاخد من السرعة حسب زاويتها: بالجنب بينزلق، وفي النص بيقيف. والمركبة بتلف مع الحيطة بالراحة عشان ما تعلق فيها
+func _bump(hit: Array, dt: float) -> void:
+	var f := Vector3(sin(_h), 0, cos(_h))
+	var fresh := _touch > 0.25
+	for e: Array in hit:
+		var nrm: Vector3 = e[0]
+		var into := -nrm.dot(f) * signf(v)
+		if into <= 0.0: continue
+		var was := absf(v)
+		v *= 1.0 - into * into * (1.0 if fresh else minf(1.0, dt * 14.0))
+		if fresh and into > 0.85 and was > 4.0: v = -minf(1.2, was * 0.1) * signf(v)
+		if was - absf(v) > 5.0:
+			hits += 1
+			shake = clampf(was / 20.0, 0.3, 1.0)
+			sound.crash(was / 18.0)
+		# لقدام الوش بيبعد من الحيطة، ولورا الضهر هو البيبعد
+		if float(e[1]) * v > 0.0: _swing -= signf(v) * nrm.cross(f).y * (1.0 - into * 0.6) * SWING * dt * 2.0 * clampf(was / 6.0, 0.15, 1.0)
+		_touch = 0.0
 
 ## الحيطان والشجر، ومعاهم الإبل
 func _push(p: Vector3) -> Vector3:
 	if traffic: p = traffic.push(p, rad)
-	p = Collision.collide(p, rad)
+	p = Collision.collide_wide(p, rad)
 	for o in fleet: if o != self: p = o.shove(p, rad)
-	for c in herd.camels:
+	for c in _close:
 		var dx := p.x - c.position.x
 		var dz := p.z - c.position.z
 		var mn := rad + 0.95 * c.scale.x

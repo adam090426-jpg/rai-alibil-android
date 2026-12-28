@@ -262,13 +262,13 @@ func _drive_moto(dt: float, inp: Vector2) -> void:
 				gas = mag * lerpf(1.0, 0.35, clampf(absf(diff) / 1.6, 0.0, 1.0))
 				# رخّيت الجويستيك: المكنة بتمسك أكتر من العادي، لأنو ما في زرار بنزين ترفع منو
 				if brake <= 0.0 and moto.v > moto.limit * gas + 1.0: brake = clampf((moto.v - moto.limit * gas) / 8.0, 0.0, 0.45)
-				turn = clampf(-diff * 1.8, -1.0, 1.0)
+				turn = clampf(-diff * 2.3, -1.0, 1.0)
 				turn = signf(turn) * lerpf(absf(turn), turn * turn, 0.5)       # وسطو هادي
 	elif ctl in ["arrows", "keys"]:
 		# ضغطة خفيفة = تعديل صغير، والضغطة الطويلة بتلف للآخر. ولما يفك، الدركسون بيرجع براهو
 		var to: float = clampf(inp.x, -1.0, 1.0) if ctl == "keys" else hud.moto_hud.steer()
-		var quick := lerpf(4.2, 2.4, clampf(moto.v / (26.0 * Pace.K), 0.0, 1.0))
-		_key_turn = move_toward(_key_turn, to, dt * (7.5 if to == 0.0 or signf(to) != signf(_key_turn) else quick))
+		var quick := lerpf(16.0, 9.0, clampf(moto.v / (26.0 * Pace.K), 0.0, 1.0))
+		_key_turn = move_toward(_key_turn, to, dt * (18.0 if to == 0.0 or signf(to) != signf(_key_turn) else quick))
 		turn = _key_turn
 		if ctl == "keys": gas = maxf(gas, maxf(0.0, inp.y)); brake = maxf(brake, maxf(0.0, -inp.y))
 	elif ctl in ["wheel", "tilt"]: turn = hud.moto_hud.steer()
@@ -334,7 +334,7 @@ func _process(dt: float) -> void:
 	var P := pos
 
 	if on_moto:
-		_drive_moto(dt, inp)
+		_drive_moto(minf(dt, 0.1), inp)        # لو التلفون وقف لحظة، المركبة ما تنط لقدام
 		hud.jump_pressed = false
 		P = pos
 	elif ride:
@@ -417,6 +417,7 @@ var _moto_cam := false
 const FOV := 62.0
 const FOV_FAST := 74.0           # الصورة بتوسع مع السرعة
 const MOTO_GRACE := 0.9
+const CAM_IN := 30.0             # م/ث: أسرع قربة للكاميرا قدام حيطة وهو سايق
 var _cam_far := Vector3.ZERO     # مكانها لو ما في حيطان
 var _cam_out := Vector3.INF      # آخر مكان ختّيناها فيه (لو اتغيّر، يبقى القائمة أو البداية نقلتها)
 var _cam_k := 1.0                # كم من المسافة فاضي قبل الحيطة
@@ -465,7 +466,9 @@ func _camera(dt: float, P: Vector3) -> void:
 	_cam_far.y = maxf(_cam_far.y, WorldData.get_height(_cam_far.x, _cam_far.z) + 0.45)
 	# الحيطان والبيوت: تقرّب منو طوالي عشان ما تدخل فيها، وترجع بعيد بالراحة. الزاوية والتحكم زي ما هم
 	var k := Collision.sight(look_at_p, _cam_far, 0.45)
-	_cam_k = k if k < _cam_k else lerpf(_cam_k, k, 1.0 - exp(-dt * 4.0))
+	# في المركبة الصورة بتقرّب بسرعة لكن من غير نطّة: زمان الخبطة كانت بتبان كأنها نقلت المركبة لمكان تاني
+	if on_moto and dt < 0.5 and k < _cam_k: _cam_k = maxf(k, _cam_k - CAM_IN * dt / maxf(look_at_p.distance_to(_cam_far), 1.0))
+	else: _cam_k = k if k < _cam_k else lerpf(_cam_k, k, 1.0 - exp(-dt * 4.0))
 	var at := look_at_p.lerp(_cam_far, _cam_k)
 	var aim := look_at_p
 	# قربت شديد (ضهرو على الحيطة): تطلع فوق راسو وتبص لقدام، بدل ما تدخل في جسمو

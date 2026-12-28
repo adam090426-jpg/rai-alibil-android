@@ -309,6 +309,7 @@ func open_settings() -> void:
 	let_go()
 	joy = Vector2.ZERO; joy_id = -1; look_ids.clear(); btn_ids.clear()
 	joy_draw.queue_redraw()
+	settings.lab_btn.visible = not started          # وسط الرحلة لا: الساحة بتقفل العالم كلو
 	settings.open()
 
 ## الراحة: لازم يكون واقف على رجليهو
@@ -497,6 +498,23 @@ func _press(c: Control, down: bool) -> void:
 	elif c == wallet_btn or c == needs:
 		if not down: open_life({})
 
+## الإصبع اتزحلق من البنزين للفرامل (أو العكس): الزرار الجديد هو البيشتغل. باقي الأزرار زي ما هي
+func _swap_pedal(i: int, p: Vector2) -> void:
+	var was: Control = btn_ids[i]
+	if not on_moto or not was in [moto_hud.gas, moto_hud.brake]: return
+	var to: Control = moto_hud.brake if was == moto_hud.gas else moto_hud.gas
+	if not to.is_visible_in_tree() or was.get_global_rect().has_point(p) or not to.get_global_rect().grow(6).has_point(p): return
+	btn_ids[i] = to
+	if btn_ids.values().count(was) == 0: _press(was, false)        # ممكن يكون في إصبع تاني لسه عليهو
+	_press(to, true)
+
+## اللعبة مشت للخلفية وهو سايق (مكالمة مثلاً): كل الأزرار بتتفك، عشان البنزين ما يفضل ماسك لما يرجع
+func drop_controls() -> void:
+	if not on_moto: return
+	let_go()
+	joy = Vector2.ZERO; joy_id = -1; btn_ids.clear()
+	joy_draw.queue_redraw()
+
 func _input(e: InputEvent) -> void:
 	if not started or settings.visible or rest.visible or life_panel.visible or talk_panel.visible or pad.visible: return
 	if map_mode == 1:
@@ -540,7 +558,8 @@ func _input(e: InputEvent) -> void:
 		joy_draw.queue_redraw()
 	elif e is InputEventScreenDrag:
 		if btn_ids.get(e.index) == quick: quick.move(e.position)
-		if btn_ids.has(e.index) or moto_hud.slide(e.index, e.position): return
+		if btn_ids.has(e.index): _swap_pedal(e.index, e.position); return
+		if moto_hud.slide(e.index, e.position): return
 		if e.index == joy_id:
 			var d: Vector2 = e.position - joy_base
 			if d.length() > JOY_R * 1.6: joy_base = e.position - d.normalized() * JOY_R * 1.6   # الأساس بيتبع الإصبع لو بعد كتير

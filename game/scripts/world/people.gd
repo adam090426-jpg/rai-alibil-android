@@ -1,12 +1,15 @@
 class_name People
 extends RefCounted
-## ناس المدينة: مجسمات ثابتة خفيفة (MultiMesh زي باقي حاجات الأحياء)، والنفَس ولفّة الراس في people.gdshader.
-## الوش ناحية +z. لون النسخة = لون الجلابية أو التوب بس؛ البشرة والعِمّة والشعر ألوانهم في الشادر.
+## ناس المدينة: أشكال حقيقية خفيفة من بلندر (assets/people، art/characters/town_people)، ثابتة (MultiMesh زي باقي حاجات الأحياء)، والنفَس ولفّة الراس في people.gdshader.
+## الوش ناحية +z. لون النسخة = لون الجلابية أو التوب بس؛ البشرة والعِمّة والشعر من الصورة T_Town_People.
+## simple(): الأشكال البسيطة القديمة، لركاب العربات البعيدين (gen_city_tool).
 ## ألفا اللون = نوع الحتة (فردي في العُشر = جزو من الراس وبيلف معاه):
 
 const CLOTH := 1.0
 const WOOD := 0.8
 const WHITE := 0.6
+const TOBE := 0.8                      # توب (في الأشكال الجديدة): النقشة والشريط من الشادر
+const PLAIN := 0.4                     # لون الصورة زي ما هو
 const DARK := 0.4
 const SKIN := 0.2
 const H_CLOTH := 0.9
@@ -43,6 +46,7 @@ const WHEN := [
 	[8.3, 0.9, 13.0, 0.9, 30.0, 0.0, 30.0, 0.0, 0.0, 1.0],      # VISITOR
 	[6.8, 0.8, 11.2, 0.6, 14.8, 0.6, 20.6, 0.8, 0.2, 0.0]]      # COMMON: سكن القاعدة
 const NODES := "life_people"
+const DIR := "res://assets/people/"
 
 ## لون النسخة شايل المجموعة: الألفا للباقي من 5، وإشارة الأحمر والأخضر والأزرق للخمسات
 static func paint(c: Color, g: int) -> Color:
@@ -156,12 +160,15 @@ static func mat() -> ShaderMaterial:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://shaders/people.gdshader")
+		_mat.set_shader_parameter("atlas", load(DIR + "T_Town_People.png"))
 		var w := PackedVector4Array()
 		for t: Array in WHEN: w.append_array([Vector4(t[0], t[1], t[2], t[3]), Vector4(t[4], t[5], t[6], t[7]), Vector4(t[8], t[9], 0, 0)])
 		_mat.set_shader_parameter("when_t", w)
 	return _mat
 
-static func mesh(key: String) -> ArrayMesh:
+static func mesh(key: String) -> ArrayMesh: return load(DIR + key + ".res")
+
+static func simple(key: String) -> ArrayMesh:
 	var k := MeshKit.new(77)
 	var sit := key.ends_with("Sit")
 	if key.begins_with("man"): _man(k, sit)

@@ -6,6 +6,7 @@ extends Control
 
 signal closed
 signal teach                             # «دليل اللعب» من الأول
+signal lab                               # «ساحة السواقة»: من شاشة البداية بس (core/drive_yard.gd)
 signal arrange                           # «رتّب الأزرار»: hud بيفتح ui/pad_editor.gd
 
 const MODE_NAMES := ["تلقائي", "خفيف", "متوسط", "عالي", "أعلى حاجة"]
@@ -20,6 +21,8 @@ var _all: Array[Button] = []
 var _info: Label
 var _buzz: Button
 var _note: Label
+var teach_btn: Button
+var lab_btn: Button
 var _t := 0.0
 
 func _init() -> void:
@@ -66,6 +69,12 @@ func _init() -> void:
 	tb.pressed.connect(func() -> void: teach.emit())
 	UiKit.put(_card, tb, Rect2(40, 18, 180, 58))
 	_all.append(tb)
+	teach_btn = tb
+	lab_btn = UiKit.button("ساحة السواقة", false, 21)
+	lab_btn.pressed.connect(func() -> void: lab.emit())
+	lab_btn.visible = false
+	UiKit.put(_card, lab_btn, Rect2(W - 40 - 190, 18, 190, 58))
+	_all.append(lab_btn)
 	_refresh()
 
 ## صف زراير من اليمين للشمال

@@ -326,7 +326,7 @@ func _touch_test(main: Node) -> void:
 	_ok("letting go: the bars come back to the middle", absf(pl.moto.steer) < 0.05)
 	var hb: Vector2 = mh.hand.get_global_rect().get_center()
 	_t(4, hb, true); await _wait(0.1)
-	_ok("hand brake button works", hud.hand_on and pl.moto.hand > 0.0)
+	_ok("hand brake button works", hud.hand_on and pl.moto.hand > 0.0, "%.1f m/s, hits %d" % [pl.moto.v, pl.moto.hits])
 	_t(4, hb, false); _t(2, gc, false); await _wait(0.1)
 	# الدركسون والميزان
 	GraphicsSettings.moto_ctl = "wheel"; await _wait(0.1)

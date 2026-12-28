@@ -240,6 +240,7 @@ func setup(m: Node) -> void:
 		if f["kind"] != "market" and f.get("wall", true): _facility_ends(a)
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/walkers.gdshader")
+	mat.set_shader_parameter("atlas", load(People.DIR + "T_Town_People.png"))
 	for k: String in WalkMesh.KEYS:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true

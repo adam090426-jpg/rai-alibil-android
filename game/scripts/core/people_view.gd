@@ -16,7 +16,7 @@ func _ready() -> void:
 		var c := Color(["9cc4e4", "c86a5a", "5b86b8", "d98a2b", "ffffff", "8fb0d8", "7f9ec4", "f4f4f0"][i]) if more else Color(str((People.ROBES if i % 4 < 2 else People.TOBES)[i]))
 		s.add(-3.0 + i * 0.86, 0, 0, 0.25 if i < 4 or more else 2.4, 1, 1, People.paint(c, People.GUARD if more else People.YARD_SIT))
 		s.build(self)
-		if i < 4 or more: print(key, " ", (s.mesh.surface_get_array_len(0)) / 3, " tris")
+		if i < 4 or more: print(key, " ", s.mesh.surface_get_array_index_len(0) / 3, " tris")
 	await get_tree().create_timer(1.0).timeout
 	get_viewport().get_texture().get_image().save_png(str(DebugShot.args["out"]))
 	get_tree().quit()
