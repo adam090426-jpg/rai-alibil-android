@@ -114,9 +114,12 @@ func rest(h: float) -> void:
 	tw.tween_property(_dark, "color:a", 1.0, 0.7)
 	tw.tween_callback(func() -> void:
 		hud.life.skipped(WorldClock.skip_to(h), 1 if home.is_empty() else 3)
-		if not home.is_empty(): hud.player.get_up(home))
+		if not home.is_empty(): hud.player.sit_up(home))
 	tw.tween_interval(0.5)
 	tw.tween_property(_dark, "color:a", 0.0, 0.9)
+	if not home.is_empty():                  # صحى قاعد على طرف السرير، وبعد شوية بيقيف
+		tw.tween_interval(1.3)
+		tw.tween_callback(hud.player.get_up.bind(home, true))
 	await tw.finished
 	busy = false
 	visible = false

@@ -38,6 +38,11 @@ var _from := Vector3.ZERO               # بداية النطّة
 var _hop := 1.0
 var _last := -1                         # الجمل الركبتو انت آخر مرة
 var _t := 0.0
+var _foot := FootWay.new()               # الدرب بين الحيطان
+var _far := PackedVector2Array()         # الشوارع لحدي البيت
+var _far_i := 0
+var _tries := 0
+var _ask := 0.0
 var _marks := {}
 
 func _init(l: Living) -> void: life = l
@@ -92,7 +97,7 @@ func _leave(list: Array[Camel]) -> void:
 	_drop_ride()
 	if herd().drive:
 		for c in list: if herd().drive.has(c): herd().drive.remove(c)
-	_t = 0.0; _stuck = 0.0
+	_t = 0.0; _stuck = 0.0; _tries = 0; _ask = 0.0; _way.clear(); _foot.stop(); _far.clear()
 	_save("going", list.map(func(c: Camel) -> int: return c.uid))
 	if not list.is_empty() and not _by_home(at): herd().start_boy(list, at)
 
@@ -107,6 +112,7 @@ func _done() -> void:
 	_reset()
 
 func _reset() -> void:
+	_foot.stop(); _far.clear()
 	_drop_ride()
 	_save("home")
 	_free(false)
@@ -123,7 +129,7 @@ func _free(on: bool) -> void:
 ## بعد رجوع حفظة أو رحلة جديدة
 func sync() -> void:
 	if one() == null: return
-	_drop_ride()
+	_drop_ride(); _foot.stop(); _far.clear()
 	herd().end_boy()
 	var s := st()
 	_mode = s["mode"]; v = 0.0; _way.clear(); _me = Vector2.INF; _hop = 1.0; _pick = null; _last = -1
@@ -196,21 +202,27 @@ func _follow(dt: float, me: Vector2) -> void:
 	var to := _way[0] if not _way.is_empty() else me
 	_walk(dt, to, want)
 	if want <= 0.0 and d < 7.0 and d > 0.3: ry = rotate_toward(ry, atan2(me.x - at.x, me.y - at.y), dt * 3.0)
+	if _foot.take() and not _foot.path.is_empty(): _way.assign(_foot.path)
 	if _stuck > 1.2:
 		_stuck = 0.0
-		if _way.size() > 1: _way.pop_front()
-		elif d > 8.0 and not _seen(at): _behind(me)
+		if d > 8.0 and not _seen(at): _behind(me)
+		elif not _foot.busy(): _foot.plan(at, me)          # في حيطة بيناتكم: بيلقى الباب
 
 func _walk(dt: float, to: Vector2, want: float) -> void:
 	v = move_toward(v, want, dt * (14.0 if want > v else 22.0))
 	if v < 0.05 or at.distance_to(to) < 0.05: return
 	var dir := (to - at).normalized()
 	ry = rotate_toward(ry, atan2(dir.x, dir.y), dt * 9.0)
-	var go := dir * minf(v * dt, at.distance_to(to))
-	var q := Collision.collide(Vector3(at.x + go.x, 0, at.y + go.y), 0.35)
-	var got := Vector2(q.x, q.z) - at
-	at = Vector2(q.x, q.z)
-	_stuck = _stuck + dt if got.dot(dir) < go.length() * 0.3 else maxf(0.0, _stuck - dt)
+	var go := minf(v * dt, at.distance_to(to))
+	var from := at
+	var n := maxi(1, ceili(go / 0.2))              # خطوات صغيرة: لو التلفون بطّأ ما بينط جوه الحيطة
+	for i in n:
+		var s := at + dir * go / n
+		var q := Collision.collide_wide(Vector3(s.x, 0, s.y), 0.35)
+		at = Vector2(q.x, q.z)
+	var got := at - from
+	_stuck = _stuck + dt if got.dot(dir) < go * 0.3 else maxf(0.0, _stuck - dt)
+	if got.length() < go * 0.3: v = minf(v, 0.6)   # واقف قدام حيطة: رجليهو ما بيجروا في مكانهم
 
 static func _clear_line(a: Vector2, b: Vector2) -> bool:
 	var n := maxi(1, ceili(a.distance_to(b) / 0.6))
@@ -239,11 +251,20 @@ func _arrive(me: Vector2) -> void:
 	if up == "veh" and p.on_moto and p.veh == veh: return
 	if up == "camel" and p.ride and is_instance_valid(cm): _put_camel(p._free_near(me, 1.3, 5.0), me); return
 	_drop_ride()
-	at = p._free_near(me, 0.5, 2.2)
+	at = _beside(me)
 	if p.on_moto and _room(p.veh): _sit(p.veh); _hop = 1.0
 	elif p.ride:
 		var c := _camel()
 		if c: _mount(c); _hop = 1.0
+
+## مكان فاضي جنبك وانت شايفو: ما ورا الحيطة ولا في زنقة بين السرير والدولاب
+func _beside(me: Vector2) -> Vector2:
+	for r: float in [2.2, 1.6, 1.1, 0.8]:
+		for i in 12:
+			var q := me + Vector2.from_angle(i * TAU / 12.0 + 0.4) * r
+			var p := Vector3(q.x, 0, q.y)
+			if Collision.collide_wide(p, 0.4).distance_squared_to(p) < 1e-6 and _clear_line(me, q): return q
+	return me
 
 func _put_camel(q: Vector2, me: Vector2) -> void:
 	cm.position = Vector3(q.x, WorldData.get_height(q.x, q.y), q.y)
@@ -357,16 +378,38 @@ func _going(dt: float) -> void:
 	if at.distance_to(home) < 0.7 or herd().boy_lost or d > 160.0: _done(); return
 	var shy := herd().boy.members.any(func(m: HerdDrive.Member) -> bool: return _seen(Vector2(m.c.position.x, m.c.position.z))) if herd().boy else false
 	if _t > 4.0 and d > 30.0 and not shy and not _seen(at): _done(); return
-	var to := home if at.distance_to(home) < 3.0 else at + _steer((home - at).normalized()) * 3.0
-	_walk(dt, to, 2.4)
+	if _foot.take():
+		_way.append_array(_foot.path)
+		_tries = 0 if _foot.whole else _tries + 1
+	if _stuck > 0.8: _stuck = 0.0; _way.clear(); _foot.stop(); _tries += 1
+	while not _way.is_empty() and at.distance_to(_way[0]) < 0.25: _way.pop_front()
+	# الحتة الجاية بتتحسب قبل ما يصل، عشان ما يقيف في النص
+	if not _foot.busy() and _t >= _ask and _way.size() < 2 and (_way.is_empty() or at.distance_to(_way[0]) < 5.0): _next_leg(at if _way.is_empty() else _way[0], home)
+	if _way.is_empty(): v = 0.0                     # بيفكّر، أو ما لقى درب: واقف عادي
+	else: _walk(dt, _way[0], 2.4)
 	herd().boy_at = at
 
-## أقرب اتجاه فاضي للبيت
-func _steer(dir: Vector2) -> Vector2:
-	for a: float in [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.1, -2.1]:
-		var q := dir.rotated(a)
-		if _clear_line(at, at + q * 2.6): return q
-	return dir
+## الحتة الجاية من درب البيت: أول شي بوابة المكان الهو فيهو، وبعدها بالشوارع 30 متر 30 متر
+func _next_leg(p: Vector2, home: Vector2) -> void:
+	_ask = _t + 0.4 + minf(_tries, 6) * 0.5
+	var y := WayFinder.yard(p)
+	# مزنوق في مكان ما بيطلع منو: بنطلّعو لأقرب شارع لما ما تكون شايفو (أو بعد ~20 ثانية)
+	if _tries >= 9 or _tries >= 3 and not _seen(at):
+		at = WayFinder.gates(y)[0][0] if y >= 0 else NavGuide._street(p)
+		_tries = 0; _way.clear(); _far.clear(); return
+	if y >= 0 and y != WayFinder.yard(home):
+		var gates := WayFinder.gates(y)
+		gates.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as Vector2).distance_to(p) < (b[0] as Vector2).distance_to(p))
+		_foot.plan(p, gates[_tries % gates.size()][0]); _far.clear(); return
+	if p.distance_to(home) < 45.0: _foot.plan(p, home); return
+	if _far.is_empty():
+		var w := WayFinder.shared()
+		_far = w.find(p, home) if w else RoadGraph.shared().path(WorldData, p, home)
+		_far_i = 0
+	while _far_i < _far.size() - 1 and _far[_far_i].distance_to(p) < 30.0 + 8.0 * _tries: _far_i += 1
+	var to := _far[_far_i]
+	if to.distance_to(p) > 45.0: to = p + (to - p).limit_length(40.0 - 6.0 * (_tries % 5))      # خلا: خط طويل
+	_foot.plan(p, to)
 
 # ------------------------------------------------------------------ الشكل
 func _still(o: Folk.One, dt: float) -> void:

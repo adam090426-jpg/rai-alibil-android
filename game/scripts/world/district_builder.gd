@@ -156,6 +156,16 @@ func _wall(L: Dictionary, a: Vector2, b: Vector2, H: float, col: Color, col_on: 
 		L["wall"].add(m.x, gh(m.x, m.y) - 0.25, m.y, ry, len + 0.3, H + 0.25, col, 0, 0, 0.3)
 	if col_on: Collision.add_box(m.x, m.y, len * 0.5, 0.18, ry, H)
 
+## مكان الباب على واجهة الحوش (نفس حساب _plot)، لدليل الدرب. صف الدكاكين (4) ما عندو باب: نص الواجهة
+static func gate_x(j: int) -> float:
+	var w := WorldData.plots[j * 6 + 2]
+	if int(WorldData.plots[j * 6 + 5]) == 4: return 0.0
+	var data := WorldData.plot_rooms(j)
+	if data.size() >= 2: return clampf(data[0], -w * 0.5 + GATE_W * 0.5 + 0.6, w * 0.5 - GATE_W * 0.5 - 0.6)
+	var r := RandomNumberGenerator.new()
+	r.seed = j * 7919 + 1301
+	return r.randf_range(-w * 0.22, w * 0.22)
+
 func _plot(j: int, L: Dictionary, col_on: bool, node: Node3D) -> void:
 	var o := j * 6
 	var w: float = W.plots[o + 2]

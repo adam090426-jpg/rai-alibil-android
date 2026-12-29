@@ -79,8 +79,9 @@ func _yard() -> void:
 	# الأزرار
 	await _tap(0, y.panel.bar_btns[1]); ok("places list opens", y.panel.list.visible)
 	await _tap(0, y.panel.spot_btns[3]); ok("a place is picked", not y.panel.list.visible and y.spot == 3)
-	await _tap(0, y.panel.ref_btn); ok("reference car", y.reference and not pl.veh.mend)
-	await _tap(0, y.panel.ref_btn); ok("fixed car", not y.reference and pl.veh.mend)
+	await _tap(0, y.panel.ref_btn); ok("the current car", y.model == 1 and pl.veh.phys == null and pl.veh.mend)
+	await _tap(0, y.panel.ref_btn); ok("the old car", y.model == 2 and pl.veh.phys == null and not pl.veh.mend)
+	await _tap(0, y.panel.ref_btn); ok("the new car", y.model == 0 and pl.veh.phys != null)
 	await _tap(0, y.panel.car_btn); ok("buffalo", pl.veh.kind == "buffalo" and pl.on_moto)
 	await _tap(0, y.panel.car_btn); ok("motorbike untouched by the fixes", pl.veh.kind == "moto" and not pl.veh.mend and y.panel.ref_btn.disabled)
 	await _tap(0, y.panel.car_btn); ok("back to the land cruiser", pl.veh.kind == "cruiser")
@@ -106,7 +107,7 @@ func _yard() -> void:
 # ------------------------------------------------------------------ المرجع ضد المصلّحة
 func _still(kind: String, ref: bool, i := 0) -> Motorbike:
 	pl.set_process(false); y.set_process(false)
-	y.kind = kind; y.reference = ref; y.go(i); y.meter.clear()
+	y.kind = kind; y.model = 2 if ref else 1; y.go(i); y.meter.clear()
 	return pl.veh
 
 func _run(m: Motorbike, t: float, gas: float, brake: float, turn: float, dt := DT) -> void:

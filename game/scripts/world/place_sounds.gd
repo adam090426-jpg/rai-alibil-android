@@ -1,6 +1,7 @@
 class_name PlaceSounds
 extends Node
 ## أصوات الأماكن: ونسة السوق وزحمتو، القرى، حمير سوق المواشي، ونداء البايعين.
+## والخلا: صراصير بالليل، طيور الصباح والعصر، ونسيم (tools/build_nature_sounds.js).
 ## بتقوى كل ما تقرّب، وبتمشي مع الزحمة (Walkers.busy) والمطر. بالليل والقوائم: سكوت.
 ## التسجيلات CC0 من Freesound (docs/CREDITS.md)، الملفات من tools/build_market_sounds.js
 ## نداء البايعين: assets/sounds/vendors/call_1..6.wav من صوت صاحب اللعبة (docs/VENDOR_VOICES_AR.md). من غيرها ما في نداء.
@@ -13,10 +14,10 @@ const CROWD_R := 170.0
 const VILLAGE_R := 90.0
 const BRAY_R := 190.0
 const CALL_R := 42.0
-const DB := {"market_talk": -5.0, "market_crowd": -8.0, "village": -5.0}
+const DB := {"market_talk": -5.0, "market_crowd": -8.0, "village": -5.0, "crickets": -17.0, "birds": -15.0, "wind": -22.0}
 
 var main: Node
-var want := {"market_talk": 0.0, "market_crowd": 0.0, "village": 0.0}
+var want := {"market_talk": 0.0, "market_crowd": 0.0, "village": 0.0, "crickets": 0.0, "birds": 0.0, "wind": 0.0}
 var calls: Array[AudioStream] = []
 var brays: Array[AudioStream] = []
 var bray := AudioStreamPlayer.new()
@@ -42,7 +43,7 @@ func setup(m: Node) -> void:
 		s.loop_begin = 0
 		s.loop_end = int(s.get_length() * s.mix_rate)
 		var a := AudioStreamPlayer.new()
-		a.stream = s; a.volume_db = -60.0
+		a.stream = s; a.volume_db = -60.0; a.bus = Sounds.bus(Sounds.PLACES)
 		add_child(a)
 		_loops[n] = a
 	for i in range(1, 4): brays.append(load(DIR + "donkey_%d.wav" % i))
@@ -50,6 +51,7 @@ func setup(m: Node) -> void:
 		var p := DIR + "vendors/call_%d.wav" % i
 		if ResourceLoader.exists(p): calls.append(load(p))
 	add_child(bray); add_child(call_out)
+	bray.bus = Sounds.bus(Sounds.PLACES); call_out.bus = bray.bus
 
 ## 1 جوه المكان، وبتنزل لحدي صفر على بعد r من طرفو
 static func near(d: float, r: float) -> float:
@@ -76,6 +78,22 @@ func listen(p: Vector2) -> void:
 	for g: Dictionary in WorldData.villages: v = minf(v, p.distance_to(Vector2(g["x"], g["z"])) - float(g["r"]))
 	want["village"] = near(v, VILLAGE_R) * Walkers.busy(h, WorldClock.rain)
 	_far_bray = minf(c, v + 40.0)
+	# الخلا: كم إنت بعيد من البيوت
+	var wild := 1.0 if not WorldData.in_town(p.x, p.y, 40.0) else (0.55 if not WorldData.in_town(p.x, p.y, 0.0) else 0.3)
+	wild = minf(wild, 1.0 - 0.7 * maxf(want["market_talk"], want["village"]))
+	nature(h, wild)
+
+## h الساعة، wild من 0.3 (نص البلد) لـ 1 (خلا)
+func nature(h: float, wild: float) -> void:
+	var dry := 1.0 - smoothstep(0.1, 0.4, WorldClock.rain)
+	var night := maxf(smoothstep(18.4, 20.0, h), 1.0 - smoothstep(4.6, 5.8, h))
+	var season: float = [1.0, 0.5, 0.65][WorldClock.season]                # الخريف صراصيرو كتيرة
+	want["crickets"] = night * wild * season * dry
+	var dawn := smoothstep(5.2, 6.0, h) * (1.0 - smoothstep(8.5, 11.0, h))
+	var late := smoothstep(15.5, 16.8, h) * (1.0 - smoothstep(18.0, 18.8, h))
+	var day := smoothstep(5.6, 6.6, h) * (1.0 - smoothstep(17.8, 18.6, h))
+	want["birds"] = maxf(maxf(dawn, late * 0.7), day * 0.25) * lerpf(0.45, 1.0, wild) * dry
+	want["wind"] = wild * wild * lerpf(0.45, 1.0, day) * (1.0 - smoothstep(0.1, 0.5, WorldClock.dust)) * dry      # الهبوب والمطرة ليهم صوتهم
 
 func _process(dt: float) -> void:
 	_t -= dt

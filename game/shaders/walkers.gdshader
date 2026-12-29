@@ -1,6 +1,6 @@
 // ناس بيمشوا (walkers.gd، والأشكال من بلندر: assets/people/walk_*.res). كل الحركة هنا: رجلين وركب ويدين وطرف الجلابية.
 // UV2.x = الحتة البتتحرك (WalkMesh) + وزنها، UV2.y = ارتفاع المفصل: كتف، ركبة، حوض (للجلابية)، وللراس بُعد الرقبة لقدام.
-// INSTANCE_CUSTOM: x = الخطوة (زاوية)، y = 1 ماشي، 0 واقف، -1 واقف وبيتكلم، z = بذرة، w = شايل شنو (1 كيس/قفة، 2 شنطة مدرسة)
+// INSTANCE_CUSTOM: x = الخطوة (زاوية)، y = 1 ماشي، 0 واقف، -1 واقف وبيتكلم، z = بذرة، w = شايل شنو (1 كيس/قفة، 2 شنطة مدرسة) + السلام × 0.45
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled;
 
@@ -45,6 +45,7 @@ void vertex() {
 	float am = max(INSTANCE_CUSTOM.y, 0.0);
 	float talk = max(-INSTANCE_CUSTOM.y, 0.0);
 	int load = int(INSTANCE_CUSTOM.w + 0.5);
+	float wave = clamp((INSTANCE_CUSTOM.w - floor(INSTANCE_CUSTOM.w + 0.02)) / 0.45, 0.0, 1.0);      // رافع يدو يسلّم
 	float t = TIME + seed * 40.0;
 
 	pat = vec3(0.0); dust = 1.0;
@@ -79,6 +80,7 @@ void vertex() {
 		float s = tag == 3 ? -left : left;
 		float a = s * 0.38 * am * (load == 1 && tag != 3 ? 0.35 : 1.0) + 0.05 * sin(t * 0.9);
 		if (tag == 4) a += talk * (0.75 + 0.3 * sin(t * 2.3) * smoothstep(-0.2, 0.5, sin(t * 0.6)));
+		if (tag == 3) a = mix(a, 2.35 + 0.16 * sin(t * 9.0), smoothstep(0.0, 1.0, wave));
 		turn(VERTEX, NORMAL, UV2.y, a * wt);
 		if (tag == 5 && load != 1) VERTEX = vec3(0.0);
 	} else if (tag == 6 && load != 1) VERTEX = vec3(0.0);

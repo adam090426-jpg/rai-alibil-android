@@ -11,14 +11,14 @@ var _load := 0.0
 var _gain := 0.0                # بيعلى مع التشغيل وينزل مع القفل
 
 func _init() -> void:
-	for n: String in ["engine_low", "engine_high", "roll", "horn", "start", "crash"]:
-		var s: AudioStreamWAV = load(DIR + n + ".wav")
-		if n in ["engine_low", "engine_high", "roll", "horn"]:
+	for n: String in ["engine_low", "engine_high", "roll", "horn", "start", "crash", "skid", "wind"]:
+		var s: AudioStreamWAV = load(DIR + n + ".wav" if n != "wind" else "res://assets/sounds/wind.wav")
+		if not n in ["start", "crash"]:
 			s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			s.loop_begin = 0
 			s.loop_end = int(round(s.get_length() * s.mix_rate))
 		var a := AudioStreamPlayer.new()
-		a.stream = s
+		a.stream = s; a.bus = Sounds.bus(Sounds.VEHICLES)
 		add_child(a)
 		_p[n] = a
 
@@ -56,6 +56,17 @@ func step(dt: float, on: bool, rpm: float, throttle: float, v: float) -> void:
 	_layer("engine_low", loud * sqrt(1.0 - x), rpm / LOW_RPM)
 	_layer("engine_high", loud * 0.85 * sqrt(x), rpm / HIGH_RPM)
 	_layer("roll", 0.30 * smoothstep(4.0, 34.0 * Pace.K, absf(v)), lerpf(0.7, 1.4, clampf(absf(v) / (34.0 * Pace.K), 0.0, 1.0)))
+	# الهوا: من 120 كم/س لفوق، وبيعلى لحدي 200
+	var air := smoothstep(WIND_FROM, WIND_FULL, absf(v))
+	_layer("wind", 0.62 * air, lerpf(1.0, 1.55, air))
+
+const WIND_FROM := 120.0 / 3.6
+const WIND_FULL := 200.0 / 3.6
+var _skid := 0.0
+## زحلقة العجل: على الأسفلت بيصرّ، وعلى التراب احتكاك واطي
+func skid(dt: float, k: float, tar: bool) -> void:
+	_skid = move_toward(_skid, k, dt * (8.0 if k > _skid else 5.0))
+	_layer("skid", _skid * (0.42 if tar else 0.30), lerpf(0.92, 1.08, _skid) if tar else 0.5)
 
 func silence() -> void:
 	for a: AudioStreamPlayer in _p.values(): a.stop()

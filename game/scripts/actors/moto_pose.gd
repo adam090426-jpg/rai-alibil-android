@@ -7,6 +7,8 @@ extends RefCounted
 var bike: Motorbike
 var hands: Array[Node3D] = []     # الراكب ورا أو جنب السواق: نقاط تانية بدل الدركسون والمساند
 var feet: Array[Node3D] = []
+var eyes := false                # الكاميرا في عيونو: الكم راجع من الدركسون عشان يدو تبان
+var lean := 0.16                # ميلان ضهرو لقدام (الكاميرا في عيونو: راجع على الكرسي)
 var k := 0.0                    # 0..1 (بيدخل بالراحة مع الركوب)
 const LIMBS := [
 	["upperarm01.L", "lowerarm01.L", "wrist.L"], ["upperarm01.R", "lowerarm01.R", "wrist.R"],
@@ -14,7 +16,7 @@ const LIMBS := [
 
 func apply(sk: Skeleton3D) -> void:
 	if k < 0.01: return
-	_turn(sk, "spine04", Basis(Vector3.RIGHT, 0.16 * k))
+	_turn(sk, "spine04", Basis(Vector3.RIGHT, lean * k))
 	_turn(sk, "neck02", Basis(Vector3.RIGHT, -0.10 * k))
 	var inv := sk.global_transform.affine_inverse()
 	var b := (inv.basis * bike.global_transform.basis).orthonormalized()      # محاور الموتر في فضاء الهيكل
@@ -25,7 +27,7 @@ func apply(sk: Skeleton3D) -> void:
 		var t: Vector3 = inv * ends[i % 2].global_position
 		var pole: Vector3
 		if i < 2:
-			t += -b.z * 0.075 + b.y * 0.035
+			t += -b.z * (0.13 if eyes else 0.075) + b.y * (0.01 if eyes else 0.035)
 			pole = side * 0.55 - b.y * 0.8 - b.z * 0.35
 		else:
 			t += -b.z * 0.07 + b.y * 0.095
@@ -35,7 +37,7 @@ func apply(sk: Skeleton3D) -> void:
 		var g := sk.get_bone_global_pose(e)
 		var want: Basis
 		if i < 2:                 # الكف لتحت والأصابع لقدام
-			var y := (b.z - b.y * 0.35).normalized()
+			var y := (b.z + b.y * (0.25 if eyes else -0.35)).normalized()
 			var z := -side
 			want = Basis(y.cross(z).normalized(), y, z)
 		else: want = b * sk.get_bone_global_rest(e).basis.orthonormalized()

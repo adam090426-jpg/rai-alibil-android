@@ -71,6 +71,25 @@ func animate(dt: float, speed: float, air := false, ride := false, _gait := 0.0,
 ## راكب الموتر: k من 0 لـ 1. العصاية بتختفي من يدو (مربوطة في الموتر)
 var _moto_bar := 0.0
 var _moto_settled := 0.0
+var first_person := false       # الكاميرا في عيونو: راسو ما بيترسم، ويدينو بيلحقو الدركسون بدقة (player.gd)
+func set_first_person(on: bool) -> void:
+	if on == first_person: return
+	first_person = on; _moto_settled = 0.0
+	for mi: MeshInstance3D in find_children("*", "MeshInstance3D", true, false): mi.layers = Cockpit.OWN if on else 1
+	if moto: moto.lean = -0.42 if on else 0.16; moto.eyes = on
+	if not on: _head(1.0)
+
+func _head(k: float) -> void:
+	var i := neck_bone()
+	if i >= 0: skel.set_bone_pose_scale(i, Vector3.ONE * k)
+
+## الهيكل الخفيف عضماتو أقل
+func neck_bone() -> int:
+	for n: String in ["neck01", "neck02", "neck03", "head"]:
+		var i := skel.find_bone(n)
+		if i >= 0: return i
+	return -1
+
 func set_moto(bike: Motorbike, k: float, dt := 0.0) -> void:
 	if moto == null:
 		if k <= 0.0: return
@@ -85,11 +104,12 @@ func set_moto(bike: Motorbike, k: float, dt := 0.0) -> void:
 	moto.k = k
 	if not on: return
 	# الحركة بتمشي بإيدنا: القعدة العادية أول، وفوقها اليدين والرجلين. وبعد ما يركب، بس لما الدركسون يلف
-	if k >= 1.0 and _moto_settled > 0.4 and absf(bike.bar - _moto_bar) < 0.025: return
+	if k >= 1.0 and _moto_settled > 0.4 and absf(bike.bar - _moto_bar) < (0.004 if first_person else 0.025): return
 	_moto_settled = _moto_settled + dt if k >= 1.0 else 0.0
 	_moto_bar = bike.bar
 	ap.advance(dt)
 	moto.apply(skel)
+	if first_person: _head(0.001)
 
 ## النسخة الكاملة: العصاية مجسم براها. الخفيفة: كل شي مجسم واحد، فبنعمل نسخة من غير مثلثات العصاية (مكانها معروف في الـ UV)
 const STAFF_UV := Rect2(0.727, 0.69, 0.018, 0.15)
@@ -104,7 +124,7 @@ func _find_staff() -> void:
 		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
 		var keep := PackedInt32Array()
 		for i in range(0, idx.size(), 3):
-			if STAFF_UV.has_point(uv[idx[i]]) and STAFF_UV.has_point(uv[idx[i + 1]]) and STAFF_UV.has_point(uv[idx[i + 2]]): continue
+			if STAFF_UV.has_point(uv[idx[i]]) or STAFF_UV.has_point(uv[idx[i + 1]]) or STAFF_UV.has_point(uv[idx[i + 2]]): continue
 			keep.append(idx[i]); keep.append(idx[i + 1]); keep.append(idx[i + 2])
 		arr[Mesh.ARRAY_INDEX] = keep
 		var am := ArrayMesh.new()

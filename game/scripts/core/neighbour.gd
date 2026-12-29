@@ -109,10 +109,10 @@ func accept(o: Dictionary) -> void:
 func guide_me() -> void:
 	if not active(): return
 	var s := d()
-	if s["found"]: life.main.hud.guide.set_dest(Vector2(s["px"], s["pz"]), s["name"])
+	if s["found"]: life.main.hud.guide.set_dest(Vector2(s["px"], s["pz"]), s["name"], true)
 	else:
 		var p := trail()
-		life.main.hud.guide.set_dest(p[clampi(int(s["seen"]), 0, p.size() - 1)], GUIDE)
+		life.main.hud.guide.set_dest(p[clampi(int(s["seen"]), 0, p.size() - 1)], GUIDE, true)
 
 func trail() -> PackedVector2Array:
 	var s := d()

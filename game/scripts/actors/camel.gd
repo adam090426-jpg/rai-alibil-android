@@ -62,6 +62,7 @@ var want_graze := false
 var day_phase := -1
 var placed := false      # في مكانو الصاح للساعة دي
 var path: Array[Vector2] = []
+var tired := 0.0                         # جنب النار بالليل ولسه ما برك، من كم ثانية
 var stuck := 0.0
 var camp := -1
 var num := 0             # رقمو في الفريق

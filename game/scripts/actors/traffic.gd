@@ -59,14 +59,14 @@ func setup(m: Node) -> void:
 		st.loop_mode = AudioStreamWAV.LOOP_FORWARD if n != "horn" else AudioStreamWAV.LOOP_DISABLED
 		if n != "horn": st.loop_end = int(round(st.get_length() * st.mix_rate))
 		var a := AudioStreamPlayer.new()
-		a.stream = st
+		a.stream = st; a.bus = Sounds.bus(Sounds.VEHICLES)
 		add_child(a)
 		if n == "horn": _horn = a
 		else: _snd.append(a)
 	var si: AudioStreamWAV = load("res://assets/vehicles/traffic/siren.wav").duplicate()
 	si.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	si.loop_end = int(round(si.get_length() * si.mix_rate))
-	_siren = AudioStreamPlayer.new(); _siren.stream = si
+	_siren = AudioStreamPlayer.new(); _siren.stream = si; _siren.bus = Sounds.bus(Sounds.VEHICLES)
 	add_child(_siren)
 
 func _exit_tree() -> void:
@@ -131,7 +131,7 @@ static func truck_time(h: float, rain: float) -> float:
 
 ## المطلوب هسه من كل نوع
 func wanted() -> Dictionary:
-	var n := mini(int(DebugShot.args.get("traffic", MAX[Quality.tier])) - (1 if amb else 0), ceili((_ring.size() + _close.size()) / NODES_FOR_ONE - 0.15))
+	var n := mini(int(DebugShot.args.get("traffic", roundi(MAX[Quality.tier] * GraphicsSettings.crowd_k()))) - (1 if amb else 0), ceili((_ring.size() + _close.size()) / NODES_FOR_ONE * GraphicsSettings.crowd_k() - 0.15))
 	var h: float = WorldClock.hour
 	var rain: float = WorldClock.rain
 	var k := {"camel": camel_time(h, rain), "karo": karo_time(h, rain), "truck": truck_time(h, rain), "trike": camel_time(h, rain)}
@@ -767,6 +767,7 @@ func _spare_player(b: TrafficBike, t: Array) -> void:
 		m += 0.5
 
 ## اللاعب (أو جملو أو موترو) ما بيدخل في موتر ماشي
+var parked: Parked                    # مواتر واقفة وحمير مربوطة
 func push(p: Vector3, r: float) -> Vector3:
 	for b in bikes:
 		var dx := p.x - b.position.x
@@ -781,6 +782,7 @@ func push(p: Vector3, r: float) -> Vector3:
 		if l < 0.01: e = b.right(); l = 1.0
 		p.x = b.position.x + f.x * k + e.x / l * mn
 		p.z = b.position.z + f.y * k + e.y / l * mn
+	if parked: p = parked.push(p, r)
 	return walkers.push(p, r) if walkers else p
 
 # ------------------------------------------------------------------ كل فريم

@@ -85,6 +85,7 @@ func _draw_legend() -> void:
 		legend.draw_string(hud.font, Vector2(8, y + 7), e[1], HORIZONTAL_ALIGNMENT_RIGHT, legend.size.x - 58, 19, UiKit.SAND)
 
 func open() -> void:
+	WayFinder.shared()                    # شبكة الدرب بتجهز في الخلف لحدي ما تختار
 	c = Vector2(hud.player.pos.x, hud.player.pos.z)
 	ppm = 0.16
 	if hud.guide.has_dest:                # نوري الدرب كلو
@@ -107,7 +108,7 @@ func refresh() -> void:
 	if not g.has_dest: return
 	var j: Journey = hud.life.journey
 	fast_btn.modulate = Color(1, 1, 1, 1.0 if j.block(g.dest) == "" else 0.45)
-	card_name.text = g.dest_name
+	card_name.text = g.title()
 	var mins := maxi(1, roundi(g.left_m / Player.CAMEL_TROT / 60.0))
 	card_info.text = "%s  •  بالجمل %d دقيقة" % [UiKit.dist(g.left_m), mins]
 
@@ -190,6 +191,6 @@ func pick(p: Vector2) -> void:
 	var all: Dictionary = hud.map_marks._parked()
 	var hit := ""
 	for k: String in all: if to_screen(all[k]).distance_to(p) < minf(bd, 24.0): hit = k; bd = to_screen(all[k]).distance_to(p)
-	if hit != "": hud.guide.set_dest(all[hit], "موترك" if hit == "moto" else "بشير" if hit == "bashir" else hud.player.car(hit).label)
+	if hit != "": hud.guide.set_dest(all[hit], "موترك" if hit == "moto" else "بشير" if hit == "bashir" else hud.player.car(hit).label, true)
 	elif best.is_empty(): hud.guide.set_dest(w, WorldData.place_name(w.x, w.y))
 	else: hud.guide.set_dest(best["pos"], best["name"])

@@ -26,6 +26,10 @@ var traffic := Traffic.new()
 var walkers := Walkers.new()
 var folk := Folk.new()                # الشخصيات المعروفة (data/people.json)
 var life := Living.new()
+var saver: Node                       # الحفظ التلقائي (SaveGame.AutoSaver)
+var parked := Parked.new()           # مواتر واقفة وحمير مربوطة
+var ball := Ball.new()               # كورة الإستاد
+var meter_1m := PhoneMeter.new(self)  # «قيس التلفون»
 var places := PlaceSounds.new()       # ونسة السوق والقرى
 var _res_t := -8.0                    # أول 8 ثواني العالم لسه بيتحمّل، ما بنحكم عليها
 var _res_n := 0
@@ -59,6 +63,7 @@ func _ready() -> void:
 	WorldData.build()
 	await hud.loading(0.35, "بنرسم الدروب والخيران...")
 	var t1 := Time.get_ticks_msec()
+	Collision.clear()                  # رجع من رحلة: الحيطان القديمة لسه في الذاكرة
 	world = WorldBuilder.new()
 	world.name = "World"
 	stage.add_child(world)
@@ -78,7 +83,10 @@ func _ready() -> void:
 	hud.menu.begin.connect(_begin)
 	hud.menu.resume.connect(_resume)
 	hud.settings.lab.connect(_open_yard)
-	SaveGame.start_autosave(self)
+	saver = SaveGame.start_autosave(self)
+	add_child(meter_1m)
+	hud.settings.measure.connect(meter_1m.start)
+	hud.settings.leave.connect(_to_start)
 	player.place_at(start.x, start.y)
 	world.focus = player
 	for n: Node3D in [day_sky, weather, night_lights]:
@@ -88,6 +96,10 @@ func _ready() -> void:
 	traffic.setup(self)
 	stage.add_child(walkers)
 	walkers.setup(self)
+	stage.add_child(parked)
+	parked.setup(self)
+	stage.add_child(ball)
+	ball.setup(self)
 	stage.add_child(folk)
 	folk.setup(self)
 	add_child(life)
@@ -109,7 +121,7 @@ func _warm_up() -> void:
 	var t := Time.get_ticks_msec()
 	WorldClock.set_process(false)
 	for n: Node3D in [weather, night_lights]: n.set_process(false); n.warm(true)
-	traffic.warm(true); walkers.warm(true)
+	traffic.warm(true); walkers.warm(true); parked.warm(true)
 	# الكرت بيجهّز الحاجة لما تتشاف فعلاً: نعمل ليل ممطر
 	for k: Array in [["w_lamps", 1.0], ["w_hour", 20.0], ["w_wet", 1.0]]: RenderingServer.global_shader_parameter_set(k[0], k[1])
 	# الإبل والغنم والموتر كمان: أول ما يظهروا قريبين كان في وقفة
@@ -124,11 +136,13 @@ func _warm_up() -> void:
 		was.append([show[i].global_transform, show[i].visible])
 		show[i].visible = true
 		show[i].global_position = ct.origin - ct.basis.z * 7.0 + ct.basis.x * (i - 2) * 1.5
+	for f in player.fleet: if f is Car: (f as Car).set_inside(true)       # المقصورة كمان، عشان أول ضغطة على «جوه» ما تعلّق
 	for i in 4: await get_tree().process_frame
+	for f in player.fleet: if f is Car: (f as Car).set_inside(false)
 	for i in show.size(): show[i].global_transform = was[i][0]; show[i].visible = was[i][1]
 	player.set_process(true)
 	for n: Node3D in [weather, night_lights]: n.warm(false); n.set_process(true)
-	traffic.warm(false); walkers.warm(false)
+	traffic.warm(false); walkers.warm(false); parked.warm(false)
 	WorldClock.set_process(true); WorldClock.refresh()
 	warmed = true
 	print("warm up %d ms" % (Time.get_ticks_msec() - t))
@@ -150,6 +164,16 @@ func _open_yard() -> void:
 	world.set_process(false)
 	while world.building: await get_tree().process_frame
 	get_tree().change_scene_to_file("res://scenes/drive_yard.tscn")
+
+## «شاشة البداية» من الإعدادات: الرحلة بتتحفظ، والمشهد بيتفتح من جديد (زي ما اللعبة قفلت وفتحت)
+func _to_start() -> void:
+	if not hud.started: return
+	var ok: bool = saver.save()
+	if not ok and not SaveGame._blocked(): hud.settings.close(); hud._say("الحفظ ما نفع، جرّب تاني"); return
+	hud.started = false
+	world.set_process(false)
+	while world.building: await get_tree().process_frame
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
 ## «كمّل»: من آخر حفظ. لو الحفظة ما نفعت بنرجع للعنوان
 func _resume() -> void:
@@ -183,6 +207,7 @@ func apply_graphics() -> void:
 		for c in herd.camels: if c is BishariCamel: (c as BishariCamel).apply_quality()
 	if player: for f in player.fleet: f.apply_quality()
 	traffic.apply_quality(); walkers.apply_quality()
+	if is_instance_valid(parked): parked.apply_quality()          # ساحة السواقة من غيرو
 	_apply_blobs()
 	if DebugShot.args.has("lines"): lines = float(DebugShot.args["lines"])
 	elif Quality.mobile() or Quality.tier < Quality.ULTRA:

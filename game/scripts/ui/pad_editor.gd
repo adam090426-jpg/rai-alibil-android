@@ -51,7 +51,7 @@ func open() -> void:
 func close() -> void:
 	if not visible: return
 	visible = false; _drag = ""
-	hud.skin.visible = true; hud.joy_draw.visible = true; hud.moto_hud.dial.visible = true
+	hud.skin.visible = true; hud.joy_draw.visible = true; hud.moto_hud.dial.visible = not hud.player.inside
 	GraphicsSettings.save_pad()
 	hud.pad_changed()
 	closed.emit()

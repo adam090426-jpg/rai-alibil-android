@@ -22,6 +22,18 @@ static var learned_fps := 0
 const CTLS := ["arrows", "wheel", "tilt", "buttons", "stick"]
 static var moto_ctl := "arrows"             # تحكم السواقة: الشرح في player._drive_moto
 static var buzz := true                      # هزّة التلفون (core/haptic.gd)
+## الصفحة التانية من الإعدادات. القيمة الأولى المكتوبة هنا = اللعبة زي ما كانت
+const LEVELS := [0.0, 0.4, 1.0, 1.6]          # مقفول، واطي، عادي، عالي
+static var people_vol := 2                    # أصوات الأماكن والناس (core/sounds.gd)
+static var vehicle_vol := 2                   # أصوات المركبات
+static var mute := false
+static var bright_night := false              # ليل منوّر (world/day_sky.gd)
+static var crowd := 1                         # زحمة الشوارع: 0 خفيفة، 1 عادية، 2 زحمة (traffic.gd و walkers.gd)
+static var steer := 1                         # سرعة الدركسون: 0 هادي، 1 عادي، 2 سريع
+static var inside := false                    # الكاميرا جوه العربية، في مقعد السواق (actors/cockpit.gd). ما من الرحلة، فما في ملف الحفظ
+static var north_up := false                  # الخريطة الصغيرة: الشمال فوق طوالي، بدل ما تلف معاك
+static func crowd_k() -> float: return [0.5, 1.0, 1.4][crowd]
+static func steer_k() -> float: return [0.65, 1.0, 1.45][steer]
 static var coached := false                   # شاف دليل أول مرة (ui/coach.gd)
 static var on_change := Callable()            # main.gd: بيطبّق التغيير على اللعبة الشغالة
 static var boot_tier := -1                    # المستوى اللي العالم اتبنى بيهو
@@ -85,6 +97,7 @@ static func boot() -> void:
 	if a.has("fps"): fps = int(a["fps"])
 	if a.has("tier"): mode = MODES[clampi(int(a["tier"]), 0, 3) + 1]
 	if a.is_empty() or a.has("cfg"): _load()
+	Sounds.apply()
 	print("graphics: ram %.1f GB, gpu %s, %.0f Hz -> mode %s, tier %d, fps %d" % [ram_gb, gpu, refresh, mode, wanted_tier(), target_fps()])
 
 static func start_tier() -> int:
@@ -105,11 +118,21 @@ static func _load() -> void:
 	moto_ctl = ct if CTLS.has(ct) else "arrows"
 	buzz = c.get_value("controls", "buzz", true) != false
 	coached = c.get_value("controls", "coached", false) is bool and c.get_value("controls", "coached", false)
+	people_vol = _level(c, "sound", "people", 2, 3); vehicle_vol = _level(c, "sound", "vehicles", 2, 3)
+	mute = c.get_value("sound", "mute", false) is bool and c.get_value("sound", "mute", false)
+	bright_night = c.get_value("comfort", "bright_night", false) is bool and c.get_value("comfort", "bright_night", false)
+	inside = c.get_value("comfort", "inside", false) is bool and c.get_value("comfort", "inside", false)
+	north_up = c.get_value("comfort", "north_up", false) is bool and c.get_value("comfort", "north_up", false)
+	crowd = _level(c, "comfort", "crowd", 1, 2); steer = _level(c, "comfort", "steer", 1, 2)
 	PadLayout.read(c.get_value("controls", "size", "medium"), c.get_value("controls", "left", false), c.get_value("controls", "moved", {}))
 	# المتعلّم بيتنسي مع كل نسخة جديدة من اللعبة (ممكن تكون بقت أخف)
 	if str(c.get_value("learned", "version", "")) == UpdateCheck.version_text():
 		learned_tier = clampi(int(c.get_value("learned", "tier", -1)), -1, Quality.HIGH)
 		learned_fps = int(c.get_value("learned", "fps", 0))
+
+static func _level(c: ConfigFile, a: String, k: String, def: int, top: int) -> int:
+	var v: Variant = c.get_value(a, k, def)
+	return clampi(int(v), 0, top) if v is int or v is float else def
 
 static func _save() -> void:
 	if not DebugShot.args.is_empty() and not DebugShot.args.has("cfg"): return
@@ -122,6 +145,8 @@ static func _save() -> void:
 	c.set_value("controls", "drive", moto_ctl)
 	c.set_value("controls", "buzz", buzz)
 	c.set_value("controls", "coached", coached)
+	for e: Array in [["sound", "people", people_vol], ["sound", "vehicles", vehicle_vol], ["sound", "mute", mute], ["comfort", "bright_night", bright_night],
+			["comfort", "north_up", north_up], ["comfort", "inside", inside], ["comfort", "crowd", crowd], ["comfort", "steer", steer]]: c.set_value(e[0], e[1], e[2])
 	c.set_value("controls", "size", PadLayout.size)
 	c.set_value("controls", "left", PadLayout.left)
 	c.set_value("controls", "moved", PadLayout.moved)
@@ -169,6 +194,15 @@ static func set_coached(on: bool) -> void:
 static func set_buzz(on: bool) -> void:
 	buzz = on; _save()
 	Haptic.tap()
+
+static func set_people_vol(n: int) -> void: people_vol = n; _save(); Sounds.apply()
+static func set_vehicle_vol(n: int) -> void: vehicle_vol = n; _save(); Sounds.apply()
+static func set_mute(on: bool) -> void: mute = on; _save(); Sounds.apply()
+static func set_bright_night(on: bool) -> void: bright_night = on; _save()
+static func set_inside(on: bool) -> void: inside = on; _save()
+static func set_north_up(on: bool) -> void: north_up = on; _save()
+static func set_crowd(n: int) -> void: crowd = n; _save()
+static func set_steer(n: int) -> void: steer = n; _save()
 
 static func _chosen() -> void:
 	learned_tier = -1; learned_fps = 0        # اللاعب غيّر رأيو: نقيس من جديد

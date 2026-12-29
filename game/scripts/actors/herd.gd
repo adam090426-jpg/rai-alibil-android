@@ -568,7 +568,7 @@ func _day(c: Camel, dt: float) -> bool:
 	var ph := LifeClock.herd_phase(c.day_k) if _beat == c.num % 15 else c.day_phase
 	if ph != c.day_phase:
 		c.day_phase = ph
-		c.target = null; c.path.clear(); c.wait = c.day_k * 4.0; c.stuck = 0.0
+		c.target = null; c.path.clear(); c.wait = c.day_k * 4.0; c.stuck = 0.0; c.tired = 0.0
 	elif c.want_lie and c.lie >= 1.0: return false          # راقد: ما في حساب
 	if ph == LifeClock.PEN or not c is BishariCamel or (ph == LifeClock.GRAZE and not _in_camp(c)):
 		c.want_lie = false; c.want_graze = false
@@ -578,6 +578,14 @@ func _day(c: Camel, dt: float) -> bool:
 			if not c.path.is_empty(): return _follow(c, dt)
 		c.path.clear()
 		return _wander(c, dt)
+	# مكانو مقفول بالراقدين: بعد شوية يبرك في أقرب حتة فاضية جنب النار، وما يفضل يلف طول الليل
+	if ph == LifeClock.NIGHT and _in_camp(c) and _v2(c.position).distance_to(_camps[c.camp]["fire"]) < 10.0:
+		c.tired += dt
+		if c.tired > TIRED:
+			c.want_graze = false
+			if _room(c): c.path.clear(); c.want_lie = true; return false
+			c.path.clear(); c.stuck = 0.0; c.tired = TIRED - 5.0
+			c.path.append(_free_bed(c))
 	if not c.path.is_empty(): return _follow(c, dt)
 	if c.wait > 0.0:
 		c.wait -= dt
@@ -605,6 +613,27 @@ func _day(c: Camel, dt: float) -> bool:
 		if absf(df) > 0.12: c.rotation.y += clampf(df, -dt, dt); return false
 	c.want_lie = true
 	return false
+
+const TIRED := 25.0
+## أقرب حتة فاضية في دايرة النار
+func _free_bed(c: Camel) -> Vector2:
+	var fire: Vector2 = _camps[c.camp]["fire"]
+	var me := _v2(c.position)
+	var a := (me - fire).angle()
+	var best := me
+	var bs := INF
+	for i in 24:
+		for r: float in [6.0, 7.4]:
+			var p := fire + Vector2.from_angle(a + TAU * i / 24.0) * r
+			if _clear(p, 0.9).distance_to(p) > 0.05: continue
+			var free := true
+			for o in camels: if o != c and o.camp == c.camp and _v2(o.position).distance_squared_to(p) < 2.6 * 2.6: free = false; break
+			if free and p.distance_to(me) < bs: bs = p.distance_to(me); best = p
+	return best
+
+func _room(c: Camel) -> bool:
+	for o in camels: if o != c and o.camp == c.camp and _v2(o.position).distance_squared_to(_v2(c.position)) < 2.3 * 2.3: return false
+	return _clear(_v2(c.position), 0.8).distance_to(_v2(c.position)) < 0.3
 
 func _late() -> bool: return WorldClock.hour > LifeClock.sunset() + 0.6 or WorldClock.hour < 12.0
 

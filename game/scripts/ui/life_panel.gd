@@ -309,10 +309,10 @@ func _one(c: BishariCamel) -> void:
 	if not here: UiKit.put(_body, UiKit.label("لو جبت%s معاك السوق: %d جنيه" % [o, bk.market_price(c)], 18, Color(UiKit.SAND, 0.75)), Rect2(40, 166, w, 30))
 	var acts := [["رجوع", func() -> void: pick = -1; _note.text = ""; refresh(), false]]
 	var lost := bk.stray.is_lost(c)
-	if lost: acts.append(["ورّيني أثر" + o, func() -> void: hud.guide.set_dest(bk.stray.guide_point(), "أثر " + bk.called(c)); close(), true])
+	if lost: acts.append(["ورّيني أثر" + o, func() -> void: hud.guide.set_dest(bk.stray.guide_point(), "أثر " + bk.called(c), true); close(), true])
 	if not c.ridden and not lost and not bk.at_home(c):
 		acts.append(["رسّل%s لأهلك" % o, func() -> void: bk.send_home(c); refresh(); _say("الولد ساق%s لأهلك" % o, true), false])
-	if not c.ridden and not lost: acts.append(["ورّيني مكان" + o, func() -> void: hud.guide.set_dest(Vector2(c.position.x, c.position.z), bk.called(c)); close(), false])
+	if not c.ridden and not lost: acts.append(["ورّيني مكان" + o, func() -> void: hud.guide.set_dest(Vector2(c.position.x, c.position.z), bk.called(c), true); close(), false])
 	if not c.ridden and bk._away(c) <= CamelCall.HEAR and bk._away(c) > 8.0:
 		acts.append(["نادي" + ("ها" if o == "ها" else "هو"), _call_camel.bind(c), station.get("kind") != "cattle"])
 	var why := bk.sale_block(c)
@@ -431,7 +431,7 @@ func _to_home(h: Dictionary) -> void:
 	hud.guide.set_dest(Homes.gate(h), h["name"]); close()
 
 func _to_car(c: Motorbike) -> void:
-	hud.guide.set_dest(Vector2(c.position.x, c.position.z), c.label); close()
+	hud.guide.set_dest(Vector2(c.position.x, c.position.z), c.label, true); close()
 
 func _buy_home(id: String) -> void:
 	var why := life.homes.buy(id)

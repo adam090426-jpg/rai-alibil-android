@@ -27,7 +27,7 @@ func _ready() -> void:
 	_add("رجوع", yard.leave)
 	_add("المكان", func() -> void: list.visible = not list.visible)
 	car_btn = _add("", func() -> void: yard.next_car())
-	ref_btn = _add("", func() -> void: yard.swap_reference())
+	ref_btn = _add("", func() -> void: yard.next_model())
 	_add("من الأول", func() -> void: yard.meter.clear(); yard.go(yard.spot))
 	hide_btn = _add("", func() -> void: full = not full)
 	list = Panel.new()
@@ -57,10 +57,10 @@ func _add(t: String, f: Callable) -> Button:
 func refresh() -> void:
 	if not is_inside_tree() or hide_btn == null: return
 	car_btn.text = {"cruiser": "لاندكروزر", "buffalo": "بوفالة", "moto": "موتر"}[yard.kind]
-	ref_btn.text = "المرجع القديم" if yard.reference else "بعد الإصلاح"
+	ref_btn.text = str(yard.MODELS[yard.model if yard.kind != "moto" else 1])
 	ref_btn.disabled = yard.kind == "moto"        # الموتر ما اتغيّر فيهو شي
 	hide_btn.text = "إخفاء القياس" if full else "القياس"
-	UiKit.style(ref_btn, yard.reference)
+	UiKit.style(ref_btn, yard.model == 0 and yard.kind != "moto")
 	for i in spot_btns.size(): UiKit.style(spot_btns[i], i == yard.spot)
 	queue_redraw()
 
@@ -147,7 +147,7 @@ func _draw() -> void:
 	_row(9, "قوة اللفّة", "%.2f g" % absf(m.side))
 	_row(10, "زيادة / فرملة", "%+.2f g" % m.push)
 	_row(11, "زحف العجل الورا", "%d°" % roundi(m.rear), red if m.rear > 5.0 else Color.WHITE)
-	_row(12, "الغيار واللفات", "%d  •  %d" % [v.gear + 1, roundi(v.rpm / 100.0) * 100])
+	_row(12, "الغيار واللفات", "%d  •  %d" % [v.gear + 1, roundi(v.rpm * v.tone / 100.0) * 100])
 	_row(13, "0 لـ 100", "%.1f s" % m.run if m.run > 0.0 else "—")
 	_row(14, "آخر فرملة", "%d km/h: %d m" % [roundi(m.stop[0]), roundi(m.stop[1])] if not m.stop.is_empty() else "—")
 	_row(15, "آخر خبطة", "%d > %d km/h" % [roundi(m.crash[0]), roundi(m.crash[1])] if not m.crash.is_empty() else "—")

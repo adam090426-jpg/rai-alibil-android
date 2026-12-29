@@ -104,7 +104,13 @@ func _ready() -> void:
 		await get_tree().process_frame
 		ok(id + ": slept exactly five hours", absf(WorldClock.t - t0 - 5.0) < 0.05 and life.need("rest") > 99.0, "%.2f h, rest %.0f" % [WorldClock.t - t0, life.need("rest")])
 		ok(id + ": up again beside the bed", not pl.lying and Vector2(pl.pos.x, pl.pos.z).distance_to(side) < 0.4)
-		pl.set_process(false)
+		var up := pl.human.global_transform.basis.y.normalized().y
+		hud.joy = Vector2(0, -1)
+		for i in 12: await get_tree().process_frame
+		ok(id + ": stands up straight and walks at once", up > 0.99 and pl.human.global_transform.basis.y.normalized().y > 0.99 and pl.speed > 1.0, "%.2f, %.1f m/s" % [up, pl.speed])
+		hud.joy = Vector2.ZERO
+		await shot(id + "_up", 2)
+		pl.set_process(false); pl.speed = 0.0
 	# الحفظ
 	var st := SaveGame.capture(pl, hud.guide)
 	var text := JSON.stringify(st)

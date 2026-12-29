@@ -11,6 +11,7 @@ instance uniform float steer = 0.0;
 instance uniform float walk = 0.0;      // الحمار: 0 واقف، 1 ماشي
 instance uniform vec4 paint : source_color = vec4(1.0);
 instance uniform float siren = 0.0;
+instance uniform vec4 drop = vec4(0.0);       // عربية اللاعب: كل عجلة طالعة/نازلة من الجسم (قدام شمال، قدام يمين، ورا شمال، ورا يمين)
 varying float hgt;
 varying vec3 wp;
 
@@ -46,6 +47,7 @@ void vertex() {
 			VERTEX.xz = o + vec2(p.x * k + p.y * s, p.y * k - p.x * s);
 			NORMAL.xz = vec2(NORMAL.x * k + NORMAL.z * s, NORMAL.z * k - NORMAL.x * s);
 		}
+		VERTEX.y += t < 1.5 ? (wp.x > 0.0 ? drop.x : drop.y) : (wp.x > 0.0 ? drop.z : drop.w);
 	} else if (wp.z > 0.45 && walk > 0.0 && dust < 0.0) VERTEX.y += sin(spin * 4.0) * 0.012 * walk;
 }
 

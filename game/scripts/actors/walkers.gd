@@ -191,6 +191,10 @@ class Walker:
 	var road := false                  # في الشارع: العربات بتعمل حسابو
 	var owed := 0.0
 	var lead: Walker = null
+	var wave := 0.0                    # رافع يدو يسلّم 0..1
+	var greet := 0.0                   # كم ثانية باقية من السلام
+	var halt := true                   # بيقيف وهو بيسلّم
+	var greeted := -999.0              # متين سلّم آخر مرة
 
 	func length() -> float: return cum[cum.size() - 1] if cum.size() > 0 else 0.0
 	func left() -> float: return length() - s
@@ -330,7 +334,8 @@ func wanted() -> int:
 		if a.kind in ["health", "police", "prison", "base"]: k = maxf(k, 0.2)             # المستشفى فاتح طول الليل
 		if a.gate: room += 3.0 + (a.spots.size() * 0.45 if a.dist(_at_player()) < 25.0 else 0.0)
 	room += mini(_yards.size(), 3)
-	return ceili(minf(float(DebugShot.args.get("walkers", MAX[Quality.tier])), room) * k - 0.2)
+	var c := GraphicsSettings.crowd_k()
+	return ceili(minf(float(DebugShot.args.get("walkers", MAX[Quality.tier] * c)), room * c) * k - 0.2)
 
 func _scan(c: Vector2) -> void:
 	_at = c
@@ -824,6 +829,7 @@ func _process(dt: float) -> void:
 
 func tick(dt: float) -> void:
 	var c := _at_player()
+	_clock += dt
 	_t -= dt
 	var t0 := Time.get_ticks_usec()
 	var what := "step"
@@ -853,7 +859,7 @@ func tick(dt: float) -> void:
 			var mm := _mm[w.kind].multimesh
 			var k: int = n[w.kind]
 			mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, w.h).scaled(Vector3.ONE * w.size), Vector3(w.pos.x, w.y, w.pos.y)))
-			mm.set_instance_custom_data(k, Color(w.phase, w.amt - w.talk, w.seed, w.item))
+			mm.set_instance_custom_data(k, Color(w.phase, w.amt - w.talk, w.seed, w.item + w.wave * 0.45))
 			mm.set_instance_color(k, w.colour)
 			n[w.kind] = k + 1
 		i -= 1
@@ -872,10 +878,11 @@ func _step(w: Walker, dt: float, c: Vector2) -> void:
 		w.road = w.stand <= 0.0 and not w.next and (w.s > 1.5 or not w.a.thru) and (l - w.s > 1.5 or not w.b.thru)
 		_look(w, c)
 		prof["look"] = prof.get("look", 0) + Time.get_ticks_usec() - tt
+	_greet(w, dt, c)
 	var want := 0.0
 	if w.stand > 0.0:
 		w.stand -= dt
-	elif not w.next and not w.hold: want = w.pace * minf(1.0, 0.45 + w.left())
+	elif not w.next and not w.hold and (w.greet <= 0.0 or not w.halt): want = w.pace * minf(1.0, 0.45 + w.left())
 	if w.lead and list.has(w.lead) and not w.next and w.lead.stand <= 0.0: want *= clampf(1.0 + (w.lead.s - 0.3 - w.s) * 0.25, 0.6, 1.4)
 	w.v = move_toward(w.v, want, dt * 2.6)
 	w.stuck = w.stuck + dt if w.hold and w.v < 0.1 else maxf(0.0, w.stuck - dt * 0.5)
@@ -915,6 +922,7 @@ func _step(w: Walker, dt: float, c: Vector2) -> void:
 	w.talk = move_toward(w.talk, 1.0 if at_shop and w.b.shop != Vector2.INF or at_shop and w.b.lift == 0.0 and not w.b.thru and w.b.node < 0 else 0.0, dt * 1.5)
 	if w.amt > 0.05: w.talk = 0.0
 	var face := atan2(-w.b.out.x, -w.b.out.y) if at_shop and w.b.node < 0 else (atan2(mv.x, mv.y) if gone > 0.004 and gone / dt > 0.35 else atan2(f.x, f.y))
+	if w.greet > 0.0 and w.halt: face = atan2(c.x - w.pos.x, c.y - w.pos.y)
 	w.h += clampf(angle_difference(w.h, face) * (1.0 - exp(-dt * 7.0)), -3.6 * dt, 3.6 * dt)
 	var lift := 0.0
 	if w.a.lift > 0.0: lift = w.a.lift * (1.0 - smoothstep(0.7, 1.4, w.s))
@@ -925,6 +933,31 @@ func _step(w: Walker, dt: float, c: Vector2) -> void:
 		if w.why == "yard" or w.why.begins_with("in_"): w.stand = _rng.randf_range(0.3, 2.5) if w.pace > 1.55 else _rng.randf_range(4.0, 18.0); w.stops -= 1
 		elif w.b.node < 0: w.stand = _rng.randf_range(10.0, 38.0); w.stops -= 1; if _rng.randf() < 0.75: w.item = 1.0
 		else: w.tries = 9; w.stand = 1e6                       # آخر الشارع: يختفي أول ما ما يكون باين
+
+## السلام: لما تجي قريب منو بالراحة، بيقيف شوية ويلتفت عليك ويرفع يدو. لو في عربية قريبة من الشارع بيرفع يدو وهو ماشي. مرة في الدقيقتين لكل زول، وما كلهم سوا
+const GREET_R := 4.2
+const GREET_T := 2.1
+var _clock := 0.0
+var _greet_free := 0.0                 # متين ممكن الجاي يسلّم
+func _greet(w: Walker, dt: float, c: Vector2) -> void:
+	w.wave = move_toward(w.wave, 1.0 if w.greet > 0.35 else 0.0, dt * 3.2)
+	if w.greet > 0.0:
+		w.greet -= dt
+		if w.pos.distance_squared_to(c) > 64.0: w.greet = 0.0
+		return
+	if _clock < _greet_free or _clock - w.greeted < 120.0 or w.pos.distance_squared_to(c) > GREET_R * GREET_R: return
+	var pl: Player = main.player
+	if pl.on_moto or pl.lying or absf(pl.ride_speed if pl.ride else pl.speed) > 3.2 or (w.a.thru and w.s < 2.0) or (w.b.thru and w.left() < 2.0 and not w.next): return
+	if w.road and w.pace > 1.55: return                            # بيجري في الشارع
+	var to := (c - w.pos).normalized()
+	if to.dot(Vector2(sin(w.h), cos(w.h))) < -0.35: return         # ضهرو عليك: ما شافك
+	w.greet = GREET_T; w.greeted = _clock; w.halt = true
+	if w.road:
+		for b: TrafficBike in main.traffic.bikes:
+			if Vector2(b.position.x, b.position.z).distance_squared_to(w.pos) < 1600.0: w.halt = false; break
+	_greet_free = _clock + 2.6
+	greets += 1
+var greets := 0                        # للاختبار
 
 ## اللاعب ما بيدخل في زول
 func push(p: Vector3, r: float) -> Vector3:

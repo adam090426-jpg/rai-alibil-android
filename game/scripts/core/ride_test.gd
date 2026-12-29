@@ -1,6 +1,6 @@
 extends Node
 ## فحص سواقة كل المركبات (الموتر والعربات): سرعة الدركسون، وإنو الخبطة ما بتنقل المركبة ولا بتلفّها فجأة.
-##   godot --headless --path game res://scripts/core/ride_test.tscn -- --ridetest --mobile [--veh=moto|cruiser|buffalo] [--part=steer|crash] [--runs=N] [--seed=N] [--why]
+##   godot --headless --path game res://scripts/core/ride_test.tscn -- --ridetest --mobile [--veh=moto|cruiser|buffalo] [--part=steer|crash] [--runs=N] [--seed=N] [--why] [--newcar = نموذج القيادة الجديد]
 const DT := 1.0 / 30.0
 const JUMP := 0.25            # متر زيادة على مشيو في الفريم
 var fails := 0
@@ -86,6 +86,11 @@ func _crosses(a: Vector2, b: Vector2) -> bool:
 				if hit and t0 < t1: return true
 	return false
 
+## سرعتها كلها، بالجنب كمان (النموذج الجديد بيزحف)
+func _pace() -> float:
+	var p: CarPhysics = (m as Car).phys if m is Car else null
+	return maxf(Vector2(p.vx, p.vy).length(), absf(m.v)) if p else absf(m.v)
+
 func _clear() -> bool:
 	for s: float in m.probes:
 		var p := m.position + Vector3(sin(m._h), 0, cos(m._h)) * s
@@ -121,7 +126,7 @@ func _crash(k: String) -> void:
 		pl.pos = m.position; pl.heading = m._h; pl._camera(10.0, pl.pos)        # الكاميرا وصلت مكانها قبل ما نبدا
 		while t < 5.0:
 			if t >= next: next = t + rng.randf_range(0.3, 1.2); turn = [0.0, -1.0, 1.0, rng.randf_range(-1, 1)][rng.randi() % 4]
-			var was := m.position; var h0 := m._h; var v0 := m.v; var hits0 := m.hits
+			var was := m.position; var h0 := m._h; var v0 := _pace(); var hits0 := m.hits
 			var old: Array[Vector2] = []
 			for s: float in m.probes: old.append(Vector2(was.x + sin(h0) * s, was.z + cos(h0) * s))
 			if r % 3 == 2: main.traffic.tick(dt); main.walkers.tick(dt)
@@ -131,7 +136,7 @@ func _crash(k: String) -> void:
 			pl.pos = m.position; pl.heading = m._h; t += dt
 			pl._camera(dt, pl.pos)
 			var moved := Vector2(m.position.x - was.x, m.position.z - was.z).length()
-			var jump := moved - maxf(absf(v0), absf(m.v)) * dt
+			var jump := moved - maxf(v0, _pace()) * dt
 			var spin := absf(angle_difference(h0, m._h)) - absf(m._omega) * dt
 			if m.hits > hits0: bumps += 1
 			far = maxf(far, jump); wild = maxf(wild, spin)

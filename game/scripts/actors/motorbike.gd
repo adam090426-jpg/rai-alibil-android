@@ -242,7 +242,7 @@ func drive(dt: float, gas: float, brake: float, turn: float, pull := 0.0) -> voi
 	# الدركسون بيلحق الإصبع طوالي، ومع السرعة العالية أهدى شوية
 	var fast := clampf(absf(v) / ROAD, 0.0, 1.0)
 	var back := signf(turn) != signf(steer) or absf(turn) < absf(steer)
-	steer = move_toward(steer, turn, dt * (lerpf(16.0, 12.0, fast) if back else lerpf(13.0, 8.0, fast)))
+	steer = move_toward(steer, turn, dt * (lerpf(16.0, 12.0, fast) * (GraphicsSettings.steer_k() if steer == 0.0 else 1.0) if back else lerpf(13.0, 8.0, fast) * GraphicsSettings.steer_k()))
 	_brake = brake
 	_speed(dt, gas, brake)
 	var geo := v / base * tan(steer * lerpf(STEER_SLOW, STEER_FAST, smoothstep(0.0, 0.8, fast)))
@@ -251,15 +251,18 @@ func drive(dt: float, gas: float, brake: float, turn: float, pull := 0.0) -> voi
 	_slide(dt)
 	# خطوات صغيرة عشان ما ينط فوق حيطة رفيعة في فريم واحد
 	var n := maxi(1, ceili(absf(v) * dt / STEP))
-	# الإبل القريبة بس: نحسبها مرة في الفريم، ما مع كل خطوة
-	_close.clear()
-	var reach := 8.0 + absf(v) * dt
-	for c in herd.camels: if absf(c.position.x - position.x) < reach and absf(c.position.z - position.z) < reach: _close.append(c)
+	_gather(dt)
 	for i in n: _move(dt / n)
 	_scatter_goats(dt)
 	_settle(dt)
 	_animate(dt)
 	_effects(dt)
+
+## الإبل القريبة بس: نحسبها مرة في الفريم، ما مع كل خطوة
+func _gather(dt: float) -> void:
+	_close.clear()
+	var reach := 8.0 + absf(v) * dt
+	for c in herd.camels: if absf(c.position.x - position.x) < reach and absf(c.position.z - position.z) < reach: _close.append(c)
 
 ## العجل ما بيمشي وين وشّو بالظبط: في اللفّة بيزحلق شوية، ومع فرامل اليد كتير
 func _slide(dt: float) -> void:
@@ -443,7 +446,26 @@ func _effects(dt: float) -> void:
 	if ridden: puff = lerpf(0.6, 1.0, _gas) * (1.0 - smoothstep(9.0, 22.0, absf(v)) * 0.75)
 	_smoke.feed(dt, _tip.global_position if _tip.is_inside_tree() else position, puff)
 	if ridden: _lamp.step(position, _h, _brake)
+	var s := skid()
+	if marks == null and s > 0.12: marks = SkidMarks.new(track_w); add_child(marks)
+	if marks: marks.feed(dt, _tyres(), s, _here_tar())
 	sound.step(dt, ridden, rpm * tone, _gas, v)
+	sound.skid(dt, s, _here_tar())
+
+# ---- علامات العجل وصوت الزحلقة (skid_marks.gd)
+var marks: SkidMarks
+var track_w := 0.10
+func _here_tar() -> bool: return limit >= ROAD * 0.95
+## قوة الزحلقة 0..1: زاحف بالجنب، فرامل يد، أو فرملة من سرعة عالية
+func skid() -> float:
+	if not ridden or v < 2.5: return 0.0
+	var side := smoothstep(0.17, 0.42, absf(slip)) * smoothstep(3.0, 9.0, v)
+	var stop := maxf(smoothstep(15.0, 27.0, v) * _brake * 0.85, smoothstep(3.0, 9.0, v) * hand)
+	return maxf(side, stop) * (1.0 - 0.6 * WorldClock.wet)
+## مكان العجلة الورا على الأرض
+func _tyres() -> Array[Vector3]:
+	var p := position - forward() * WHEELBASE * 0.5
+	return [Vector3(p.x, WorldData.get_height(p.x, p.z), p.z)]
 
 ## واقف وما في زول راكبو: الركيزة تنزل والدخان يخلص
 func idle(dt: float) -> void:

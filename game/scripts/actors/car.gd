@@ -20,10 +20,42 @@ var _roll := 0.0
 var _nose := 0.0
 var _was_v := 0.0
 var _seat_at := Vector3.ZERO
+## نموذج القيادة الجديد (car_physics.gd). null = السواقة الحالية. في المدينة لسه الحالية، والجديد في ساحة السواقة بس لحدي ما صاحب اللعبة يوافق
+const NEW_MODEL := false
+var phys: CarPhysics
+var _here := 0.0
+var cockpit: Cockpit              # بتتعمل أول مرة الكاميرا تدخل جوه
 
 func _init(h: Herd, k: String) -> void:
 	kind = k; q = SPECS[k]; mend = true
 	super(h)
+	use_physics(NEW_MODEL or DebugShot.args.has("newcar"))
+
+func use_physics(on: bool) -> void:
+	if on == (phys != null): return
+	phys = CarPhysics.new(self) if on else null
+	for b in _bodies: b.set_instance_shader_parameter("drop", Vector4.ZERO)
+	_settle(1.0)
+
+func drive(dt: float, gas: float, brake: float, turn: float, pull := 0.0) -> void:
+	if phys: phys.drive(dt, gas, brake, turn, pull)
+	else: super(dt, gas, brake, turn, pull)
+
+func _bump(hit: Array, dt: float) -> void:
+	if phys: phys.bumped(hit, dt)
+	else: super(hit, dt)
+
+func place(p: Vector2, ry: float) -> void:
+	super(p, ry)
+	if phys: phys.reset(); _settle(1.0)
+
+func mount() -> void:
+	super()
+	if phys: phys.reset()
+
+func dismount() -> void:
+	super()
+	if phys: phys.rest(0.001)
 
 func _build() -> void:
 	label = q["name"]; icon = "car"
@@ -53,17 +85,39 @@ func _build() -> void:
 	add_child(_lamp)
 	sound = MotoSound.new()
 	add_child(sound)
+	track_w = 0.21
 	_hands()
+
+## الكاميرا في مقعد السواق (player.gd). الشكل من برّه والسواقة ما بيتغيّروا
+func set_inside(on: bool) -> void:
+	if on == (cockpit != null and cockpit.visible): return
+	if cockpit == null: cockpit = Cockpit.new(self); add_child(cockpit)
+	cockpit.enter(on)
+	_hands()
+
+func lights_on() -> bool: return _lamp.visible
+
+## زاوية اليدين. من جوه الدركسون بيلفّ أكتر (wheel_angle) وبيزحلق في يدينو، زي السواقة العادية، ويدو ما بتغطّي العدادات
+func _hand_angle() -> float: return clampf(bar * 1.6, -0.45, 0.45) if cockpit and cockpit.visible else clampf(bar * 1.6, -0.7, 0.7)
+func wheel_angle() -> float: return clampf(bar * 5.0, -2.1, 2.1)
 
 ## اليدين ماسكات الدركسون وبيلفّو معاهو
 func _hands() -> void:
 	var ax := Vector3(0, 0.51, -0.86)
 	var up := Vector3.RIGHT.cross(ax).normalized()
 	for i in 2:
-		var a := (0.25 if i == 0 else PI - 0.25) - clampf(bar * 1.6, -0.7, 0.7)
+		var a := (0.25 if i == 0 else PI - 0.25) - _hand_angle()
 		grips[i].position = WHEEL + (Vector3.RIGHT * cos(a) + up * sin(a)) * 0.185
 
 func set_paint(_path: String) -> void: pass
+
+func _tyres() -> Array[Vector3]:
+	var f := forward()
+	var s := Vector3(f.z, 0, -f.x) * 0.72
+	var b := position + f * float(q["b"])
+	var out: Array[Vector3] = []
+	for p: Vector3 in [b + s, b - s]: out.append(Vector3(p.x, WorldData.get_height(p.x, p.z), p.z))
+	return out
 
 ## الأمانة: في صندوق البوفالة، أو ورا في اللاندكروزر. والركّاب بيقعدو في مكانهم
 func set_cargo(what: String) -> void:
@@ -86,8 +140,9 @@ func apply_quality() -> void:
 		_bodies[i].visibility_range_begin = 0.0 if i == 0 else ends[i - 1]
 		_bodies[i].visibility_range_end = ends[i]
 
-func _limit() -> float:
-	var l := ground_limit(position.x, position.z)
+func _limit() -> float: return cap(ground_limit(position.x, position.z))
+
+func cap(l: float) -> float:
 	return OFF if l == OPEN else (DEEP if l == SAND else minf(l, NARROW) if l == LANE else l)
 
 ## أقرب نقطة من صندوق العربية
@@ -110,6 +165,7 @@ func shove(p: Vector3, r: float) -> Vector3:
 
 ## الأربع عجلات على الأرض، والجسم بيميل في اللفّة وبينزل وشّو مع الفرامل
 func _settle(dt: float) -> void:
+	if phys: phys.settle(dt); return
 	var f := Vector3(sin(_h), 0, cos(_h))
 	var s := Vector3(f.z, 0, -f.x) * 0.72
 	var a := position + f * float(q["f"])
@@ -129,11 +185,17 @@ func _animate(dt: float) -> void:
 	_spin = fmod(_spin + v * dt / wheel_r * (1.0 - hand * 0.9), TAU)
 	shake = maxf(0.0, shake - dt * 2.5)
 	bar = -steer * lerpf(STEER_SLOW, STEER_FAST * 1.6, clampf(absf(v) / 16.0, 0.0, 1.0))
+	if phys:
+		bar = phys.wheel
+		for b in _bodies: b.set_instance_shader_parameter("drop", phys.drop)
 	for b in _bodies:
 		b.set_instance_shader_parameter("spin", _spin); b.set_instance_shader_parameter("steer", bar)
 	_hands()
+	if cockpit and cockpit.visible: cockpit.update()
 
 func idle(dt: float) -> void:
+	if phys and not phys.calm:
+		phys.rest(dt); _animate(dt)
 	if sound._gain > 0.0 or _dust.visible or _smoke.visible or absf(_lean) > 0.004:
 		_gas = 0.0; steer = 0.0; _omega = 0.0
 		_settle(dt); _animate(dt); _effects(dt)

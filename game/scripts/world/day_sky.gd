@@ -123,6 +123,8 @@ func apply() -> void:
 	want.y = maxf(want.y, 0.42 if src > 0 else 0.11)                # ضوء واطي شديد = ظلال ما بتنتهي
 	_aim(want.normalized(), src)
 	# ما تقفل الضوء (visible): قفلو بيجهّز كل الشادرات من جديد، وكان بيوقّف أول مغرب 6 ثواني
+	var glow := lerpf(1.0, BRIGHT, night) if GraphicsSettings.bright_night else 1.0      # «ليل منوّر» من الإعدادات: الأرض والناس بيبانوا، والسما زي ما هي
+	e *= glow
 	sun.light_energy = e
 	sun.light_color = c
 	sky.set_shader_parameter("light_dir", _dir)
@@ -138,6 +140,7 @@ func apply() -> void:
 	ae *= lerpf(1.0, lerpf(0.85, 1.0, full * smoothstep(-0.05, 0.3, W.moon_dir.y)), night)
 	# القمر نازل أو بنبدّل المصدر: المحيط بيعوّض، عشان الأرض ما تضلّم فجأة
 	ae *= 1.0 + 0.75 * dark * (1.0 - clampf(e_night / 0.55, 0.0, 1.0))
+	ae *= glow
 	env.ambient_light_color = amb
 	env.ambient_light_energy = ae * (AMB_E if shadows else AMB_E_NO_SHADOW)
 	env.fog_sun_scatter = lerpf(0.25, 0.012, night)                  # بالليل كان بيعمل شريط منوّر تحت القمر. ما تخليهو صفر: الصفر بيجهّز كل الشادرات من جديد
@@ -176,6 +179,7 @@ func apply() -> void:
 	sky.set_shader_parameter("stars", night * night * clear * lerpf(1.0, 0.65, full))
 	air = (hl / 0.81).max(Vector3(0.30, 0.30, 0.33)).lerp(Vector3.ONE, W.daylight * (1.0 - 0.4 * clouds))
 
+const BRIGHT := 2.8
 const MOON_E := 0.20
 const MOON_E_NO_SHADOW := 0.62
 

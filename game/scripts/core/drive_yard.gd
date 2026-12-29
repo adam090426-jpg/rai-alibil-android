@@ -28,7 +28,8 @@ var meter := DriveMeter.new()
 var panel: YardPanel
 var spot := 0
 var kind := "cruiser"
-var reference := false            # true = العربية قبل إصلاحات المرحلة 1
+const MODELS := ["نموذج جديد", "نموذج حالي", "نموذج قديم"]
+var model := 0                    # 0 النموذج الجديد (car_physics.gd)، 1 الحالي في اللعبة (المرحلة 1)، 2 قبل إصلاحات المرحلة 1
 var ready_now := false
 var _saved := {}
 var _clock := 0.0
@@ -38,7 +39,7 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	GraphicsSettings.boot()
 	GraphicsSettings.on_change = apply_graphics
-	for n: Node in [weather, night_lights, folk, life, places]: n.free()      # ما بنحتاجهم هنا
+	for n: Node in [weather, night_lights, folk, life, places, parked, ball, meter_1m]: n.free()      # ما بنحتاجهم هنا
 	stage_box = SubViewportContainer.new()
 	stage_box.stretch = false
 	stage_box.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -116,8 +117,8 @@ func go(i: int) -> void:
 	var at: Vector2 = SPOTS[i][1]
 	var ry: float = SPOTS[i][2]
 	player.pos = Vector3(at.x, WorldData.get_height(at.x, at.y), at.y)
+	if m is Car: (m as Car).use_physics(model == 0); m.mend = model < 2
 	m.place(at, ry); m.high = true; m._touch = 1.0
-	m.mend = m is Car and not reference
 	player.veh = m; player.near_moto = true; player.mount_t = 0.0
 	player.toggle_mount()
 	player.mount_t = 0.0; player._mt_t = 1.0; player.ride_k = 1.0
@@ -130,8 +131,8 @@ func next_car() -> void:
 	kind = KINDS[(KINDS.find(kind) + 1) % KINDS.size()]
 	meter.clear(); go(spot)
 
-func swap_reference() -> void:
-	reference = not reference
+func next_model() -> void:
+	model = (model + 1) % MODELS.size()
 	meter.clear(); go(spot)
 
 # ------------------------------------------------------------------ الأرض

@@ -47,6 +47,7 @@ var ride_k := 0.0              # 0 ماشي، 1 راكب — بيتغير بال
 
 var _lying := Transform3D()       # راقد في السرير (ui/rest_panel.gd)
 var lying := false
+var sitting := false              # قاعد على طرف السرير
 
 # الكاميرا
 var yaw := PI * 0.25
@@ -113,6 +114,7 @@ func set_hero(id: String) -> void:
 
 func place_at(x: float, z: float) -> void:
 	pos = Vector3(x, WorldData.get_height(x, z), z)
+	if lying: lying = false; sitting = false; human.rotation = Vector3.ZERO      # كان راقد: الجسم يقيف عدل، وإلا بيمشي وهو راقد
 	human.position = pos
 	cam.position = pos + Vector3(6, 4, 6)
 	if not on_moto and not hud.started: park_moto(Vector2(x, z), heading)
@@ -173,6 +175,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_E: toggle_mount()
 			KEY_F: if hud and hud.started and not hud.life_panel.visible and not hud.talk_panel.visible: hud.life.act()
 			KEY_M: if hud: hud.toggle_map()
+			KEY_R: if hud: hud.stuck.go()
+			KEY_V: if hud: hud.next_view()
 			KEY_SPACE: if hud: hud.jump_pressed = true
 			KEY_SHIFT: if on_moto: veh.high = not veh.high
 
@@ -181,6 +185,9 @@ func manual_look() -> void:
 
 func look(rel: Vector2) -> void:
 	_since_look = 0.0
+	if inside:                                       # جوه العربية: بيلفّ راسو بس
+		_eye_look = (_eye_look - Vector2(rel.x * 0.005, rel.y * 0.004)).clamp(Vector2(-1.3, -0.55), Vector2(1.3, 0.45))
+		return
 	yaw -= rel.x * 0.006
 	pitch = clampf(pitch + rel.y * 0.004, -0.15, 1.2)
 
@@ -268,7 +275,7 @@ func _drive_moto(dt: float, inp: Vector2) -> void:
 		# ضغطة خفيفة = تعديل صغير، والضغطة الطويلة بتلف للآخر. ولما يفك، الدركسون بيرجع براهو
 		var to: float = clampf(inp.x, -1.0, 1.0) if ctl == "keys" else hud.moto_hud.steer()
 		var quick := lerpf(16.0, 9.0, clampf(moto.v / (26.0 * Pace.K), 0.0, 1.0))
-		_key_turn = move_toward(_key_turn, to, dt * (18.0 if to == 0.0 or signf(to) != signf(_key_turn) else quick))
+		_key_turn = move_toward(_key_turn, to, dt * (18.0 * (GraphicsSettings.steer_k() if _key_turn == 0.0 else 1.0) if to == 0.0 or signf(to) != signf(_key_turn) else quick * GraphicsSettings.steer_k()))
 		turn = _key_turn
 		if ctl == "keys": gas = maxf(gas, maxf(0.0, inp.y)); brake = maxf(brake, maxf(0.0, -inp.y))
 	elif ctl in ["wheel", "tilt"]: turn = hud.moto_hud.steer()
@@ -301,9 +308,29 @@ func lie_down(h: Dictionary) -> void:
 	_lying = Transform3D(Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, -PI * 0.5), Vector3(foot.x, WorldData.get_height(b.x, b.y) + 0.74, foot.y))
 	lying = true; speed = 0.0
 
-func get_up(h: Dictionary) -> void:
-	lying = false
+## الصحيان: قاعد على طرف السرير وشّو لبرّه، وبعد شوية بيقيف (rest_panel بينادي get_up)
+func sit_up(h: Dictionary) -> void:
+	var b := Homes.bed(h)
+	var s := Homes.bedside(h)
+	var d := (s - b).normalized()
+	var a := atan2(d.x, d.y)
+	var edge := b + d * SIT_EDGE
+	_lying = Transform3D(Basis(Vector3.UP, a), Vector3(edge.x, WorldData.get_height(b.x, b.y) + SIT_H, edge.y))
+	lying = true; sitting = true; speed = 0.0
+	pos = Vector3(s.x, WorldData.get_height(s.x, s.y), s.y)
+	heading = a; yaw = a + PI
+	cam.position = pos + Vector3(sin(yaw), 0.9, cos(yaw)) * 3.0
+
+const SIT_EDGE := 0.42
+const SIT_H := 0.6                # سطح السرير
+## slow = قام من القعدة: الجسم بيتحرك بالراحة من طرف السرير لمكان وقفتو، والكاميرا زي ما هي
+func get_up(h: Dictionary, slow := false) -> void:
 	var p := Homes.bedside(h)
+	if slow and sitting:
+		_mt_from = human.position; _mt_t = 0.0
+		lying = false; sitting = false
+		human.rotation = Vector3(0, heading, 0)
+		return
 	place_at(p.x, p.y)
 	heading = WorldData.plots[Homes.plot_of(h["id"]) * 6 + 4]
 	yaw = heading + PI
@@ -312,8 +339,9 @@ func get_up(h: Dictionary) -> void:
 func _process(dt: float) -> void:
 	if hud == null or not hud.started: return
 	if lying:
-		human.animate(dt, 0.0, false)
+		human.animate(dt, 0.0, false, sitting)
 		human.transform = _lying
+		if sitting: human.position -= _lying.basis * human.ride_hip_offset()
 		_camera(dt, pos)
 		return
 	var inp: Vector2 = hud.joy
@@ -422,10 +450,65 @@ var _cam_far := Vector3.ZERO     # مكانها لو ما في حيطان
 var _cam_out := Vector3.INF      # آخر مكان ختّيناها فيه (لو اتغيّر، يبقى القائمة أو البداية نقلتها)
 var _cam_k := 1.0                # كم من المسافة فاضي قبل الحيطة
 
+# ------------------------------------------------------------------ مقعد السواق
+const FOV_EYE := 64.0
+const DIP := 0.16                # نص زمن الغمضة بين المنظورين
+var inside := false              # الكاميرا هسه جوه العربية
+var _eye_look := Vector2.ZERO    # لفّة راسو: يمين/شمال، فوق/تحت
+var _eye_tilt := Vector2.ZERO    # ميلان العربية بعد التنعيم: وشّها، جنبها
+var _dip := 0.0                  # 1 ← 0 قبل التبديل، وبعدها 0 ← −1
+
+func wants_inside() -> bool: return GraphicsSettings.inside and on_moto and veh is Car and ride_k >= 1.0 and not lying
+
+## التبديل: الكاميرا بتقرّب، الصورة بتغمّض لحظة، وبتفتح في المنظور التاني. نزل من العربية = تبديل طوالي
+func _switch_view(dt: float) -> void:
+	var want := wants_inside()
+	if inside and not (on_moto and veh is Car): _enter(false); _dip = -0.001
+	elif inside and ((veh as Car).cockpit == null or not (veh as Car).cockpit.visible or not human.first_person): inside = false; _enter(true)      # بدّل العربية (ساحة السواقة) أو الشخصية
+	elif want != inside and _dip <= 0.0: _dip = 1.0
+	if _dip > 0.0:
+		_dip -= dt / DIP
+		if _dip <= 0.0: _enter(want); _dip = -0.001
+	elif _dip < 0.0:
+		_dip -= dt / DIP
+		if _dip <= -1.0: _dip = 0.0
+	hud.blink(0.0 if _dip == 0.0 else 1.0 - absf(_dip))
+
+func _enter(on: bool) -> void:
+	if on == inside: return
+	inside = on
+	_eye_look = Vector2.ZERO
+	for c in fleet: if c is Car: (c as Car).set_inside(on and c == veh)
+	human.set_first_person(on)
+	cam.near = 0.08 if on else 0.3
+	if on: _eye_tilt = _tilt_of(veh); cam.fov = 56.0; _eye_camera(0.0)
+	else:
+		yaw = heading + PI; pitch = clampf(pitch, 0.05, 0.5); cam.fov = FOV - 6.0
+		cam.position = pos + Vector3(sin(yaw) * cos(pitch) * dist, 2.0 + sin(pitch) * dist, cos(yaw) * cos(pitch) * dist)
+	hud.view_changed()
+
+static func _tilt_of(m: Node3D) -> Vector2: return Vector2(asin(clampf(m.global_basis.z.y, -0.9, 0.9)), asin(clampf(m.global_basis.x.y, -0.9, 0.9)))
+
+## العين ثابتة في مكانها في الكبينة (فالطبلون ما بيهتز)، والراس بيلحق ميلان العربية بالراحة (فالمطبات ما بترجّ الصورة)
+func _eye_camera(dt: float) -> void:
+	var c := veh as Car
+	_eye_tilt = _eye_tilt.lerp(_tilt_of(c), 1.0 - exp(-dt * 7.0))
+	if not _mouse_drag and _since_look > MOTO_GRACE and absf(c.v) > 0.5: _eye_look = _eye_look.lerp(Vector2.ZERO, 1.0 - exp(-dt * 3.5))
+	_eye_turn = lerpf(_eye_turn, -c.steer * 0.12 * smoothstep(1.0, 8.0, absf(c.v)), 1.0 - exp(-dt * 4.0))      # بيبصّ شوية جوه اللفّة
+	yaw = c.heading() + PI                            # الجويستيك والخريطة الصغيرة بيمشوا على وش العربية
+	cam.global_basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, _eye_tilt.x) * Basis(Vector3.BACK, -_eye_tilt.y) * Basis(Vector3.UP, _eye_look.x + _eye_turn) * Basis(Vector3.RIGHT, _eye_look.y - 0.16)
+	cam.global_position = c.global_transform * c.cockpit.eye
+	cam.fov = lerpf(cam.fov, FOV_EYE, 1.0 - exp(-dt * 7.0))
+	_cam_out = cam.position
+	if c.shake > 0.0: cam.rotate_object_local(Vector3.BACK, sin(Time.get_ticks_msec() * 0.04) * 0.010 * c.shake)
+var _eye_turn := 0.0
+
 func _camera(dt: float, P: Vector3) -> void:
 	_since_look += dt
+	_switch_view(dt)
+	if inside: _eye_camera(dt); return
 	var moto := veh
-	var fov := FOV
+	var fov := FOV - (8.0 * (1.0 - _dip) if _dip > 0.0 else 0.0)
 	if on_moto:
 		# ورا الموتر طوالي، وبتلف معاهو بالراحة. السحب باليد بيوقفها شوية
 		fov = lerpf(FOV, FOV_FAST, smoothstep(6.0, Motorbike.ROAD, moto.v))

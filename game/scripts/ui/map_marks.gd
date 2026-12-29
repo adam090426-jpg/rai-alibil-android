@@ -18,6 +18,13 @@ func _init(h: Hud) -> void:
 
 func refresh() -> void: queue_redraw()
 
+## الخريطة الصغيرة لفّت: العلامات بتفضل معدولة. ما بنرسم في كل فريم، 10 مرات في الثانية كفاية
+var _turn := 0.0
+var _drawn_ms := 0
+func turned(a: float) -> void:
+	if absf(angle_difference(a, _turn)) < 0.06 or Time.get_ticks_msec() - _drawn_ms < 100: return
+	queue_redraw()
+
 ## 4 مرات في الثانية: نص ساعة لعب جديدة (فتح وقفل الدكاكين) أو الموتر اتحرّك
 func tick() -> void:
 	var h := int(WorldClock.t * 2.0)
@@ -35,11 +42,15 @@ func _parked() -> Dictionary:
 
 func _paint() -> void:
 	if hud.player == null or hud._map_drawn <= 0.0: return
+	_turn = hud.map_turn; _drawn_ms = Time.get_ticks_msec()
 	var ppm: float = hud._map_drawn
 	var big := hud.map_mode == 1
 	var view := Rect2(hud._map_c - size * 0.5 / ppm, size / ppm)
 	var put := func(w: Vector2, ic: String, col: Color, r: float) -> void:
-		if view.has_point(w): mark(self, size * 0.5 + (w - hud._map_c) * ppm, ic, col, r)
+		if not view.has_point(w): return
+		draw_set_transform(size * 0.5 + (w - hud._map_c) * ppm, -_turn)
+		mark(self, Vector2.ZERO, ic, col, r)
+		draw_set_transform(Vector2.ZERO)
 	var small := 13.0 if big else 10.0
 	if not big or ppm >= 0.3:                      # الدكاكين كتيرة: بتظهر لما تقرّب بس، وما فوق بعض
 		var taken := {}
@@ -70,6 +81,7 @@ func _paint() -> void:
 		for u in used: if absf(m.x - u.x) * ppm < r * 2.0 and absf(m.y - u.y) * ppm < r * 2.0: m = Vector2(u.x + r * 2.15 / ppm, u.y)
 		used.append(m)
 		put.call(m, {"moto": "moto", "bashir": "hand"}.get(k, "car"), LEGEND[4][2], r)
+	if not big: hud._map_names(self, view.grow(30.0), ppm)
 
 static func mark(c: CanvasItem, p: Vector2, ic: String, col: Color, r: float) -> void:
 	RoundBtn.disc(c, p, r, Color(0.10, 0.055, 0.03, 0.92), col)
