@@ -122,12 +122,18 @@ func _tyres() -> Array[Vector3]:
 ## الأمانة: في صندوق البوفالة، أو ورا في اللاندكروزر. والركّاب بيقعدو في مكانهم
 func set_cargo(what: String) -> void:
 	if what == _cargo_kind: return
-	super(what if not what in ["kids", "patient"] else "")
+	var crew := what.begins_with("riders")
+	super(what if not what in ["kids", "patient"] and not crew else "")
 	_cargo_kind = what
 	var bed := kind == "buffalo"
 	if what in ["kids", "patient"]:
 		var at: Array = [Vector3(-0.42, 0.80, -1.15), Vector3(0.42, 0.80, -1.35), Vector3(-0.40, 0.80, -2.0)] if bed else [Vector3(-0.36, 0.78, -0.12), Vector3(0.34, 0.78, -1.0), Vector3(-0.36, 0.78, -1.0)]
 		_cargo = Loads.riders(what, at if what == "kids" else at.slice(0, 2))
+		add_child(_cargo)
+	elif crew:                               # المقعد القدامي بيفضل لبشير
+		var seats: Array = [Vector3(-0.42, 0.80, -1.15), Vector3(0.42, 0.80, -1.30), Vector3(0.40, 0.80, -2.0), Vector3(-0.42, 0.80, -1.95)] if bed else [Vector3(-0.46, 0.78, -1.0), Vector3(0.46, 0.78, -1.0), Vector3(0.0, 0.78, -1.06)]
+		var n := mini(int(what.right(1)), seats.size())
+		_cargo = Loads.crew((["manSit", "womanSit", "manSit", "manSit"] if bed else Loads.CREW).slice(0, n), seats.slice(0, n).map(func(p: Vector3) -> Transform3D: return Transform3D(Basis().scaled(Vector3.ONE * 0.92), p)))
 		add_child(_cargo)
 	elif what == "drum":
 		_cargo.position = Vector3(0, 0.80, -1.55) if bed else Vector3(0, 0.72, -1.5)

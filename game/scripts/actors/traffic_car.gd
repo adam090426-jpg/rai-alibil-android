@@ -41,11 +41,14 @@ var d: Dictionary
 var steer := 0.0
 var state := ""                       # الإسعاف: in راجعة، park في الحوش، out مارقة لحالة
 var rest := 0.0
+## كراتين المانجو (mango_haul.gd): -1 عربية عادية، 0 فاضية جاية تشيل، 1 مليانة. load_s = زمن الشحن
+var load := -1.0
+var load_s := 40.0
 var _bodies: Array[MeshInstance3D] = []
 static var _glows := {}
 
-func _init(seed_v: int, k: String) -> void:
-	kind = k; d = KINDS[k]
+func _init(seed_v: int, k: String, cartons := -1.0) -> void:
+	kind = k; d = KINDS[k]; load = cartons
 	super(seed_v)
 
 static func _body_mat(k: String) -> ShaderMaterial:
@@ -78,9 +81,11 @@ func _build(rng: RandomNumberGenerator) -> void:
 	speed_k = rng.randf_range(0.88, 1.08)
 	var body: String = d["mesh"][rng.randi() % d["mesh"].size()]
 	var paint := Color(str(PAINTS[kind][rng.randi() % PAINTS[kind].size()])) if PAINTS.has(kind) else Color.WHITE
+	if load >= 0.0: body = kind + "_mango"
 	for far in [false, true]:
 		var out := _far if far else _near
 		var b := _mesh("city_%s_%s.res" % [body, "far" if far else "near"], _body_mat(kind))
+		if load >= 0.0: b.set_instance_shader_parameter("load", load)
 		b.set_instance_shader_parameter("paint", paint)
 		out.append(b); _bodies.append(b)
 	if d.has("driver"):
@@ -97,7 +102,7 @@ func _build(rng: RandomNumberGenerator) -> void:
 		if who == "young":
 			_near.append(_mesh(pose + "young_hair.res", _hair_mat()))
 			_near[-1].position = d["driver"][1]
-	if rng.randf() < float(d.get("crowd", 0.0)) and body != "karo_water":
+	if rng.randf() < float(d.get("crowd", 0.0)) and body != "karo_water" and load < 0.0:
 		for far in [false, true]: (_far if far else _near).append(_mesh("crowd_%s.res" % kind, _crowd_mat()))
 	_glow = MeshInstance3D.new()
 	if _glow_mesh == null: _make_glow()
@@ -107,6 +112,14 @@ func _build(rng: RandomNumberGenerator) -> void:
 	_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_glow.visible = false
 	add_child(_glow)
+
+## واقفة تشحن: الكراتين بتزيد لحدي ما تتملي، وبعدها تمشي
+func _fill(dt: float) -> void:
+	busy = v < 0.2 and stop_at - s < 1.5
+	if not busy: return
+	load = minf(1.0, load + dt / load_s)
+	for b in _bodies: b.set_instance_shader_parameter("load", load)
+	if load >= 1.0: busy = false; stop_at = INF
 
 static func _glow_for(k: String) -> ArrayMesh:
 	if not _glows.has(k):
@@ -123,6 +136,7 @@ static func _glow_for(k: String) -> ArrayMesh:
 	return _glows[k]
 
 func _anim(dt: float, lamps: float) -> void:
+	if stop_at < INF: _fill(dt)
 	_spin = fposmod(_spin + v * dt * (1.0 / float(d["r"]) - 1.0 / 0.295), TAU)      # الأب بيلف بعجلة الموتر
 	var ahead := dir_at(s + wb + 0.8)
 	var want := clampf(-forward().angle_to(ahead) * 1.3, -0.55, 0.55)

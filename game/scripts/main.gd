@@ -24,6 +24,7 @@ var weather := Weather.new()
 var night_lights := NightLights.new()
 var traffic := Traffic.new()
 var walkers := Walkers.new()
+var crew := OrchardCrew.new()          # عمال الجناين في الموسم
 var folk := Folk.new()                # الشخصيات المعروفة (data/people.json)
 var life := Living.new()
 var saver: Node                       # الحفظ التلقائي (SaveGame.AutoSaver)
@@ -96,6 +97,8 @@ func _ready() -> void:
 	traffic.setup(self)
 	stage.add_child(walkers)
 	walkers.setup(self)
+	stage.add_child(crew)
+	crew.setup(self)
 	stage.add_child(parked)
 	parked.setup(self)
 	stage.add_child(ball)
@@ -121,7 +124,7 @@ func _warm_up() -> void:
 	var t := Time.get_ticks_msec()
 	WorldClock.set_process(false)
 	for n: Node3D in [weather, night_lights]: n.set_process(false); n.warm(true)
-	traffic.warm(true); walkers.warm(true); parked.warm(true)
+	traffic.warm(true); walkers.warm(true); crew.warm(true); parked.warm(true)
 	# الكرت بيجهّز الحاجة لما تتشاف فعلاً: نعمل ليل ممطر
 	for k: Array in [["w_lamps", 1.0], ["w_hour", 20.0], ["w_wet", 1.0]]: RenderingServer.global_shader_parameter_set(k[0], k[1])
 	# الإبل والغنم والموتر كمان: أول ما يظهروا قريبين كان في وقفة
@@ -142,7 +145,7 @@ func _warm_up() -> void:
 	for i in show.size(): show[i].global_transform = was[i][0]; show[i].visible = was[i][1]
 	player.set_process(true)
 	for n: Node3D in [weather, night_lights]: n.warm(false); n.set_process(true)
-	traffic.warm(false); walkers.warm(false); parked.warm(false)
+	traffic.warm(false); walkers.warm(false); crew.warm(false); parked.warm(false)
 	WorldClock.set_process(true); WorldClock.refresh()
 	warmed = true
 	print("warm up %d ms" % (Time.get_ticks_msec() - t))
@@ -207,6 +210,7 @@ func apply_graphics() -> void:
 		for c in herd.camels: if c is BishariCamel: (c as BishariCamel).apply_quality()
 	if player: for f in player.fleet: f.apply_quality()
 	traffic.apply_quality(); walkers.apply_quality()
+	if crew.main: crew.apply_quality()
 	if is_instance_valid(parked): parked.apply_quality()          # ساحة السواقة من غيرو
 	_apply_blobs()
 	if DebugShot.args.has("lines"): lines = float(DebugShot.args["lines"])

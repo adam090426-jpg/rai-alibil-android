@@ -15,6 +15,7 @@ const ROUND := 5.0                     # تدوير اللفّات
 
 var main: Node
 var graph: RoadGraph
+var haul: MangoHaul                    # شحن المانجو في الموسم
 var walkers: Walkers                   # الناس الماشين: العربات بتعمل حسابهم
 var bikes: Array[TrafficBike] = []
 var amb: TrafficCar                    # الإسعاف (واحدة بس)
@@ -52,6 +53,7 @@ func setup(m: Node) -> void:
 		if not mk.is_empty() and absf(p.x - mk["x"]) < 100.0 and absf(p.y - mk["z"]) < 100.0: _shop.append(id)
 	_find_entries()
 	_find_hospital()
+	if not DebugShot.args.has("nohaul"): haul = MangoHaul.new(self)
 	_rng.randomize()
 	if DebugShot.args.has("seed"): _rng.seed = int(DebugShot.args["seed"])
 	for n: String in ["engine_low", "engine_low", "horn"]:
@@ -102,6 +104,13 @@ func warm(on: bool) -> void:
 				m.position = c.origin - c.basis.z * (14.0 if n % 2 == 0 else 44.0) + c.basis.x * ((n % 9) - 4) * 2.5
 				m._glow.visible = true
 				_warm.append(m)
+		for k: String in MangoHaul.FILL:         # بكراتين المانجو
+			for i in 2:
+				var m := TrafficCar.new(n * 11 + 2, k, 1.0)
+				add_child(m)
+				n += 1
+				m.position = c.origin - c.basis.z * (14.0 if i == 0 else 44.0) + c.basis.x * ((n % 9) - 4) * 2.5
+				_warm.append(m)
 	else:
 		for b in _warm: b.queue_free()
 		_warm.clear()
@@ -131,7 +140,8 @@ static func truck_time(h: float, rain: float) -> float:
 
 ## المطلوب هسه من كل نوع
 func wanted() -> Dictionary:
-	var n := mini(int(DebugShot.args.get("traffic", roundi(MAX[Quality.tier] * GraphicsSettings.crowd_k()))) - (1 if amb else 0), ceili((_ring.size() + _close.size()) / NODES_FOR_ONE * GraphicsSettings.crowd_k() - 0.15))
+	var room := int(DebugShot.args.get("traffic", roundi(MAX[Quality.tier] * GraphicsSettings.crowd_k()))) - (1 if amb else 0)
+	var n := mini(room, ceili((_ring.size() + _close.size()) / NODES_FOR_ONE * GraphicsSettings.crowd_k() - 0.15))
 	var h: float = WorldClock.hour
 	var rain: float = WorldClock.rain
 	var k := {"camel": camel_time(h, rain), "karo": karo_time(h, rain), "truck": truck_time(h, rain), "trike": camel_time(h, rain)}
@@ -140,6 +150,7 @@ func wanted() -> Dictionary:
 	for c: String in all:
 		if c in COUNTRY and _ring_route.is_empty() and (c == "truck" or _ring.size() < 60): all[c] = 0
 		all[c] = ceili(float(all[c]) * k.get(c, busy(h, rain)) - 0.3)
+	if haul: haul.tweak(all, room)
 	return all
 
 ## كم واحد موجود من كل نوع
@@ -167,6 +178,7 @@ func _scan(c: Vector2) -> void:
 				if d > NEAR_IN and d < r:
 					_ring.append(id)
 					if _on_route.has(id): _ring_route.append(id)
+	if haul: haul.scan()
 
 # ------------------------------------------------------------------ دروب الأرياف
 ## كل طريق آخرو في الخلا أو في طرف الخريطة = باب بيجي منو ناس الأرياف. ما بنخترع قرى
@@ -376,6 +388,12 @@ func _work() -> bool:
 				_job[2] = _join_yard(_job[2], _job[6] == "in")
 				if _job[2].is_empty(): return true
 			_job[0] = 3
+		5: haul.finish(_job)                # عربية مانجو داخلة الجنينة (MangoHaul): الدرب بعد الشحن
+		4:                                  # وبعدو خط السواقة
+			var l := haul.line(_job)
+			if l.is_empty(): return true
+			_job[2] = l
+			_job[0] = 3
 		3:
 			var kd: String = _job[5]
 			if kd == "ambulance":
@@ -395,13 +413,14 @@ func _work() -> bool:
 					if not hid: _drop(amb); return true
 					amb.v = 6.0; amb.siren = true
 				return true
-			var b: TrafficBike = TrafficBike.new(_rng.randi()) if kd == "moto" else (TrafficCamel.new(_rng.randi()) if kd == "camel" else TrafficCar.new(_rng.randi(), kd))
+			var b: TrafficBike = TrafficBike.new(_rng.randi()) if kd == "moto" else (TrafficCamel.new(_rng.randi()) if kd == "camel" else TrafficCar.new(_rng.randi(), kd, _job[6]["load"] if _job.size() > 6 else -1.0))
 			b.cls = "truck" if kd in ["lorry", "daffar"] else ("car" if kd in CARS else kd)
 			b.set_line(_job[2][0], _job[2][1], _job[2][2], 1.0)
+			if _job.size() > 6 and not haul.dress(b, _job[6], _job[4]): b.free(); return true
 			var bad := b.length() < 80.0 or bikes.any(func(o: TrafficBike) -> bool: return o.flat().distance_to(b.flat()) < 6.0 + (o.half_len + b.half_len) * 1.5)
 			if not _job[4]: for m: float in [0.0, 1.0, 2.5, 4.0, 9.0]: bad = bad or _seen2(b.point(m))      # ما يطلع قدام عينك
 			if bad: b.free(); return true
-			b.v = b.top[0] * 0.8
+			if b.stop_at == INF or not _job[4]: b.v = b.top[0] * 0.8
 			add_child(b)
 			bikes.append(b)
 			return true
@@ -410,7 +429,6 @@ func _work() -> bool:
 ## نقاط الشبكة ← خط سواقة: تقاطعات مظبوطة، مسار اليمين، ولفّات مدوّرة. [الخط، نص العرض، السرعة]
 func drive_line(ids: PackedInt64Array, speeds: Dictionary = TrafficBike.TOP, lap := 0.45, lane_max := 1.7, rounding := ROUND) -> Array:
 	var star := graph.star
-	var roads: Array = WorldData.roads
 	var pts := PackedVector2Array()
 	var rd := PackedInt32Array()
 	# البداية والنهاية على شارع واحد، مش على ركن (الركن بيقطع الحيطة)
@@ -431,7 +449,13 @@ func drive_line(ids: PackedInt64Array, speeds: Dictionary = TrafficBike.TOP, lap
 					pts.append(x); rd.append(rd[rd.size() - 1])
 					if (p - (x as Vector2)).dot(d2) < 0.5 or p.distance_to(x) < 5.0: continue
 		if pts.is_empty() or pts[pts.size() - 1].distance_to(p) > 5.0: pts.append(p); rd.append(r)
+	return lane_line(pts, rd, speeds, lap, lane_max, rounding)
+
+## نص الشارع ← خط سواقة. rd: رقم الشارع لكل نقطة، و-1 = درب جنينة (MangoHaul.TRACK)
+func lane_line(pts: PackedVector2Array, rd: PackedInt32Array, speeds: Dictionary, lap: float, lane_max: float, rounding: float) -> Array:
 	if pts.size() < 3: return []
+	var roads: Array = WorldData.roads
+	if rd.has(-1): roads = roads.duplicate(); roads.append(MangoHaul.TRACK)      # roads[-1]
 	# مسار اليمين
 	var lane := PackedVector2Array()
 	var lr := PackedInt32Array()
@@ -477,6 +501,7 @@ func _seen2(p: Vector2) -> bool: return seen(Vector3(p.x, WorldData.get_height(p
 
 func _spawn(anywhere: bool, cls := "moto") -> void:
 	_job = []
+	if haul and haul.spawn(anywhere, cls): return
 	var kd := cls
 	if cls == "truck": kd = "lorry" if _rng.randf() < 0.45 else "daffar"
 	elif cls == "car": kd = CARS[_rng.randi() % CARS.size()]
@@ -526,6 +551,7 @@ func _manage(c: Vector2, dt: float) -> void:
 		if extra[b.cls] > 0: b.leaving = true
 		if b.leaving: extra[b.cls] -= 1
 		var gone := d > 120.0 and b.forward().dot(b.flat() - c) > 0.0      # فات وماشي بعيد: مكانو لواحد جاي
+		if b.busy and d < 170.0: b.unseen = 0.0; continue      # بتتشحن
 		if not (b.leaving or gone or b.left() < 1.0 or b.waiting > 12.0): b.unseen = 0.0; continue
 		b.unseen = 0.0 if d < 40.0 or seen(b.position) else b.unseen + dt
 		if b.unseen > (6.0 if gone else 1.5): _drop(b)
@@ -694,7 +720,7 @@ func _look(b: TrafficBike, things: Array) -> void:
 		# بنفوت منو؟ بالشمال أو باليمين، جوه الشارع بس
 		# السريعين ما بيفوتوا من بعض (كل واحد في صفو)، إلا الواقف من زمان. الجمل والكارو بيتفات منهم
 		var force := o == null and t.size() < 6             # اللاعب والقطيع: يفوتهم حتى لو ضيّق
-		var may := o == null or o.left() < 1.0 or o.waiting > 3.0 or (o.slow and not b.slow) or b.siren
+		var may := o == null or o.left() < 1.0 or o.busy or o.waiting > 3.0 or (o.slow and not b.slow) or b.siren
 		if may and ahead < nearest and vel.dot(f) < b.pass_under:
 			if absf(base) < need + 0.15:
 				nearest = ahead

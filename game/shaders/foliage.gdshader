@@ -22,6 +22,7 @@ uniform float s_dry = 0.0;
 uniform float s_size = 0.0;
 uniform float s_drop = 0.0;
 uniform vec3 bare_at = vec3(0.0);
+uniform float near_cut = 0.0;      // شجر الجناين: الورق الأقرب من كده في وش الكاميرا بيختفي (منقّط) عشان اللاعب يبان
 global uniform float w_green;
 global uniform float w_wet;
 global uniform vec3 w_eye;
@@ -55,6 +56,12 @@ void vertex() {
 
 void fragment() {
 	vec3 col;
+	if (near_cut > 0.0 && -VERTEX.z < near_cut) {
+		float side = length(VERTEX.xy) / max(-VERTEX.z, 0.01);
+		float cut = mix(near_cut, near_cut * 0.45, smoothstep(0.25, 0.75, side));
+		float dots = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+		if (-VERTEX.z < cut * mix(0.75, 1.0, dots)) discard;
+	}
 	if (UV.x < -0.5) {
 		vec3 bk = mix(COLOR.rgb, vec3(dot(COLOR.rgb, vec3(0.3, 0.59, 0.11))), 0.30);
 		col = bk * sqrt(bk) * texture(bark_tex, vec2(-UV.x, UV.y)).r * 1.9 * bark_gain;

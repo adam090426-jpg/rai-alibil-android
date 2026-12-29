@@ -44,6 +44,7 @@ var rest: RestPanel
 var life: Living            # القروش والمعيشة (main.gd بيوصّلها)
 var life_panel: LifePanel
 var talk_panel: TalkPanel
+var call_btn: RoundBtn     # تاجر بيتصل (core/mango_trade.gd)
 var wallet_btn: RoundBtn   # المحفظة والإبل
 var stats: Control         # القروش والساعة والفصل وعدد الإبل، فوق يمين (رسم بس)
 var needs: Control         # الأكل والموية والراحة، تحت الخريطة
@@ -192,6 +193,9 @@ func _ready() -> void:
 	view_btn = _button("جوه" if touch else "V", "view", 62)
 	view_btn.visible = false
 	view_btn.pressed.connect(next_view)
+	call_btn = _button("المكالمة", "bell", 62)
+	call_btn.visible = false
+	call_btn.pressed.connect(open_call)
 	_layout()
 	coach = Coach.new(self)
 	root.add_child(coach.ring()); root.add_child(coach)
@@ -232,7 +236,7 @@ func _layout() -> void:
 	_anchor(stats, 1.0, 0.0, Rect2(-SAFE_X - 260, SAFE_Y, 260, 112))
 	if set_btn:
 		var i := 0
-		for b: RoundBtn in [set_btn, time_btn, wallet_btn, view_btn]:
+		for b: RoundBtn in [set_btn, time_btn, wallet_btn, view_btn, call_btn]:
 			_anchor(b, 1.0, 0.0, Rect2(-SAFE_X - 62 - i * 74, SAFE_Y + 116, 62, 62)); i += 1
 	_anchor(needs, 0.0, 0.0, Rect2(SAFE_X, SAFE_Y + MAP_S + 8, MAP_S, 30))
 	_anchor(fps_lbl, 0.0, 0.0, Rect2(SAFE_X, SAFE_Y + MAP_S + 38, MAP_S, 18))
@@ -345,6 +349,20 @@ func open_life(st: Dictionary) -> void:
 	life_panel.life = life
 	life_panel.open(st)
 
+## مكالمة تاجر مانجو: رنة، وزرار بيفضل لحدي ما ترد أو العرض ينتهي
+var _ring: AudioStreamPlayer
+func ring(t: String) -> void:
+	if _ring == null:
+		_ring = AudioStreamPlayer.new()
+		_ring.stream = load("res://assets/sounds/ring.wav"); _ring.volume_db = -9.0
+		add_child(_ring)
+	_ring.play()
+	Haptic.turn()
+	_say(t)
+
+func open_call() -> void:
+	if not MangoTrade.calls().is_empty(): open_life({"kind": "call", "name": "التلفون"})
+
 ## الكلام مع شخصية معروفة (data/people.json)
 func open_talk(id: String) -> void:
 	let_go()
@@ -448,7 +466,7 @@ func open_map() -> void:
 	let_go()
 	map_mode = 1
 	joy = Vector2.ZERO; joy_id = -1; look_ids.clear(); btn_ids.clear()      # نفك أي إصبع ماسك
-	for b: RoundBtn in [jump_btn, mount_btn, act_btn, set_btn, time_btn, wallet_btn, view_btn]: b.held = false
+	for b: RoundBtn in [jump_btn, mount_btn, act_btn, set_btn, time_btn, wallet_btn, view_btn, call_btn]: b.held = false
 	big.open()
 	_fit_map()
 
@@ -479,7 +497,7 @@ func _joy_rest() -> Vector2:
 func _hit(p: Vector2) -> Control:
 	var best: Control = null
 	var bd := 1e9
-	for b: Control in moto_hud.buttons + [mount_btn, act_btn, jump_btn, run_btn, set_btn, time_btn, wallet_btn, view_btn, stuck.btn]:
+	for b: Control in moto_hud.buttons + [mount_btn, act_btn, jump_btn, run_btn, set_btn, time_btn, wallet_btn, view_btn, call_btn, stuck.btn]:
 		if not b.is_visible_in_tree() or not b.get_global_rect().grow(6).has_point(p): continue
 		var d := b.get_global_rect().get_center().distance_to(p) / b.size.x      # بين زرارين: الأقرب
 		if d < bd: bd = d; best = b
@@ -535,6 +553,8 @@ func _press(c: Control, down: bool) -> void:
 		if not down: open_settings()      # لما الإصبع يترفع، عشان نفس اللمسة ما تضغط زرار في اللوحة
 	elif c == stuck.btn:
 		if not down: stuck.go()
+	elif c == call_btn:
+		if not down: open_call()
 	elif c == view_btn:
 		if not down: next_view()
 	elif c == time_btn:
@@ -902,6 +922,7 @@ func _map_names(on: Control, view: Rect2, ppm: float) -> void:
 			for f in W.sports_fields: lab.call(f["name"], f["x"], f["z"], 14)
 			for f in W.facilities:
 				if ppm >= 0.3 or f["kind"] in ["health", "livestock", "hq", "police", "prison", "base"]: lab.call(f["name"], f["x"], f["z"], 13)
+		if ppm >= 0.15: lab.call(MangoTrade.SHADE_NAME, MangoTrade.SHADE.x, MangoTrade.SHADE.y + 26.0 / ppm, 14)
 		if not W.market.is_empty() and ppm >= 0.15: lab.call(W.market["name"], W.market["x"], W.market["z"], 14)
 	else:
 		for s in W.settle: lab.call(s["name"], s["x"], float(s["z"]) - 6 / maxf(ppm, 0.01), 13)
@@ -1051,6 +1072,7 @@ func _process(dt: float) -> void:
 		var key := "%s%s%d%d" % [WorldClock.clock_text(), WorldClock.date_text(), life.money() if life else 0, player.herd.player_camels()]
 		if key != _stats_key: _stats_key = key; stats.queue_redraw()
 		needs.queue_redraw()
+		call_btn.visible = map_mode == 0 and not MangoTrade.calls().is_empty()
 		map_marks.tick()
 		var hk := hash(Array(_herd_dots()).map(func(p: Vector2) -> Vector2: return p.round()))
 		if hk != _herd_key: _herd_key = hk; map_herd.queue_redraw()

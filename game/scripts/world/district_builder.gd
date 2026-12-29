@@ -11,11 +11,11 @@ extends RefCounted
 
 const KEYS := ["wall", "pillar", "fence", "gate", "body", "zinc", "thatch", "tukul", "rakuba", "frontM", "frontS", "post",
 	"neem", "mango", "heglig", "acaciaA", "doumA", "deleib", "zir", "angareb", "bench", "shops", "shopPair", "shopDoor", "shopOpen", "kiosk", "clothes",
-	"goodsA", "goodsB", "sacks", "stallRoof", "stallPosts", "tank", "well", "mosque", "pole",
+	"goodsA", "goodsB", "meat", "veg", "heap", "sacks", "stallRoof", "stallPosts", "tank", "well", "mosque", "pole",
 	"hall", "gateBars", "window", "flag", "minaret", "dome", "trough", "stick", "bales", "cottonHeap", "yardGoat",
 	"manStand", "manSit", "womanStand", "womanSit", "boyStand", "boySit", "girlStand", "girlSit", "shirtStand", "shirtSit", "capStand", "coatStand"]
-const NO_SHADOW := ["pillar", "gateBars", "window", "flag", "pole", "shopDoor", "shopOpen", "gate", "zir", "angareb", "bench", "stallPosts", "frontM", "frontS", "goodsA", "goodsB", "post"]
-const SMALL := ["zir", "angareb", "bench", "goodsA", "goodsB", "yardGoat"]          # تفاصيل ما بتتشاف من بعيد
+const NO_SHADOW := ["pillar", "gateBars", "window", "flag", "pole", "shopDoor", "shopOpen", "gate", "zir", "angareb", "bench", "stallPosts", "frontM", "frontS", "goodsA", "goodsB", "meat", "veg", "post"]
+const SMALL := ["zir", "angareb", "bench", "goodsA", "goodsB", "meat", "veg", "heap", "yardGoat"]          # تفاصيل ما بتتشاف من بعيد
 const DETAIL := ["shopDoor", "shopOpen", "frontM", "frontS", "post", "gate", "pillar", "gateBars", "window"]    # أبواب وشبابيك وعيدان: أبعد شوية
 const HEAVY := ["neem", "mango", "tukul", "thatch", "fence", "wall"]
 const STALL_COLS := ["8f9aa0", "a8a08c", "c4b088", "7fa3b8", "b8aa8c", "9a8f78", "6f93a8", "e0d6c0", "b0704a"]
@@ -94,7 +94,8 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 	var idx: Array = W.plot_tiles.get(k, [])
 	var has_market: bool = not W.market.is_empty() and W.tile_key(float(W.market["x"]), float(W.market["z"])) == k
 	var fac: Array = facility.in_tile(k)
-	if idx.is_empty() and not has_market and fac.is_empty(): return
+	var rows := MarketRows.in_tile(k)
+	if idx.is_empty() and not has_market and fac.is_empty() and rows.is_empty(): return
 	var t0 := Time.get_ticks_usec()
 	var lamps: Array[float] = []
 	_lamps = lamps
@@ -123,6 +124,7 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 	for f: Dictionary in fac:
 		facility.build(f, L, col_on, node)
 		facility.sign_board(f, node)
+	for r: Dictionary in rows: MarketRows.build(self, r, L, col_on)
 	_poles(k, L, col_on)
 	for key: String in L:
 		L[key].build(node)

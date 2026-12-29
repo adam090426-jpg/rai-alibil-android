@@ -307,22 +307,30 @@ static func _stuff_walls(D: DistrictBuilder, rank: int, hw: float, hd: float) ->
 
 ## لوحة «للبيع» على السور من برّه
 static func _sign(h: Dictionary, root: Node3D, x: float, z: float) -> void:
-	var s := Node3D.new()
+	var s := board("للبيع", h["name"])
 	s.position = Vector3(x, 1.45, z)
 	s.set_meta("home", h["id"])
 	s.add_to_group(Homes.GROUP)
 	s.visible = not Homes.owned(h["id"])
 	root.add_child(s)
+
+## اللوحة نفسها. legs = واقفة على عمودين، ومكتوبة من الناحيتين (لوحات الجناين: core/groves.gd)
+static func board(title: String, sub: String, legs := false) -> Node3D:
+	var s := Node3D.new()
 	var k := MeshKit.new(5)
+	if legs: for x: float in [-0.95, 0.95]: k.box(Vector3(0.09, 2.3, 0.045), Color("6b4a2c"), MeshKit.T(Vector3(x, -0.62, 0)))
 	k.box(Vector3(2.1, 1.0, 0.05), Color("f0ead8"))
 	k.box(Vector3(2.2, 0.08, 0.07), Color("a8402c"), MeshKit.T(Vector3(0, 0.5, 0))); k.box(Vector3(2.2, 0.08, 0.07), Color("a8402c"), MeshKit.T(Vector3(0, -0.5, 0)))
 	var mi := MeshInstance3D.new()
 	mi.mesh = k.commit(); mi.material_override = Looks.surface(); mi.visibility_range_end = 140.0
 	s.add_child(mi)
-	for q: Array in [["للبيع", 0.16, 0.0065, "a8402c"], [h["name"], -0.24, 0.0033, "3a2c20"]]:
-		var lb := Label3D.new()
-		lb.text = q[0]; lb.font = WorldBuilder.ui_font(); lb.font_size = 72; lb.pixel_size = q[2]
-		lb.modulate = Color(q[3]); lb.outline_size = 0; lb.shaded = true; lb.double_sided = false
-		lb.position = Vector3(0, q[1], 0.035)
-		lb.visibility_range_end = 70.0
-		s.add_child(lb)
+	for back: bool in ([false, true] if legs else [false]):
+		for q: Array in [[title, 0.16, 0.0065 if title.length() < 8 else (0.0058 if legs else 0.0048), "6e1408" if legs else "a8402c"], [sub, -0.24, 0.0033, "2a1c12" if legs else "3a2c20"]]:
+			var lb := Label3D.new()
+			lb.text = q[0]; lb.font = WorldBuilder.ui_font(); lb.font_size = 72; lb.pixel_size = q[2]
+			lb.modulate = Color(q[3]); lb.outline_size = 5 if legs else 0; lb.outline_modulate = Color(q[3]); lb.shaded = true; lb.double_sided = false
+			lb.position = Vector3(0, q[1], -0.035 if back else 0.035)
+			if back: lb.rotation.y = PI
+			lb.visibility_range_end = 70.0
+			s.add_child(lb)
+	return s

@@ -76,5 +76,11 @@ static func pin(c: CanvasItem, at: Vector2, k := 1.0, col := GOLD) -> void:
 	c.draw_circle(o, 10.5 * k, col)
 	c.draw_circle(o, 4.5 * k, CLAY)
 
+## 48600 ← 48,600
+static func num(n: int) -> String:
+	var t := str(absi(n))
+	for i in range(t.length() - 3, 0, -3): t = t.insert(i, ",")
+	return ("-" if n < 0 else "") + t
+
 static func dist(m: float) -> String:
 	return "%d م" % (roundi(m / 5.0) * 5) if m < 1000.0 else "%.1f كم" % (m / 1000.0)

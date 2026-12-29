@@ -2,7 +2,8 @@ class_name Loads
 extends RefCounted
 ## الأمانات (شوال، كرتونة، لفّة) وزينة السرج والجرس: مجسمات صغيرة بالكود، وكل واحد بيتعمل مرة واحدة.
 
-const CAR_ONLY := ["drum", "kids", "patient"]      # بيمشو بالعربية بس
+const CAR_ONLY := ["drum", "kids", "patient", "riders1", "riders2", "riders3", "riders4"]      # بيمشو بالعربية بس
+const CREW := ["manSit", "womanSit", "shirtSit", "manSit"]
 static var _m := {}
 
 ## نوع الشكل من اسم الأمانة
@@ -12,6 +13,7 @@ static func kind_of(what: String) -> String:
 	if what.begins_with("برميل"): return "drum"
 	if what == "أولاد": return "kids"
 	if what == "عيان": return "patient"
+	if what.begins_with("ركاب "): return "riders" + what.right(1)
 	return "roll"
 
 static func node(kind: String) -> MeshInstance3D:
@@ -45,6 +47,26 @@ static func riders(kind: String, at: Array) -> MultiMeshInstance3D:
 	n.material_override = People.mat()
 	n.visibility_range_end = 90.0
 	return n
+
+## ناس بأشكال مختلفة مع بعض (شكل لكل واحد): أمر رسم لكل شكل
+static func crew(keys: Array, at: Array) -> Node3D:
+	var root := Node3D.new()
+	for key: String in ["manStand", "womanStand", "shirtStand", "manSit", "womanSit", "shirtSit"]:
+		var mine := range(keys.size()).filter(func(i: int) -> bool: return keys[i] == key)
+		if mine.is_empty(): continue
+		var n := MultiMeshInstance3D.new()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
+		mm.mesh = People.mesh(key)
+		mm.instance_count = mine.size()
+		for j in mine.size():
+			mm.set_instance_transform(j, at[mine[j]])
+			mm.set_instance_color(j, People.paint(Color({"m": ["f1ede4", "c9d6dd"], "w": ["3f7fa8", "d98a2b"], "s": ["8fa8b8", "c9bda6"]}[key[0]][j % 2]), People.GUARD))
+		n.multimesh = mm
+		n.material_override = People.mat()
+		n.visibility_range_end = 130.0
+		root.add_child(n)
+	return root
 
 static func _drum(k: MeshKit) -> void:
 	for i in 3:

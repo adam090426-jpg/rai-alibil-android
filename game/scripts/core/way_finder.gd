@@ -16,6 +16,7 @@ const OUT := 1.8                       # بنقيف قدام الباب بالق
 const MARKET := 90000
 const FACILITY := 100000
 const FIELD := 200000
+const ROW := 300000                    # صفوف توسعة السوق: الدرب بيلف عليها
 
 var star := AStar2D.new()
 var road_of := PackedInt32Array()
@@ -221,7 +222,7 @@ static func rect(id: int) -> Array:
 	if id < MARKET:
 		var o := id * 6
 		return [W.plots[o], W.plots[o + 1], W.plots[o + 2] * 0.5, W.plots[o + 3] * 0.5, cos(W.plots[o + 4]), sin(W.plots[o + 4])]
-	var f: Dictionary = W.market if id == MARKET else (W.sports_fields[id - FIELD] if id >= FIELD else W.facilities[id - FACILITY])
+	var f: Dictionary = W.market if id == MARKET else W.market_rows[id - ROW] if id >= ROW else (W.sports_fields[id - FIELD] if id >= FIELD else W.facilities[id - FACILITY])
 	return [float(f["x"]), float(f["z"]), float(f["w"]) * 0.5, float(f["d"]) * 0.5, cos(float(f["ry"])), sin(float(f["ry"]))]
 static func _local(r: Array, p: Vector2) -> Vector2:
 	var d := p - Vector2(r[0], r[1])
@@ -247,6 +248,7 @@ static func _bigs() -> Array:
 		var l := []
 		for i in WorldData.facilities.size(): l.append(FACILITY + i)
 		for i in WorldData.sports_fields.size(): l.append(FIELD + i)
+		for i in WorldData.market_rows.size(): l.append(ROW + i)
 		var out := l.map(func(id: int) -> Array: var r := rect(id); return [id, r[0], r[1], Vector2(r[2], r[3]).length() + 2.0])
 		_big = out
 	return _big
@@ -274,7 +276,8 @@ static func gates(id: int) -> Array:
 		var to := _world(r, Vector2(x, z) + n * OUT)
 		for o: float in [1.2, 0.7]: if yard(to) >= 0: to = _world(r, Vector2(x, z) + n * o)      # ركن حوش الجار داخل قدام الباب
 		out.append([to, _world(r, Vector2(x, z) - n * OUT)])
-	if id >= FIELD:
+	if id >= ROW: add.call(0.0, hd + 1.5, Vector2(0, 1)); add.call(0.0, -hd - 1.5, Vector2(0, -1))
+	elif id >= FIELD:
 		add.call(StadiumBuilder.GATE_X, -hd, Vector2(0, -1)); add.call(hw, StadiumBuilder.GATE_Z, Vector2(1, 0))
 	elif id >= FACILITY:
 		var g := FacilityBuilder.GATE_W

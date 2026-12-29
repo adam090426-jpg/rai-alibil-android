@@ -578,6 +578,41 @@ static func goods(kind: String) -> ArrayMesh:
 		for i in 2: k.box(Vector3(0.5, 0.3, 0.36), c("a98456"), MeshKit.T(Vector3(-0.45 + i * 0.8, 0.2, -0.42), Vector3(0, i * 0.3, 0)))
 	return k.commit()
 
+## الجزارة: قطع لحم معلّقة على عارضة فوق تربيزة الفرشة (stall_posts)، وميزان وحتة لحم على التربيزة
+static func meat() -> ArrayMesh:
+	var k := MeshKit.new(43)
+	k.box(Vector3(3.2, 0.06, 0.06), c("5b4630"), MeshKit.T(Vector3(0, 1.98, 0.75)))
+	for i in 4:
+		var x := -1.15 + i * 0.72
+		var h: float = [0.62, 0.48, 0.7, 0.42][i]
+		k.box(Vector3(0.02, 0.16, 0.02), c("8a8a88"), MeshKit.T(Vector3(x, 1.88, 0.75)))
+		k.cyl(0.05, 0.15, h, 6, c(["8c2f2a", "a2433a", "7f2a26", "96382f"][i]), MeshKit.T(Vector3(x, 1.8 - h * 0.5, 0.75)), 0.05)
+		k.box(Vector3(0.05, h * 0.7, 0.07), c("e6d3bd"), MeshKit.T(Vector3(x + 0.1, 1.8 - h * 0.55, 0.78)))
+	k.box(Vector3(0.7, 0.14, 0.5), c("8f7350"), MeshKit.T(Vector3(-0.8, 0.77, 0.72)))
+	k.box(Vector3(0.36, 0.1, 0.24), c("96382f"), MeshKit.T(Vector3(-0.8, 0.89, 0.72)), 0.03)
+	k.box(Vector3(0.3, 0.2, 0.26), c("7f8f98"), MeshKit.T(Vector3(0.7, 0.8, 0.72)))
+	k.cyl(0.17, 0.12, 0.04, 8, c("c8ccca"), MeshKit.T(Vector3(0.7, 0.93, 0.72)))
+	return k.commit()
+
+## خضار وفاكهة على تربيزة الفرشة: طماطم وبصل وبامية وليمون، وبطيخ على الأرض
+static func veg() -> ArrayMesh:
+	var k := MeshKit.new(44)
+	var cols := ["c23b2a", "a8587a", "5f8a3a", "d9c23c"]
+	for i in 4:
+		var x := -1.02 + i * 0.68
+		k.box(Vector3(0.6, 0.12, 0.7), c("a98456"), MeshKit.T(Vector3(x, 0.76, 0.7)))
+		k.sphere(0.3, 7, 3, c(cols[i]), MeshKit.T(Vector3(x, 0.8, 0.7), Vector3.ZERO, Vector3(0.95, 0.75, 1.1)), 0.14, true)
+	for i in 3: k.sphere(0.2, 7, 4, c("3f6b34") if i != 1 else c("5d8a44"), MeshKit.T(Vector3(-0.5 + i * 0.44, 0.17, 1.38 + 0.1 * (i % 2)), Vector3.ZERO, Vector3(1.2, 0.95, 1)), 0.04)
+	return k.commit()
+
+## كوم محصول على مشمع. لون النسخة = لون الحبوب (عيش، سمسم، كركدي)، وجنبو كيلة
+static func grain_heap() -> ArrayMesh:
+	var k := MeshKit.new(45)
+	k.lathe([Vector2(1.0, 0.03), Vector2(0.86, 0.16), Vector2(0.55, 0.5), Vector2(0.26, 0.74), Vector2(0.0, 0.8)], 10, Color.WHITE, Transform3D.IDENTITY, 0.05)
+	_q(k, Vector3(-1.2, 0.03, 1.1), Vector3(-1.2, 0.03, -1.1), Vector3(1.2, 0.03, -1.1), Vector3(1.2, 0.03, 1.1), c("8a9aa4"))
+	k.cyl(0.16, 0.14, 0.2, 8, c("b9bdb8"), MeshKit.T(Vector3(0.85, 0.12, 0.75)))
+	return k.commit()
+
 ## رصّة شوالات (دخن، سمسم، صمغ)
 static func sacks() -> ArrayMesh:
 	var k := MeshKit.new(42)

@@ -19,7 +19,7 @@ func _ready() -> void:
 func _models() -> void:
 	var dir := ProjectSettings.globalize_path("res://").path_join("../art/vehicles/city/export")
 	for f in DirAccess.get_files_at(dir):
-		if not f.ends_with(".bin"): continue
+		if not f.ends_with(".bin") or not str(DebugShot.args.get("file", "")) in f: continue      # --file=mango: الجديدة بس
 		var d := FileAccess.get_file_as_bytes(dir.path_join(f)).to_float32_array()
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)

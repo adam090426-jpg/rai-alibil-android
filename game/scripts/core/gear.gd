@@ -68,7 +68,7 @@ func tick() -> void:
 	var k := "%s|%s|%s|%s|%s|%d" % [s["robe"], s["moto"], s["tassels"], s["bell"], cargo, pl.human.get_instance_id() + pl.fleet.size()]
 	if k == _key: return
 	_key = k
-	for v in pl.fleet: if v is Car: v.set_cargo(cargo)
+	for v in pl.fleet: if v is Car: v.set_cargo(cargo if life.errands.rides_in(v.kind) else "")
 	if cargo in Loads.CAR_ONLY: cargo = ""
 	pl.human.set_cloth(Color(item(s["robe"])["col"]) if s["robe"] != "" else Color.WHITE)
 	pl.moto.set_paint(MOTO_TEX.get(s["moto"], ""))

@@ -95,11 +95,12 @@ func _open(x: float, z: float) -> int:
 	var m := 1
 	if W.road_dist(x, z) < 12.0 or W.khor_dist(x, z) < 18.0 or W.in_hafir(x, z, 12.0) or W.in_town(x, z, 14.0) \
 		or W.near_settlement(x, z, 0.0) != null or W.field_at(x, z, 8.0) != null: m = 2
+	for e: Dictionary in W.planted: if (e["bb"] as Rect2).has_point(Vector2(x, z)): m = 2
 	return m
 
 func _ok(x: float, z: float) -> bool:
 	return W.road_dist(x, z) > 4.2 and W.khor_dist(x, z) > 7.0 and not W.in_hafir(x, z, 2.0) and not W.in_town(x, z, 1.0) \
-		and W.near_settlement(x, z, -10.0) == null and W.field_at(x, z, 1.0) == null
+		and W.near_settlement(x, z, -10.0) == null and W.field_at(x, z, 1.0) == null and W.orchard_grass(x, z)
 
 func _fill(q: Vector2i) -> void:
 	if _free.is_empty(): return

@@ -1,6 +1,6 @@
 // ناس بيمشوا (walkers.gd، والأشكال من بلندر: assets/people/walk_*.res). كل الحركة هنا: رجلين وركب ويدين وطرف الجلابية.
 // UV2.x = الحتة البتتحرك (WalkMesh) + وزنها، UV2.y = ارتفاع المفصل: كتف، ركبة، حوض (للجلابية)، وللراس بُعد الرقبة لقدام.
-// INSTANCE_CUSTOM: x = الخطوة (زاوية)، y = 1 ماشي، 0 واقف، -1 واقف وبيتكلم، z = بذرة، w = شايل شنو (1 كيس/قفة، 2 شنطة مدرسة) + السلام × 0.45
+// INSTANCE_CUSTOM: x = الخطوة (زاوية)، y = 1 ماشي، 0 واقف، -1 واقف وبيتكلم، -2 يدينو فوق بيلقّط (orchard_crew.gd)، z = بذرة، w = شايل شنو (1 كيس/قفة، 2 شنطة مدرسة، 3 قفة مانجو على الراس بس، 4 كرتونة على راس العتّال) + السلام × 0.45
 shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled;
 
@@ -43,7 +43,8 @@ void vertex() {
 	float seed = INSTANCE_CUSTOM.z;
 	float ph = INSTANCE_CUSTOM.x;
 	float am = max(INSTANCE_CUSTOM.y, 0.0);
-	float talk = max(-INSTANCE_CUSTOM.y, 0.0);
+	float pick = step(1.5, -INSTANCE_CUSTOM.y);
+	float talk = max(-INSTANCE_CUSTOM.y, 0.0) * (1.0 - pick);
 	int load = int(INSTANCE_CUSTOM.w + 0.5);
 	float wave = clamp((INSTANCE_CUSTOM.w - floor(INSTANCE_CUSTOM.w + 0.02)) / 0.45, 0.0, 1.0);      // رافع يدو يسلّم
 	float t = TIME + seed * 40.0;
@@ -60,6 +61,8 @@ void vertex() {
 	else tint = vec3(1.05, 1.0, 0.97) * (0.66 + fract(seed * 7.3) * 0.62);
 	if (tag == 5) tint = mix(vec3(0.72, 0.72, 0.70), vec3(0.04, 0.13, 0.36), step(0.5, fract(seed * 11.0)));
 	if (tag == 8) tint = mix(vec3(0.03, 0.045, 0.13), vec3(0.28, 0.04, 0.04), step(0.6, fract(seed * 3.1)));
+
+	if (tag == 6 && load == 3 && UV.y < 0.1875) tint = vec3(0.74, 0.38, 0.07);            // غطا القفة = لون المانجو
 
 	float left = sin(ph);
 	float down = 1.0;
@@ -81,10 +84,13 @@ void vertex() {
 		float a = s * 0.38 * am * (load == 1 && tag != 3 ? 0.35 : 1.0) + 0.05 * sin(t * 0.9);
 		if (tag == 4) a += talk * (0.75 + 0.3 * sin(t * 2.3) * smoothstep(-0.2, 0.5, sin(t * 0.6)));
 		if (tag == 3) a = mix(a, 2.35 + 0.16 * sin(t * 9.0), smoothstep(0.0, 1.0, wave));
+		a = mix(a, (tag == 3 ? 2.45 : 2.1) + 0.42 * sin(t * 1.3 + (tag == 3 ? 0.0 : 2.4)) + 0.10 * sin(t * 4.1), pick);
+		if (load == 4) a = (tag == 3 ? 2.62 : 2.55) + 0.03 * sin(t * 1.7);                     // ماسك الكرتونة فوق
 		turn(VERTEX, NORMAL, UV2.y, a * wt);
 		if (tag == 5 && load != 1) VERTEX = vec3(0.0);
-	} else if (tag == 6 && load != 1) VERTEX = vec3(0.0);
+	} else if (tag == 6 && load != 1 && load != 3) VERTEX = vec3(0.0);
 	else if (tag == 8 && load != 2) VERTEX = vec3(0.0);
+	else if (tag == 10 && load != 4) VERTEX = vec3(0.0);
 	else if (tag == 9) {
 		float a = (clamp(sin(t * 0.45) * 1.6, -1.0, 1.0) * 0.45 + sin(t * 1.1) * 0.05) * (1.0 - 0.55 * am) * wt;
 		float c = cos(a), s = sin(a);

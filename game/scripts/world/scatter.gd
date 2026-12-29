@@ -14,11 +14,12 @@ var nodes: Array[MultiMeshInstance3D] = []
 const HI_CHUNK := 50.0
 var hi: Mesh = null
 var hi_mat: Material = null
+var hi_k := 1.0              # نسبة من Quality.tree_lod() (شجر الجناين كتير: القريب المفصّل أقصر)
 
 ## نفس النوع بمقاس قطعة وبُعد تانيين (الأحياء والبلاطات)
 func like(chunk_size: float, max_distance: float, cast_shadow: bool) -> Scatter:
 	var s := Scatter.new(mesh, chunk_size, max_distance, cast_shadow, mat)
-	s.hi = hi; s.hi_mat = hi_mat
+	s.hi = hi; s.hi_mat = hi_mat; s.hi_k = hi_k
 	return s
 
 func _init(m: Mesh, chunk_size: float, max_distance: float, cast_shadow := false, material: Material = null) -> void:
@@ -47,7 +48,7 @@ func build(parent: Node3D) -> void:
 				var q := Vector2i(floori((p.x + WorldData.HALF) / HI_CHUNK), floori((p.z + WorldData.HALF) / HI_CHUNK))
 				if not near.has(q): near[q] = []
 				near[q].append(it)
-		_emit(parent, near, HI_CHUNK, hi, hi_mat, cast, minf(Quality.tree_lod(), max_dist), [])
+		_emit(parent, near, HI_CHUNK, hi, hi_mat, cast, minf(Quality.tree_lod() * hi_k, max_dist), [])
 	_emit(parent, cells, chunk, mesh, mat, cast and hi == null, max_dist, nodes)
 
 func _emit(parent: Node3D, from: Dictionary, chunk: float, mesh: Mesh, mat: Material, cast: bool, max_dist: float, nodes: Array) -> void:

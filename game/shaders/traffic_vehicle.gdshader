@@ -1,4 +1,5 @@
 // وسايل أبو جبيهة (كارو، ركشة، لوري، عربية…): لون النقط هو اللون (والضل مخبوز فيهو)، فما في صور.
+// UV2.x من 30 لـ 39: كراتين المانجو بترتيب الشحن، وload بيقول وصلنا وين (0 فاضية، 1 مليانة).
 // COLOR.a: 1 = لون النسخة. UV2.x: 1/2 عجل، 11..14 رجول الحمار فوق، 21..24 تحت الركبة. UV2.y: اللمعة، 2 نور، 3 استوب، 4 صفارة
 shader_type spatial;
 render_mode diffuse_lambert;
@@ -11,6 +12,7 @@ instance uniform float steer = 0.0;
 instance uniform float walk = 0.0;      // الحمار: 0 واقف، 1 ماشي
 instance uniform vec4 paint : source_color = vec4(1.0);
 instance uniform float siren = 0.0;
+instance uniform float load = 1.0;
 instance uniform vec4 drop = vec4(0.0);       // عربية اللاعب: كل عجلة طالعة/نازلة من الجسم (قدام شمال، قدام يمين، ورا شمال، ورا يمين)
 varying float hgt;
 varying vec3 wp;
@@ -25,7 +27,9 @@ void vertex() {
 	hgt = VERTEX.y;
 	wp = VERTEX;
 	float t = UV2.x;
-	if (t > 10.0) {
+	if (t > 29.5) {
+		if ((t - 30.0) / 9.0 >= load) VERTEX = vec3(0.0, 0.6, 0.0);      // لسه ما اتشحنت
+	} else if (t > 10.0) {
 		int leg = int(t + 0.5) % 10;
 		bool front = leg < 3;
 		float ph = spin * 2.0 + (leg == 3 ? 0.0 : leg == 1 ? 0.25 : leg == 4 ? 0.5 : 0.75) * 6.28319;

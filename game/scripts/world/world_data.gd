@@ -29,6 +29,8 @@ var max_z := 800.0
 var HALF := 800.0            # أكبر نص عرض (للفهرسة بس)
 var sectors: Dictionary      # world.json.sectors (tools/build_settlements.js)
 var town: Dictionary         # sectors.town_core — نقطة المدينة في OSM
+var market_rows: Array = []  # توسعة السوق: صفوف (world/market_rows.gd)، وأجزاؤها بأسمائها
+var market_parts: Array = []
 var market: Dictionary       # sectors.market_district (مستطيل: x z w d ry)
 var districts: Array = []    # الأحياء المفصّلة (rect + plots + lanes)
 var facilities: Array = []   # مدارس ومباني عامة (مستطيل x z w d ry + blocks) — FacilityBuilder
@@ -39,6 +41,7 @@ var settle: Array = []       # الحِلَل + الفرقان
 var jebels: Array = []       # فاضية لحدي ما يجي ارتفاع حقيقي (SRTM)
 var hafirs: Array = []       # الحفاير
 var fields: Array = []       # فاضية (المشاريع القديمة اتشالت)
+var planted: Array = []      # الجناين المزروعة: من orchards، ومعاها plan و tracks (OrchardBuilder)
 var orchards: Array = []     # [{name, poly: PackedVector2Array, bb: Rect2}]
 var res_polys: Array = []    # [{poly, bb, core}]
 # الحيشان: 6 أرقام لكل حوش = x z w d ry kind (local +z = جهة الباب/الشارع)
@@ -84,7 +87,7 @@ var n_dens: FastNoiseLite
 # ألوان الأرض (sRGB)
 const COL := {
 	"clay": Color("7d5c44"), "clay_dark": Color("5c4434"), "qoz": Color("a65a30"), "qoz_sand": Color("c98a50"),
-	"grass": Color("bfa255"), "green": Color("6c7b38"), "rock": Color("8d7d70"), "dust": Color("bca686"),
+	"grass": Color("bfa255"), "green": Color("6c7b38"), "rock": Color("8d7d70"), "dust": Color("bca686"), "litter": Color("97805f"),
 	"yard": Color("ad9e82"), "town": Color("9a8c72"), "mud": Color("6e523a"), "wet": Color("5f7a3a"),
 	"khor": Color("dcb880"), "field": Color("5a4030"),
 }
@@ -122,6 +125,8 @@ func load_data() -> void:
 	sectors = data.get("sectors", {})
 	town = sectors.get("town_core", {"name": "أبو جبيهة", "short": "أبو جبيهة", "x": 0.0, "z": 0.0})
 	market = sectors.get("market_district", {})
+	market_rows = market.get("more", {}).get("rows", [])
+	market_parts = market.get("more", {}).get("parts", [])
 	sports_fields = sectors.get("sports_fields", [])
 	facilities = sectors.get("facilities", [])
 	villages = sectors.get("villages", [])
@@ -136,6 +141,12 @@ func load_data() -> void:
 	for o in sectors.get("orchards", []):
 		var poly := _pts(o["polygon"])
 		orchards.append({"name": "جنينة", "poly": poly, "bb": _rect_of(poly)})
+		if o.has("plan"):
+			var e: Dictionary = orchards[-1]
+			e["id"] = o["id"]; e["plan"] = o["plan"]
+			e["tracks"] = (o["plan"]["tracks"] as Array).map(func(l: Array) -> PackedVector2Array: return _pts(l))
+			_orchard_cells(e)
+			planted.append(e)
 	n_base = _mk(11, 0.0022, 4); n_dune = _mk(12, 0.02, 3); n_rock = _mk(13, 0.04, 3)
 	n_clay = _mk(14, 0.006, 3); n_qoz = _mk(15, 0.003, 3); n_qoz2 = _mk(16, 0.01, 2)
 	n_grass = _mk(17, 0.012, 3); n_green = _mk(18, 0.02, 2); n_dens = _mk(19, 0.006, 3)
@@ -272,7 +283,7 @@ func _load_plots() -> void:
 	lists += villages.map(func(v): return v.get("plots", []))          # بيوت القرى آخر حاجة، برضو عشان الأرقام
 	for l in lists: n += l.size()
 	var has_m := not market.is_empty()
-	plots.resize((n + (1 if has_m else 0)) * 6)
+	plots.resize((n + (1 + market_rows.size() if has_m else 0)) * 6)
 	# الأوض الحقيقية (بصمات المباني) لكل حوش: [باب_x, نمط المنطقة, lx, lz, w, d, ...]
 	var room_lists: Array = districts.map(func(d): return d.get("rooms", [])) + districts.map(func(d): return d.get("infill_rooms", []))
 	room_lists += villages.map(func(v): return v.get("rooms", []))
@@ -290,6 +301,10 @@ func _load_plots() -> void:
 	if has_m:
 		var m := [market["x"], market["z"], market["w"], market["d"], market["ry"], -1]
 		for k in 6: plots[i * 6 + k] = float(m[k])
+		for r: Dictionary in market_rows:                  # صفوف التوسعة بعدو: أرضها مستوية وبتبان في الخريطة، وما حيشان
+			i += 1
+			var one := [r["x"], r["z"], r["w"], r["d"], r["ry"], -1]
+			for k in 6: plots[i * 6 + k] = float(one[k])
 	var total := plots.size() / 6
 	plot_h0.resize(total)
 	for j in total:
@@ -340,7 +355,14 @@ func in_town(x: float, z: float, pad := 0.0) -> bool:
 		if rect_sd(x, z, d["rect"]) < pad: return true
 	for f in flats_near(x, z):
 		if rect_sd(x, z, f) < pad + 2.0: return true
+	if market_part(x, z, pad + 1.0): return true
 	return village_at(x, z) != null and plot_at(x, z).z < pad
+
+## جوه جزو من توسعة السوق؟
+func market_part(x: float, z: float, pad := 0.0) -> bool:
+	if market_parts.is_empty() or absf(x - market["x"]) > 260.0 or absf(z - market["z"]) > 260.0: return false
+	for p: Dictionary in market_parts: if rect_sd(x, z, p) < pad: return true
+	return false
 
 ## القرية العندها بيوت حقيقية والنقطة دي في حدودها
 func village_at(x: float, z: float) -> Variant:
@@ -542,6 +564,58 @@ func hafir_at(x: float, z: float, pad: float) -> Variant:
 		if Vector2(x - h["x"], z - h["z"]).length() < float(h["r"]) + pad: return h
 	return null
 
+## الجنينة المزروعة في النقطة دي (أو null). بيتندا من خيوط الأرض: قراية بس
+func orchard_at(x: float, z: float) -> Variant:
+	var c := Vector2i(floori(x / OC), floori(z / OC))
+	for e: Dictionary in planted:
+		var s: int = (e["in"] as Dictionary).get(c, 0)
+		if s == 1 or (s == 2 and Geometry2D.is_point_in_polygon(Vector2(x, z), e["poly"])): return e
+	return null
+## الجنينة الكبيرة حدودها ودروبها كتيرة، والسؤال بيتكرر لكل نقطة أرض: بنجهّز مربعات (OC متر) مرة واحدة.
+## in: 1 كلو جوه، 2 الحد قاطعو (نحسب بالظبط)، ما موجود = برّه. near: قطع الدروب الأقرب من TRACK_FAR للمربع
+const OC := 64.0
+const TRACK_FAR := 16.0
+func _orchard_cells(e: Dictionary) -> void:
+	var inside := {}
+	var near := {}
+	var poly: PackedVector2Array = e["poly"]
+	for i in poly.size():
+		for c in _cells_by(poly[i], poly[(i + 1) % poly.size()], 0.5): inside[c] = 2
+	var bb: Rect2 = e["bb"]
+	for i in range(floori(bb.position.x / OC), floori(bb.end.x / OC) + 1):
+		for j in range(floori(bb.position.y / OC), floori(bb.end.y / OC) + 1):
+			var c := Vector2i(i, j)
+			if not inside.has(c) and Geometry2D.is_point_in_polygon((Vector2(c) + Vector2(0.5, 0.5)) * OC, poly): inside[c] = 1
+	for l: PackedVector2Array in e["tracks"]:
+		for i in l.size() - 1:
+			for c in _cells_by(l[i], l[i + 1], TRACK_FAR):
+				if not near.has(c): near[c] = PackedVector2Array()
+				near[c].append(l[i]); near[c].append(l[i + 1])
+	e["in"] = inside
+	e["near"] = near
+## كل المربعات القريبة من القطعة a-b بمسافة pad (زيادة شوية ما بتضر)
+func _cells_by(a: Vector2, b: Vector2, pad: float) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var r := Rect2(a, Vector2.ZERO).expand(b).grow(pad)
+	for i in range(floori(r.position.x / OC), floori(r.end.x / OC) + 1):
+		for j in range(floori(r.position.y / OC), floori(r.end.y / OC) + 1):
+			if seg_dist((Vector2(i, j) + Vector2(0.5, 0.5)) * OC, a, b) <= OC * 0.7072 + pad: out.append(Vector2i(i, j))
+	return out
+## كثافة الشجر: 0 فسحة، 1 مليان
+func orchard_fill(x: float, z: float) -> float: return ss(0.30, 0.46, f01(n_grass, x + 900.0, z - 400.0))
+## العشب بينبت هنا؟ جوه الجنينة: في الفسحات بس، وما في نص الدرب
+func orchard_grass(x: float, z: float) -> bool:
+	var e: Variant = orchard_at(x, z)
+	return e == null or (orchard_fill(x, z) < 0.35 and orchard_track(e, x, z) > 2.6)
+## البعد من نص أقرب درب جوه الجنينة (أبعد من TRACK_FAR: رقم كبير وخلاص)
+func orchard_track(e: Dictionary, x: float, z: float) -> float:
+	var p := Vector2(x, z)
+	var d := 1e9
+	var l: Variant = (e["near"] as Dictionary).get(Vector2i(floori(x / OC), floori(z / OC)))
+	if l == null: return d
+	for i in range(0, l.size(), 2): d = minf(d, seg_dist(p, l[i], l[i + 1]))
+	return d
+
 func in_poly_list(list: Array, x: float, z: float) -> Variant:
 	var p := Vector2(x, z)
 	for e in list:
@@ -734,6 +808,12 @@ func color_core(x: float, z: float, rd: float, kd: float, out: Array = _mask) ->
 			last_mask.x *= 1.0 - ss(8.0, 0.0, sd)
 	o = o.lerp(COL["dust"], ss(10.0, 4.0, rd) * 0.5)
 	if field_at(x, z, 4.0) != null: o = o.lerp(COL["field"], 0.75)
+	var orc: Variant = orchard_at(x, z)
+	if orc != null:            # ورق ناشف تحت المانجو، والدرب تراب مدقوق
+		var fl := orchard_fill(x, z)
+		var tk := ss(4.2, 1.8, orchard_track(orc, x, z))
+		o = o.lerp(COL["litter"], 0.25 + 0.45 * fl).lerp(COL["dust"], tk * 0.85)
+		last_mask.x *= (1.0 - 0.9 * fl) * (1.0 - tk)
 	if kd < 34.0:
 		o = o.lerp(COL["green"], ss(34.0, 16.0, kd) * 0.45)
 		o = o.lerp(COL["khor"], ss(13.0, 7.0, kd))
@@ -768,7 +848,9 @@ static func _hash(i: int, j: int) -> float:
 
 # ------------------------------------------------------------------ أسماء الأماكن
 func place_name(x: float, z: float) -> String:
+	if MangoTrade.at_shade(Vector2(x, z)): return MangoTrade.SHADE_NAME
 	if not market.is_empty() and rect_sd(x, z, market) < 6.0: return market["name"]
+	for p: Dictionary in market_parts: if rect_sd(x, z, p) < 3.0: return p["name"]
 	for f in flats_near(x, z):
 		if rect_sd(x, z, f) < 6.0: return f["name"]
 	for d in districts_near(x, z):
@@ -781,7 +863,10 @@ func place_name(x: float, z: float) -> String:
 	if hf != null: return hf["name"]
 	var rp = in_poly_list(res_polys, x, z)
 	if rp != null: return town["name"] if rp["core"] else "أطراف " + str(town["short"])
-	if in_poly_list(orchards, x, z) != null: return "الجناين"
+	if in_poly_list(orchards, x, z) != null:
+		var own := OrchardOwners.at(x, z)
+		if not own.is_empty() and Groves.owned(own["id"]): return Groves.title(own["id"])
+		return own["name"] if not own.is_empty() else "الجناين"
 	for j in jebels:
 		if Vector2(x - j["x"], z - j["z"]).length() < float(j["r"]): return j["name"]
 	var f = field_at(x, z)

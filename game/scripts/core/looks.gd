@@ -36,7 +36,7 @@ static func terrain() -> ShaderMaterial:
 
 ## أرقام المستوى في الخامات المشتركة (بتتنادى تاني لو اللاعب غيّر المستوى)
 static func apply_quality() -> void:
-	for id: String in _cache: if id.begins_with("fol_"): _cache[id].set_shader_parameter("lod_at", Quality.tree_lod())
+	for id: String in _cache: if id.begins_with("fol_"): _cache[id].set_shader_parameter("lod_at", Quality.tree_lod() * float(_cache[id].get_meta("lod_k", 1.0)))
 	if not _cache.has("terrain"): return
 	var m: ShaderMaterial = _cache["terrain"]
 	m.set_shader_parameter("detail", Quality.terrain_detail())
@@ -103,6 +103,20 @@ static func foliage(key: String, wind: float, gain := 1.0, lod := 0) -> ShaderMa
 	m.set_shader_parameter("lod_at", Quality.tree_lod())
 	m.set_shader_parameter("atlas", load("res://assets/nature/nature_atlas.png"))
 	m.set_shader_parameter("bark_tex", load("res://assets/nature/bark.png"))
+	_cache[id] = m
+	return m
+
+## زهر وثمار الجناين (OrchardFruit). الاسم fol_: المسافة بتتغيّر مع المستوى زي الشجر
+static func fruit(key: String, lod: int) -> ShaderMaterial:
+	var id := "fol_fruit_" + key
+	if _cache.has(id): return _cache[id]
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/fruit.gdshader")
+	m.set_shader_parameter("atlas", load("res://assets/nature/fruit_atlas.png"))
+	m.set_shader_parameter("lod", lod)
+	m.set_meta("lod_k", OrchardFruit.NEAR_K)
+	m.set_shader_parameter("lod_at", Quality.tree_lod() * OrchardFruit.NEAR_K)
+	m.set_shader_parameter("near_cut", 9.0)
 	_cache[id] = m
 	return m
 

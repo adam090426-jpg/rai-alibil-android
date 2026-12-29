@@ -237,6 +237,7 @@ func setup(m: Node) -> void:
 	if DebugShot.args.has("seed"): _rng.seed = int(DebugShot.args["seed"]) + 7
 	if not WorldData.market.is_empty():
 		var mk := Area.new(WorldData.market); mk.kind = "market"; areas.append(mk)
+		for p: Dictionary in WorldData.market_parts: areas.append(Area.new(p))      # التوسعة: ممرات بين الصفوف
 	for f: Dictionary in WorldData.facilities:
 		if not f["kind"] in ["school", "public", "mosque", "health", "market", "hq", "police", "prison", "base"]: continue
 		var a := Area.new(f)
@@ -969,4 +970,4 @@ func push(p: Vector3, r: float) -> Vector3:
 		if d2 >= m * m: continue
 		var d := maxf(sqrt(d2), 0.01)
 		p.x = w.pos.x + dx / d * m; p.z = w.pos.y + dz / d * m
-	return p
+	return main.crew.push(p, r) if main and main.get("crew") else p      # وعمال الجناين

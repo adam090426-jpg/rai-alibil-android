@@ -49,8 +49,10 @@ var main: Node
 var book := HerdBook.new(self)           # دفتر الإبل، وبيعها وشراها
 var gear := Gear.new(self)               # الحاجات البتتشرى بالتوفير، والأمانة الظاهرة
 var homes := Homes.new(self)             # بيوتو والبوفالة
+var groves := Groves.new(self)           # جناين المانجو البيشتريها
 var search := Neighbour.new(self)        # جمل الجيران الضايع
 var errands := Errands.new(self)         # المشاوير الكبيرة
+var fares := Fares.new(self)             # شغل سواق الركاب
 var journey := Journey.new(self)         # الوصول السريع
 var talk := Talk.new(self)               # الحوار مع الشخصيات المعروفة
 var buddy := Buddy.new(self)             # بشير لما يمشي معاك أو يحرس الإبل
@@ -105,6 +107,7 @@ static func _fix(raw: Dictionary) -> Dictionary:
 	s["herd"] = HerdBook.fix(raw.get("herd"))
 	s["gear"] = Gear.fix(raw.get("gear"))
 	s["homes"] = Homes.fix(raw.get("homes"))
+	s["groves"] = Groves.fix(raw.get("groves"))
 	s["coach"] = Coach.fix(raw.get("coach"))
 	Neighbour.fix(s, raw)
 	s["errand"] = Errands.fix(raw.get("errand"))
@@ -159,6 +162,8 @@ func _process(dt: float) -> void:
 	book.tick()
 	search.tick()
 	journey.tick(0.25)
+	fares.tick()
+	groves.tick()
 	look()
 	gear.tick()
 	if d()["coach"]["on"]: pass                      # الدليل بيقول الكلام ده
@@ -186,6 +191,8 @@ func look() -> void:
 		if main.herd.drive:
 			if pl.cur_speed() < 2.6: _act = "stay"; label = "خلّيهم هنا"
 		elif pl.cur_speed() < 5.0 and not book.can_drive().is_empty(): _act = "drive"; label = "سوقهم معاك"
+	elif pl.on_moto:                       # سواق: ركاب مستنيين هنا؟
+		if pl.cur_speed() < 2.6 and not fares.here().is_empty(): _act = "pick"; label = "شوف الركاب"
 	elif pl.ride == null and not pl.on_moto:
 		here = station(_here())
 		_naga = _near_naga()
@@ -201,9 +208,15 @@ func look() -> void:
 		elif here.get("kind") == "office": _act = "open"; label = "اسأل عن شغل"
 		elif not here.is_empty(): _act = "open"; label = "أهلك" if here["kind"] == "home" else "سلّم عليهم"
 		elif mate: _act = "talk"; talker = mate.id; label = mate.p["call"]
-	main.hud.set_act_label(label, ACT_ICON.get(here.get("kind", ""), "hand") if _act == "open" else {"deliver": "sack", "errand": "sack", "milk": "milk", "drive": "camel", "return": "camel", "water": "drop", "sleep": "bed"}.get(_act, "hand"))
+		else:
+			here = groves.station(_here())
+			if not here.is_empty():
+				var tree: bool = here.get("own", false) and groves.ripe_near(_here()) >= 0
+				_act = "pluck" if tree else "open"
+				label = "لقّط المانجو" if tree else (MangoTrade.SHADE_NAME if here["kind"] == "shade" else ("جنينتك" if here["own"] else "كلّم صاحبها"))
+	main.hud.set_act_label(label, ACT_ICON.get(here.get("kind", ""), "hand") if _act == "open" else {"deliver": "sack", "errand": "sack", "milk": "milk", "drive": "camel", "return": "camel", "water": "drop", "sleep": "bed", "pick": "car", "pluck": "mango"}.get(_act, "hand"))
 
-const ACT_ICON := {"shop": "shop", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "hand"}
+const ACT_ICON := {"shop": "shop", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "hand", "grove": "mango"}
 
 static func station(p: Vector2) -> Dictionary:
 	var h := Homes.at(p)
@@ -282,6 +295,11 @@ func act() -> void:
 		"return": search.hand_over(); look()
 		"stay": book.stop_drive(); look()
 		"sleep": main.hud.open_rest(Homes.get_home(here["id"]))
+		"pluck":
+			var t := groves.pluck()
+			if t != "": main.hud._say(t)
+			look()
+		"pick": main.hud.open_life(fares.here())
 		"open": main.hud.open_life(here)
 		"talk": main.hud.open_talk(talker)
 

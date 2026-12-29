@@ -22,6 +22,7 @@ var budget_us := 5000
 var _stream_t := 0.0
 var district: DistrictBuilder
 var stadium: StadiumBuilder
+var orchard: OrchardBuilder
 var cover: GroundCover
 
 func rr(a: float, b: float) -> float: return R.randf_range(a, b)
@@ -71,6 +72,7 @@ func build(start: Vector2) -> void:
 	_make_scatters()
 	district = DistrictBuilder.new(self)
 	stadium = StadiumBuilder.new(self)
+	orchard = OrchardBuilder.new(self)
 	_build_signs()
 	_build_villages()
 	_build_camps()
@@ -136,6 +138,7 @@ var _since_xz := 0.0
 var _vel := Vector2.ZERO
 
 func _process(dt: float) -> void:
+	if orchard != null: orchard.fruit.pump()
 	if focus != null: focus_xz = Vector2(focus.pos.x, focus.pos.z)
 	var cam := get_viewport().get_camera_3d()
 	if cam != null: RenderingServer.global_shader_parameter_set("w_eye", cam.global_position)
@@ -209,12 +212,14 @@ func _soil_start(o: Vector2) -> Dictionary:
 	var c := o + Vector2.ONE * WorldData.TILE * 0.5
 	var near := func(l: Array) -> Array:
 		return l.filter(func(e: Dictionary) -> bool: return Vector2(float(e["x"]), float(e["z"])).distance_to(c) < float(e["r"]) + 20.0 + WorldData.TILE * 0.75)
-	return {"settle": near.call(W.settle), "hafirs": near.call(W.hafirs)}
+	var parts: Array = W.market_parts.filter(func(p: Dictionary) -> bool: return Vector2(float(p["x"]), float(p["z"])).distance_to(c) < maxf(float(p["w"]), float(p["d"])) * 0.6 + WorldData.TILE * 0.75)
+	return {"settle": near.call(W.settle), "hafirs": near.call(W.hafirs), "parts": parts}
 
 ## x = وين حشيش الخريف بيقوم (1 خلا، 0 تراب مدقوق)، y = عمق حوض الحفير (0..1، نفس معادلة الارتفاع)
 func _soil(near: Dictionary, x: float, z: float) -> Vector2:
 	var open: float = 1.0 - 0.6 * W.district_mask(x, z).x
 	if not W.market.is_empty(): open *= WorldData.ss(0.0, 12.0, WorldData.rect_sd(x, z, W.market))
+	for p: Dictionary in near["parts"]: open *= WorldData.ss(0.0, 5.0, WorldData.rect_sd(x, z, p))
 	for f: Dictionary in W.flats_near(x, z): open *= 1.0 - 0.8 * WorldData.ss(8.0, 0.0, WorldData.rect_sd(x, z, f))
 	for v: Dictionary in near["settle"]:
 		var r: float = v["r"]
@@ -357,6 +362,8 @@ func _build_tile(k: Vector2i, sync: bool) -> void:
 	phase = "houses"
 	await district.build_tile(k, node, col_on, sync)
 	stadium.build_tile(k, node, col_on)
+	phase = "orchard"
+	await orchard.build_tile(k, node, col_on, sync)
 	if live.has(k): live[k].queue_free()
 	phase = "show"
 	add_child(node)
@@ -422,7 +429,7 @@ func _gh_in(p: Vector2, o: Vector2, T: float) -> float:
 # ------------------------------------------------------------------ المجسمات الموزعة
 ## مجسم → كم متر زيادة على Quality.far_trees()
 const FAR_PLUS := {"baobab": 60, "acaciaA": 40, "acaciaB": 40, "heglig": 40, "doumA": 60, "doumB": 60, "neem": 40, "rock": 80,
-	"mango": 40, "deleib": 90, "tukul": 40, "thatch": 40, "wall": 40, "fence": 20, "body": 40, "hall": 60, "zinc": 40, "pole": 20,
+	"mango": 40, "omango": 60, "omango2": 60, "guava": -50, "lemon": -50, "deleib": 90, "tukul": 40, "thatch": 40, "wall": 40, "fence": 20, "body": 40, "hall": 60, "zinc": 40, "pole": 20,
 	"rakuba": 10, "stallRoof": 30, "stallPosts": 10, "kiosk": 30, "clothes": 0, "sacks": -60,
 	"mosque": 120, "minaret": 160, "dome": 120, "tank": 120, "shops": 40, "shopPair": 40, "matHut": 40}
 
@@ -437,6 +444,7 @@ const SEASONS := {
 	"acaciaB": {"s_green": 0.28, "s_dry": 0.45},
 	"heglig": {"s_green": 0.20, "s_dry": 0.15},
 	"neem": {"s_green": 0.15, "s_dry": 0.08}, "mango": {"s_green": 0.10, "s_dry": 0.05},
+	"omango": {"s_green": 0.10, "s_dry": 0.05}, "omango2": {"s_green": 0.10, "s_dry": 0.05}, "guava": {"s_green": 0.15, "s_dry": 0.10}, "lemon": {"s_green": 0.12, "s_dry": 0.06},
 	"doumA": {"s_green": 0.12, "s_dry": 0.18}, "doumB": {"s_green": 0.12, "s_dry": 0.18}, "deleib": {"s_green": 0.10, "s_dry": 0.12},
 	"baobab": {"s_green": 0.25, "s_dry": 0.4, "bare_at": Vector3(0, 7.2, 0)},
 }
@@ -465,6 +473,10 @@ func _make_scatters() -> void:
 		"pillar": Scatter.new(Props.unit_box(), 150, 200, false),
 		"gate": Scatter.new(Props.gate(), 400, 300, true),
 		"mango": _tree("mango", "mango", 0.004),
+		"omango": _orchard_tree("omango", 0.0022),
+		"omango2": _orchard_tree("omango2", 0.003),
+		"guava": _orchard_tree("guava", 0.007),
+		"lemon": _orchard_tree("lemon", 0.007),
 		"deleib": _tree("deleib", "deleib", 0.0015),
 		"body": Scatter.new(Props.body(), 400, _range_of("body"), true),
 		"hall": Scatter.new(Props.hall(), 400, _range_of("hall"), true),
@@ -502,6 +514,9 @@ func _make_scatters() -> void:
 		"coatStand": Scatter.new(People.mesh("coatStand"), 40, 110, true, People.mat()),
 		"goodsA": Scatter.new(Props.goods("spice"), 150, 90, false),
 		"goodsB": Scatter.new(Props.goods("mango"), 150, 90, false),
+		"meat": Scatter.new(Props.meat(), 150, 90, false),
+		"veg": Scatter.new(Props.veg(), 150, 90, false),
+		"heap": Scatter.new(Props.grain_heap(), 150, 110, true),
 		"sacks": Scatter.new(Props.sacks(), 150, _range_of("sacks"), true),
 		"zir": Scatter.new(Props.zir_stand(), 150, 110, true),
 		"angareb": Scatter.new(Props.angareb(), 150, 90, false),
@@ -525,6 +540,18 @@ func _make_scatters() -> void:
 func _tree(key: String, mesh: String, wind: float) -> Scatter:
 	var s := Scatter.new(Looks.plant(mesh + "_lo"), 400, _range_of(key), true, Looks.foliage(key, wind, 1.0, -1))
 	s.hi = Looks.plant(mesh + "_hi"); s.hi_mat = Looks.foliage(key, wind, 1.0, 1)
+	return s
+
+const ORCHARD_LOD := 0.7
+## شجر الجناين: صورتو براها (art/nature/scripts/orchard_cards.py)، والورق بين الكاميرا واللاعب بيختفي
+func _orchard_tree(key: String, wind: float) -> Scatter:
+	var s := _tree(key, key, wind)
+	for m: ShaderMaterial in [s.mat, s.hi_mat]:
+		m.set_shader_parameter("atlas", load("res://assets/nature/orchard_atlas.png"))
+		m.set_shader_parameter("near_cut", 9.0)
+		m.set_meta("lod_k", ORCHARD_LOD)
+		m.set_shader_parameter("lod_at", Quality.tree_lod() * ORCHARD_LOD)
+	s.hi_k = ORCHARD_LOD
 	return s
 
 ## خامة الزنك المموّج (كل السقوف والمظلات)
@@ -572,6 +599,17 @@ func _build_signs() -> void:
 			var rd: float = W.road_dist(p.x, p.y)
 			if rd < best.z: best = Vector3(p.x, p.y, rd)
 		_sign(str(m["name"]), best.x, best.y, float(m["ry"]))      # موازية للسوق، مكتوبة من الجهتين
+		# أجزاء التوسعة: لافتة في الراس القريب من الشارع، في خط صف الفرشات (الممرات فاضية)
+		for part: Dictionary in W.market_parts:
+			if part["name"] == m["name"]: continue
+			var u := 6.5 if part["id"] == "market_meat" else 0.0
+			var near := Vector3(0, 0, 1e9)
+			for side: float in [-1.0, 1.0]:
+				var v: float = side * (float(part["d"]) * 0.5 - 0.5)
+				var p := Vector2(float(part["x"]) + u * c + v * s, float(part["z"]) - u * s + v * c)
+				var rd: float = W.road_dist(p.x, p.y)
+				if rd < near.z: near = Vector3(p.x, p.y, rd)
+			_sign(str(part["name"]), near.x, near.y, float(m["ry"]))
 	# لافتات الطرق الحقيقية الطالعة من الخريطة (من اسم الطريق في OpenStreetMap)
 	for road in W.roads:
 		if road["exit"] == "": continue
@@ -821,7 +859,8 @@ func _build_jebel_rocks() -> void:
 
 func _veg_free(x: float, z: float, road: float, vpad: float) -> bool:
 	return W.road_dist(x, z) > road and W.near_settlement(x, z, vpad) == null \
-		and not W.in_hafir(x, z, 10.0) and not W.in_town(x, z, vpad) and W.field_at(x, z, 3.0) == null
+		and not W.in_hafir(x, z, 10.0) and not W.in_town(x, z, vpad) and W.field_at(x, z, 3.0) == null \
+		and W.orchard_at(x, z) == null
 
 ## الشجر والحشيش في بلاطة واحدة. الكثافة نفس النسخة الأولى (لكل متر مربع)، والبذرة من رقم البلاطة
 ## فالبلاطة بتطلع نفسها كل مرة. العوائق (Collision) بتتسجّل أول مرة بس.
@@ -839,6 +878,7 @@ func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
 		L[key] = src.like(ch, src.max_dist, src.cast)
 	var hsl := func(h: float, s: float, l0: float, l1: float) -> Color: return lin_hsl(h, s, g.randf_range(l0, l1))
 	var area := T * T / (1380.0 * 1380.0)          # نسبة البلاطة من مساحة النسخة الأولى
+	var tufts := PackedVector2Array()              # القش الطويل جوه الجناين: العمال ما بيفرشو فيهو (OrchardCrew)
 	# الدوم على ضفاف الخيران الحقيقية
 	for run in W.khor_runs.get(k, []):
 		var K: PackedVector2Array = W.khors[run[0]]["dense"]
@@ -908,6 +948,7 @@ func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
 						or W.field_at(x, z, 1) != null or W.in_hafir(x, z, 3) or W.khor_dist(x, z) < 7 or W.jebel_info(x, z).y > 0.45: continue
 					var s := g.randf_range(0.7, 1.5)
 					L["grass"].add(x, gh(x, z), z, g.randf() * 6.28, s, s * g.randf_range(0.8, 1.3), GRASS_COLS[g.randi() % GRASS_COLS.size()])
+					if W.orchard_at(x, z) != null: tufts.append(Vector2(x, z))
 				"scrub":
 					# سقط وحشيش طويل على ضفاف الخيران وحواف الطرق بس
 					var kd2: float = W.khor_dist(x, z)
@@ -919,10 +960,12 @@ func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
 					if g.randf() > (0.85 if near_k else 0.45): continue
 					var s := g.randf_range(0.7, 1.4)
 					L["scrub"].add(x, gh(x, z) - 0.05, z, g.randf() * 6.28, s, s * g.randf_range(0.8, 1.25), GRASS_COLS[g.randi() % GRASS_COLS.size()])
+					if W.orchard_at(x, z) != null: tufts.append(Vector2(x, z))
 				"rock":
 					if not _veg_free(x, z, 5, 5): continue
 					var s := g.randf_range(0.25, 0.9)
 					L["rock"].add(x, gh(x, z) - s * 0.3, z, g.randf() * 6.28, s, s * 0.6, ROCK_COLS[g.randi() % ROCK_COLS.size()], g.randf_range(-0.3, 0.3), 0)
+	if orchard != null and not tufts.is_empty(): orchard.tufts[k] = tufts
 	for key in L: L[key].build(node)
 
 # ------------------------------------------------------------------ موية الحفير

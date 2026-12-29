@@ -34,6 +34,7 @@ var _far_bray := INF                 # بُعد أقرب حمار
 func setup(m: Node) -> void:
 	main = m
 	if not WorldData.market.is_empty(): _markets.append(WorldData.market)
+	for p: Dictionary in WorldData.market_parts: _markets.append(p)
 	for f: Dictionary in WorldData.facilities:
 		if f["kind"] == "market": _markets.append(f)
 		elif f["kind"] == "livestock": _cattle.append(f)

@@ -49,6 +49,8 @@ var cap := INF                        # سرعة اللفّة الجاية وآ�
 var waiting := 0.0                    # واقف ورا حاجة من متين
 var ghost := 0.0                      # بيتجاهل المواتر التانية شوية (فكّ زحمة)
 var blocked_by_player := false
+var stop_at := INF                    # محطة في نص المشوار (شحن المانجو)
+var busy := false                     # واقف فيها هسه
 var leaving := false                  # خلاص، يختفي أول ما ما يكون باين
 var unseen := 0.0
 var think := 0.0
@@ -195,6 +197,7 @@ func plan() -> void:
 		var a := absf(here.angle_to(dir_at(s + d)))
 		if a > 0.12: cap = minf(cap, maxf(1.8, sqrt(GRIP * maxf(d, 2.0) / a)))
 	cap = minf(cap, sqrt(2.0 * 2.5 * Pace.K * maxf(left() - 0.5, 0.0)))
+	if stop_at < INF: cap = minf(cap, sqrt(2.0 * 1.2 * Pace.K * maxf(stop_at - s, 0.0)))
 
 func trace_path() -> void:
 	path_s = s - half_len

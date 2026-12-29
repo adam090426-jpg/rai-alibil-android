@@ -153,6 +153,7 @@ func _slow() -> void:
 	for m: ShaderMaterial in [main.world.terrain_mat, main.world.road_mat, main.world.asphalt_mat, WorldBuilder.zinc_mat()] + main.world.ponds.map(func(p: MeshInstance3D) -> Material: return p.material_override): m.set_shader_parameter("sky_tint", sky)
 	for m: ShaderMaterial in [main.world.terrain_mat] + main.world.ponds.map(func(p: MeshInstance3D) -> Material: return p.material_override): m.set_shader_parameter("rain", WorldClock.rain)
 	main.world.set_water(WorldClock.water)
+	if main.world.orchard != null: main.world.orchard.fruit.refresh()
 	if WorldClock.rain <= 0.01 and WorldClock.dust <= 0.01: return
 	var lum := c.get_luminance()
 	_rain_mat.set_shader_parameter("tint", Vector3(c.r, c.g, c.b).lerp(Vector3.ONE * lum, 0.5))

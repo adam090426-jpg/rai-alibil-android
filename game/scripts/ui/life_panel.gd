@@ -5,9 +5,9 @@ extends Control
 
 const W := 900.0
 const H := 660.0
-const TABS := {"trade": ["المعروض", "camel"], "work": ["الشغل", "sack"], "buy": ["الشرا", "food"], "gear": ["حاجاتي", "robe"], "herd": ["إبلي", "camel"], "own": ["أملاكي", "home"], "wallet": ["المحفظة", "wallet"]}
+const TABS := {"trade": ["المعروض", "camel"], "work": ["الشغل", "sack"], "buy": ["الشرا", "food"], "gear": ["حاجاتي", "robe"], "herd": ["إبلي", "camel"], "own": ["أملاكي", "home"], "grove": ["الجنينة", "mango"], "crew": ["العمال", "hand"], "broker": ["السمسار", "mango"], "call": ["المكالمة", "bell"], "wallet": ["المحفظة", "wallet"]}
 ## التبويبات حسب المكان
-const SHOWN := {"shop": ["work", "buy", "gear", "own", "wallet"], "house": ["own", "buy", "wallet"], "home": ["work", "buy", "herd", "wallet"], "camp": ["work", "buy", "wallet"], "cattle": ["trade", "herd", "work", "wallet"], "office": ["work", "wallet"], "": ["wallet", "herd", "own", "gear"]}
+const SHOWN := {"stop": ["work", "wallet"], "shop": ["work", "buy", "gear", "own", "wallet"], "house": ["own", "buy", "wallet"], "grove": ["grove", "own", "wallet"], "shade": ["crew", "broker", "wallet"], "call": ["call", "own", "wallet"], "home": ["work", "buy", "herd", "wallet"], "camp": ["work", "buy", "wallet"], "cattle": ["trade", "herd", "work", "wallet"], "office": ["work", "wallet"], "": ["wallet", "herd", "own", "gear"]}
 const COL := {"food": Color("e8a04a"), "water": Color("6db3d6"), "rest": Color("8fd18a")}
 const TOP := 216.0                       # بداية المحتوى
 
@@ -67,13 +67,13 @@ func open(st: Dictionary) -> void:
 	_card.visible = true
 	move_to_front()
 	_place()
-	pick = -1; page = 0
+	pick = -1; page = 0; _deal = ""; _for = ""
 	show_tab(shown()[0])
 
 func close() -> void:
 	if not busy: visible = false
 
-func shown() -> Array: return SHOWN[station.get("kind", "")] if station.get("own", true) else ["own", "wallet"]
+func shown() -> Array: return SHOWN[station.get("kind", "")] if station.get("own", true) or station["kind"] == "grove" else ["own", "wallet"]
 
 func _draw_tab(b: Button, k: String) -> void:
 	b.draw_texture_rect(RoundBtn.tex(TABS[k][1]), Rect2(b.size.x - 44, b.size.y * 0.5 - 14, 28, 28), false, UiKit.INK if k == tab else UiKit.GOLD)
@@ -109,6 +109,10 @@ func refresh() -> void:
 		"herd": _herd()
 		"gear": _gear()
 		"own": _own()
+		"grove": _grove(station["id"])
+		"crew": _crew()
+		"broker": _broker()
+		"call": _call()
 		_: _wallet()
 
 ## سطر: الكلام يمين، والمبلغ شمال، والكل زرار
@@ -127,11 +131,12 @@ func _text(y: float, t: String, col := UiKit.SAND, fs := 21) -> void:
 	UiKit.put(_body, UiKit.label(t, fs, col), Rect2(40, y, W - 80, 40))
 
 func _work() -> void:
+	if station["kind"] == "stop" and not life.errands.active(): _riders(); return
 	var y := 0.0
-	var er := life.errands.offer(station)
+	var er := {} if station["kind"] == "stop" else life.errands.offer(station)
 	if life.errands.active(): y = _errand(y) + 12.0
 	elif not life.job().is_empty(): _job(y); y += 142.0
-	else:
+	elif station["kind"] != "stop":
 		if not er.is_empty():
 			_row(y, life.errands.about(er), "%d جنيه" % er["pay"], _take_errand.bind(er)); y += 70.0
 		var list := life.offers(station)
@@ -140,6 +145,7 @@ func _work() -> void:
 			_row(y, "وصّل %s إلى %s • %s" % [o["what"], o["to"], UiKit.dist(o["m"])], "%d جنيه" % o["pay"], _accept.bind(o))
 			y += 70.0
 		if y == 0.0 and not life.search.active(): _text(0, "ما في مشاوير هسه"); y = 48.0
+	if station["kind"] == "stop": return
 	y = _search(y)
 	if station["kind"] == "shop":
 		var why := life.work_block()
@@ -151,14 +157,23 @@ func _work() -> void:
 
 func _take_errand(o: Dictionary) -> void: life.errands.accept(o); close()
 
+## الركاب المستنيين في الموقف ده
+func _riders() -> void:
+	var y := 0.0
+	for o: Dictionary in life.fares.offers(station):
+		_row(y, Fares.about(o), "%d جنيه" % o["pay"], func() -> void: life.fares.accept(station, o); close())
+		y += 70.0
+	_text(y + 6.0, "الأجرة بتستلمها لما ينزلو. وفي المكان البتوصلو بتلقى ركاب تانين" if y > 0.0 else "ما في ركاب هسه", Color(UiKit.SAND, 0.85))
+
 ## المشوار الكبير الماسكو. بيرجّع y الجاية
 func _errand(y: float) -> float:
 	var er := life.errands
 	var e := er.d()
 	var tt := er.time_text()
-	_text(y, "%s • خطوة %d من %d • %d جنيه%s" % [Errands.DEFS[e["id"]]["name"], e["i"] + 1, e["steps"].size(), e["pay"], " • " + tt if tt != "" else ""], UiKit.WARN if er.late() else UiKit.GOLD, 22)
+	if er.is_fare(): _text(y, "%s إلى %s • %d جنيه لما ينزلو" % [Fares.who(e["n"]), er.step()["to"], e["pay"]], UiKit.GOLD, 22)
+	else: _text(y, "%s • خطوة %d من %d • %d جنيه%s" % [Errands.DEFS[e["id"]]["name"], e["i"] + 1, e["steps"].size(), e["pay"], " • " + tt if tt != "" else ""], UiKit.WARN if er.late() else UiKit.GOLD, 22)
 	_row(y + 48, "%s: %s" % [er.step()["act"], er.step()["to"]], "الدرب", func() -> void: er.guide_me(); close(), true, 260, W - 300)
-	var b := UiKit.button("خلّيت الشغلة", false, 22)
+	var b := UiKit.button("نزّلهم هنا" if er.is_fare() else "خلّيت الشغلة", false, 22)
 	b.pressed.connect(func() -> void: er.cancel(); refresh())
 	UiKit.put(_body, b, Rect2(40, y + 48, 208, 60))
 	return y + 118.0
@@ -405,11 +420,13 @@ func _own() -> void:
 		UiKit.put(_body, b, Rect2(W / 2 - 230, 104, 460, 78))
 		_text(206, "شوف جوه أول. الباب فاتح", Color(UiKit.SAND, 0.8), 20)
 		return
-	_text(y, "البيوت", UiKit.GOLD, 20); y += 36.0
+	if page == 2 and Groves.owned(_seen): _my_grove(_seen); return
+	if page > 0: _groves(); return
 	for h: Dictionary in Homes.LIST:
 		var own := Homes.owned(h["id"])
 		_home_row(y, h["name"] + " • " + h["note"], "بيتك • ورّيني" if own else "%d جنيه" % h["price"], "home", _to_home.bind(h), own); y += 64.0
-	_text(y, "العربيات", UiKit.GOLD, 20); y += 36.0
+	var have := Groves.mine().size()
+	_home_row(y, "جناين المانجو" + ("" if have else " • تشتري المحصول أو الأرض"), ("عندك %d" % have) if have else "شوف", "mango", func() -> void: page = 1; _note.text = ""; refresh(), have > 0); y += 64.0
 	var w := W / 2 - 46
 	for k: String in ["cruiser", "buffalo"]:
 		var c := pl.car(k)
@@ -418,6 +435,218 @@ func _own() -> void:
 		elif k == "buffalo": _home_row(y, Car.SPECS[k]["name"], "%d جنيه" % Homes.BUFFALO, "car", _buy_buffalo, false, x, w, station.get("kind") == "shop")
 	if station.get("kind") != "shop" and pl.car("buffalo") == null and _note.text == "":
 		_note.text = "البوفالة بتتشرى من أي دكان، والبيت من مكانو"; _note.add_theme_color_override("font_color", Color(UiKit.SAND, 0.8))
+
+## جناينو، والمعروضة الأقرب. for_broker = عند السمسار في ضل العمال: بيع أول
+func _groves(for_broker := false) -> void:
+	var y := 0.0
+	for id: String in Groves.mine():
+		if y > 250.0: break
+		var c := life.groves.book(id)
+		var t := "جاهزة: %s" % Groves.cartons(c["stock"]) if c["stock"] > 0 else ("العمال شغالين" if c["busy"] else _when_ripe())
+		_home_row(y, "%s • %d شجرة • %s" % [Groves.title(id), Groves.size_of(id), t], "أرضك" if Groves.kind(id) == "land" else "محصولها", "mango", _look_at.bind(id), true); y += 64.0
+	for id: String in life.groves.nearest(5):
+		if y > 200.0: break
+		var crop := MangoTrade.crop_open(Groves.season())
+		_home_row(y, "%s • %d شجرة • %s" % [Groves.plot(id)["name"], Groves.size_of(id), UiKit.dist(Groves.board_at(id).distance_to(life._here()))], ("محصول %s" % UiKit.num(MangoTrade.fair_crop(id, Groves.season()))) if crop else UiKit.num(Groves.price(id)), "mango", _to_grove.bind(id), false); y += 64.0
+	if not for_broker: _back(y + 6, func() -> void: page = 0)
+	UiKit.put(_body, UiKit.label("اضغط على جنينة معروضة نورّيك الدرب، وصاحبها بتلقاهو عند اللوحة" if y < 300.0 else "", 20, Color(UiKit.SAND, 0.8)), Rect2(230, y + 6, W - 270, 58))
+
+func _back(y: float, f: Callable, h := 54.0) -> void:
+	var b := UiKit.button("رجوع", false, 22)
+	b.pressed.connect(func() -> void: f.call(); _sure = -1; _note.text = ""; refresh())
+	UiKit.put(_body, b, Rect2(40, y, 180, h))
+
+var _seen := ""                          # الجنينة المفتوحة من بعيد (أملاكي أو السمسار)
+func _look_at(id: String) -> void: _seen = id; page = 2; _sure = -1; _note.text = ""; refresh()
+
+func _to_grove(id: String) -> void:
+	hud.guide.set_dest(Groves.board_at(id), Groves.title(id) if Groves.owned(id) else str(Groves.plot(id)["name"])); close()
+func _to_shade() -> void: hud.guide.set_dest(MangoTrade.SHADE, MangoTrade.SHADE_NAME); close()
+
+static func _when_ripe() -> String:
+	var s := Groves.season()
+	if s["on"]: return "المانجو ناضجة"
+	var h: float = s["from"] - WorldClock.t
+	return "بتنضج " + ("الليلة" if h < 14.0 else "بعد %s" % HerdBook.count(ceili(h / 24.0), "يوم", "يومين", "أيام", "يوم"))
+
+## القطعة الواقف فيها، أو المفتوحة من بعيد
+var _deal := ""                          # بنتفاوض على: crop أو land
+var _say_n := 0                          # السعر البتعرضو
+func _grove(id: String) -> void:
+	if Groves.owned(id): _my_grove(id); return
+	var n := Groves.size_of(id)
+	var s := Groves.season()
+	if _deal != "": _haggle(id); return
+	_text(0, "%d شجرة مانجو. صاحبها ساكن في %s" % [n, str(Groves.plot(id)["where"]).get_slice(" — ", 0)], UiKit.SAND, 24)
+	var est := roundi(Groves.crop(id, s["big"]) / 10.0) * 10
+	_text(38, "الموسم الجاي حوالي %d كرتونة%s • %s" % [est, "" if s["big"] else " (خريف، خفيف)", _when_ripe()], UiKit.GOLD, 21)
+	var open := MangoTrade.crop_open(s)
+	_home_row(88, "محصول الموسم ده بس" if open else "المحصول بيتباع لما الشجر يزهر", ("%s جنيه" % UiKit.num(life.groves.trade.talk(id, "crop")["ask"])) if open else "", "mango", _start.bind(id, "crop"), false, 40.0, W - 80.0, open)
+	_text(150, "تجيب العمال وتبيع الكراتين. بتربح أو بتخسر حسب الشجر والسعر، والأرض بتفضل لصاحبها", Color(UiKit.SAND, 0.8), 19)
+	_home_row(204, "الأرض كلها، بتدوم معاك", "%s جنيه" % UiKit.num(life.groves.trade.talk(id, "land")["ask"]), "home", _start.bind(id, "land"), false)
+	_text(266, "محصولها حقك كل موسم، وممكن تبيعها بعدين", Color(UiKit.SAND, 0.8), 19)
+	if not MangoTrade.owner_here(): _text(306, "صاحبها مشى بيتو. تعال ليهو النهار", UiKit.WARN, 20)
+
+func _start(id: String, kind: String) -> void:
+	_deal = kind
+	_say_n = MangoTrade.nice(life.groves.trade.talk(id, kind)["ask"] * 0.9)
+	_note.text = ""; refresh()
+
+func _haggle(id: String) -> void:
+	var t := life.groves.trade.talk(id, _deal)
+	var ask: int = t["ask"]
+	_say_n = mini(_say_n, ask)
+	_text(0, "صاحبها داير %s جنيه في %s" % [UiKit.num(ask), "محصول الموسم" if _deal == "crop" else "الأرض كلها"], UiKit.GOLD, 25)
+	_text(38, MangoTrade.look_of(id, Groves.season()) if _deal == "crop" else "%d شجرة، وبتدوم معاك كل السنين" % Groves.size_of(id), UiKit.SAND, 21)
+	var step := 10 if ask < 1000 else (100 if ask < 12000 else 500)
+	for q: Array in [["−", W / 2 - 230.0, -step], ["+", W / 2 + 140.0, step]]:
+		var b := UiKit.button(q[0], false, 38)
+		b.disabled = t["left"] <= 0
+		b.pressed.connect(func() -> void: _say_n = clampi(_say_n + q[2], step, ask); refresh())
+		UiKit.put(_body, b, Rect2(q[1], 92, 90, 72))
+	UiKit.put(_body, UiKit.label("%s جنيه" % UiKit.num(_say_n), 32, UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER), Rect2(W / 2 - 130, 92, 260, 72))
+	var go := UiKit.button("اعرض عليهو", true, 26)
+	go.disabled = t["left"] <= 0
+	go.pressed.connect(_offer.bind(id))
+	UiKit.put(_body, go, Rect2(W / 2 + 10, 184, 400, 70))
+	var yes := UiKit.button("موافق بـ %s" % UiKit.num(ask), false, 26)
+	yes.pressed.connect(func() -> void: _say_n = ask; _offer(id))
+	UiKit.put(_body, yes, Rect2(40, 184, 400, 70))
+	_text(268, "باقي ليك %s في الكلام" % HerdBook.count(t["left"], "محاولة", "محاولتين", "محاولات", "محاولة") if t["left"] > 0 else "قال آخر كلام الليلة", Color(UiKit.SAND, 0.8), 20)
+	_back(288, func() -> void: _deal = "", 50.0)
+
+func _offer(id: String) -> void:
+	var r: Array = life.groves.trade.bid(id, _deal, _say_n)
+	if r[0]: _deal = ""; station = life.groves.station(life._here())
+	refresh()
+	_say(r[1], r[0])
+
+## جنينتي: العمال، والسمسار، والتاجر، وبيع الأرض
+func _my_grove(id: String) -> void:
+	var gr := life.groves
+	var g: Dictionary = Groves.mine()[id]
+	var c := gr.book(id)
+	var s := Groves.season()
+	var land: bool = g["kind"] == "land"
+	_text(-4, "%s • %d شجرة • %s" % ["أرضك" if land else "محصول الموسم ده حقك", Groves.size_of(id), _when_ripe()], UiKit.GOLD, 22)
+	if s["on"]: _text(28, "في الشجر %s • جاهزة للبيع %s%s" % [UiKit.num(c["left"]), UiKit.num(c["stock"]), "" if land else " • اشتريتو بـ %s" % UiKit.num(g["paid"])], UiKit.SAND, 21)
+	else: _text(28, "المتوقع حوالي %d كرتونة%s" % [roundi(c["crop"] / 10.0) * 10, "" if s["big"] else " (موسم الخريف خفيف)"], UiKit.SAND, 21)
+	var y := 70.0
+	var hired: bool = s["on"] and g["hire"] >= 0.0
+	var t := "العمال بيجو لما المانجو تنضج"
+	if s["on"]: t = ("العمال شغالين: لقّطو %d كرتونة" % c["men"]) if c["busy"] else ("العمال خلّصو الشجر" if hired else ("الشجر كلو اتلقط" if c["left"] <= 0 else "جيب عمال من «ضل العمال»"))
+	var want: bool = s["on"] and not hired and c["left"] > 0
+	_row(y, t, "ورّيني الدرب" if want else "", _to_shade, want); y += 62.0
+	if not g["deal"].is_empty(): _row(y, "عربية تاجر %s جاية تشيل %s" % [MangoTrade.city(g["deal"]), Groves.cartons(g["deal"]["n"])], "%s جنيه" % UiKit.num(g["deal"]["sum"]), refresh, false)
+	elif not g["offer"].is_empty(): _row(y, "تاجر %s مستني ردك" % MangoTrade.city(g["offer"]), "رد عليهو", _answer.bind(id))
+	else: _row(y, "التجار بيتصلو لما الكراتين تجهز", "", refresh, false)
+	y += 62.0
+	_row(y, "بيع للسمسار هسه: %s" % Groves.cartons(c["stock"]) if c["stock"] > 0 else "السمسار: ما في كراتين جاهزة", "%s جنيه" % UiKit.num(gr.value(id)) if c["stock"] > 0 else "", _sell_mango.bind(id), c["stock"] > 0); y += 62.0
+	if land: _row(y, "متأكد؟ اضغط تاني عشان تبيع الأرض" if _sure == 1 else "بيع الأرض للسمسار", "%s جنيه" % UiKit.num(gr.trade.land_broker(id)), _sell_land.bind(id, true)); y += 62.0
+	if tab == "grove": return
+	_back(320, func() -> void: page = 1 if tab == "own" else 0, 40.0)
+	var b := UiKit.button("ورّيني الدرب", false, 21)
+	b.pressed.connect(_to_grove.bind(id))
+	UiKit.put(_body, b, Rect2(240, 320, 220, 40))
+
+func _answer(id: String) -> void:
+	station = {"kind": "call", "name": "التلفون", "id": id}
+	show_tab("call")
+
+func _sell_mango(id: String) -> void:
+	var v := life.groves.value(id)
+	var why := life.groves.sell(id)
+	refresh()
+	_say(why if why != "" else "السمسار اشترى المانجو. استلمت %s جنيه" % UiKit.num(v), why == "")
+
+func _sell_land(id: String, broker: bool) -> void:
+	if _sure != 1: _sure = 1; refresh(); return
+	_sure = -1
+	var why := life.groves.trade.sell_land(id, broker)
+	if why == "":
+		if page == 2: page = 1 if tab == "own" else 0
+		if tab == "grove": close(); hud._say("بعت الأرض"); return
+	refresh()
+	_say(why if why != "" else "بعت الأرض", why == "")
+
+# ------------------------------------------------------------------ التلفون (core/mango_trade.gd)
+func _call() -> void:
+	var all := MangoTrade.calls()
+	if station.has("id"): all.sort_custom(func(a: Array, b: Array) -> bool: return a[0] == station["id"] and b[0] != station["id"])
+	if all.is_empty(): _text(20, "ما في مكالمات هسه", UiKit.SAND, 24); return
+	var id: String = all[0][0]
+	var g: Dictionary = Groves.mine()[id]
+	var tr := life.groves.trade
+	var offer: bool = all[0][1] == "offer"
+	var left: float = g[all[0][1]]["until"] - WorldClock.t
+	if offer:
+		var q := tr.offer_sum(id)
+		_text(0, "تاجر من %s: السلام عليكم، سمعت عندك مانجو" % MangoTrade.city(g["offer"]), UiKit.SAND, 24)
+		_text(44, "بشتري %s، الكرتونة بـ %s جنيه" % [Groves.cartons(q[0]), String.num(g["offer"]["p"], 1)], UiKit.SAND, 24)
+		_text(86, "يعني %s جنيه، وبرسل عربيتي تشيلها" % UiKit.num(q[1]), UiKit.GOLD, 27)
+		_text(130, "السمسار بيدفع فيها %s جنيه" % UiKit.num(int(q[0] * Groves.carton_price(Groves.season()))), Color(UiKit.SAND, 0.8), 20)
+	else:
+		_text(0, "زول داير يشتري أرض %s" % Groves.plot(id)["name"], UiKit.SAND, 24)
+		_text(44, "بيدفع %s جنيه" % UiKit.num(g["bid"]["p"]), UiKit.GOLD, 28)
+		_text(90, "سعرها عند أصحاب الجناين %s جنيه" % UiKit.num(Groves.price(id)), Color(UiKit.SAND, 0.8), 21)
+	var yes := UiKit.button("موافق" if offer else ("متأكد؟ اضغط تاني" if _sure == 1 else "بيع الأرض"), true, 28)
+	yes.pressed.connect(_yes.bind(id) if offer else _sell_land.bind(id, false))
+	UiKit.put(_body, yes, Rect2(W - 40 - 300, 184, 300, 78))
+	if offer:
+		var up := UiKit.button("زيدني شوية", false, 26)
+		up.pressed.connect(func() -> void: var t := tr.more(id); refresh(); _say(t, t.begins_with("طيب")))
+		UiKit.put(_body, up, Rect2(300, 184, 240, 78))
+	var no := UiKit.button("لا، شكراً", false, 26)
+	no.pressed.connect(func() -> void:
+		if offer: tr.refuse(id)
+		else: tr.no_bid(id)
+		refresh())
+	UiKit.put(_body, no, Rect2(40, 184, 240, 78))
+	_text(278, "العرض بينتهي بعد %s" % HerdBook.count(maxi(1, ceili(left)), "ساعة", "ساعتين", "ساعات", "ساعة"), Color(UiKit.SAND, 0.8), 20)
+
+func _yes(id: String) -> void:
+	var why := life.groves.trade.accept(id)
+	refresh()
+	_say(why if why != "" else "اتفقتو. العربية جاية الجنينة، والقروش لما تشحن", why == "")
+
+# ------------------------------------------------------------------ ضل العمال
+var _for := ""                           # العمال لأي جنينة
+func _crew() -> void:
+	var tr := life.groves.trade
+	if not MangoTrade.gathered():
+		_text(0, "العمال بيتلمّو هنا في موسم المانجو، من الصباح بدري لحدي الضهر", UiKit.SAND, 23)
+		_text(44, _when_ripe() if not Groves.season()["on"] else "المانجو ناضجة. تعال الصباح", UiKit.GOLD, 23)
+		return
+	var list := tr.need_men()
+	if list.is_empty(): _text(0, "ما عندك جنينة محتاجة عمال. اشتري محصول أول", UiKit.SAND, 23); return
+	if list.size() == 1: _for = list[0]
+	if not _for in list:
+		_text(0, "العمال لأي جنينة؟", UiKit.SAND, 23)
+		for i in mini(5, list.size()):
+			var id: String = list[i]
+			_home_row(44 + i * 62.0, "%s • في الشجر %s" % [Groves.title(id), Groves.cartons(life.groves.book(id)["left"])], "ده", "mango", func() -> void: _for = id; refresh(), false)
+		return
+	var all: int = life.groves.book(_for)["left"]
+	_text(0, "%s: في الشجر %s" % [Groves.title(_for), Groves.cartons(all)], UiKit.GOLD, 24)
+	var y := 48.0
+	for n: int in MangoTrade.TEAMS:
+		var can := tr.reach(_for, n)
+		var d: float = all / (n * MangoTrade.EACH) / 8.3
+		var t := "بيلحقو %d كرتونة بس قبل آخر الموسم" % can if can < all else ("بيخلّصو في أقل من يوم" if d < 1.0 else "بيخلّصو في حوالي %s" % HerdBook.count(ceili(d), "يوم", "يومين", "أيام", "يوم"))
+		_row(y, "%s • %s" % [HerdBook.count(n, "عامل", "عاملين", "عمال", "عامل"), t], "%s جنيه" % UiKit.num(tr.wage(_for, n)), _hire.bind(_for, n)); y += 66.0
+	_text(y + 2, "الأجرة بتندفع هسه، وبيمشو الجنينة طوالي", Color(UiKit.SAND, 0.8), 20)
+	if list.size() > 1: _back(300, func() -> void: _for = "")
+
+func _hire(id: String, n: int) -> void:
+	var why := life.groves.trade.hire(id, n)
+	_for = ""
+	refresh()
+	_say(why if why != "" else "اتفقتو. العمال ماشين جنينتك هسه", why == "")
+
+func _broker() -> void:
+	if page == 2 and Groves.owned(_seen): _my_grove(_seen); return
+	if not MangoTrade.broker_here(): _text(0, "السمسار بيجي النهار", UiKit.SAND, 23); return
+	_groves(true)
 
 func _home_row(y: float, text: String, side: String, ic: String, f: Callable, own: bool, x := 40.0, w := W - 80.0, on := true) -> void:
 	var b := _row(y, text, side, f, on, x, w)
