@@ -7680,6 +7680,72 @@
     ]
    }
   },
+  "stations": {
+   "note": "The owner asked for three stations (2026-12-30): rickshaws and donkey carts beside the market, lorries and cars for the far villages, buses out of town. On empty ground beside OSM streets; no street, lane, plot or facility was moved. The real places are not known: game design, place_verified:false (docs/MAP_REVIEW.md).",
+   "list": [
+    {
+     "id": "station_near",
+     "use": "near",
+     "name": "موقف الركشات والكوارو",
+     "x": -845.4,
+     "z": 1446.6,
+     "w": 26,
+     "d": 14,
+     "ry": 1.981,
+     "rows": [],
+     "source": "game_design",
+     "place_verified": false
+    },
+    {
+     "id": "station_far",
+     "use": "far",
+     "name": "موقف اللواري والعربات",
+     "x": -701.8,
+     "z": 1437.6,
+     "w": 50,
+     "d": 28,
+     "ry": -2.772,
+     "rows": [
+      {
+       "id": "station_far_row_1",
+       "part": "station_far",
+       "kind": "shops",
+       "x": -687.21,
+       "z": 1442.03,
+       "w": 19.2,
+       "d": 5.7,
+       "ry": -2.772
+      }
+     ],
+     "source": "game_design",
+     "place_verified": false
+    },
+    {
+     "id": "station_bus",
+     "use": "bus",
+     "name": "موقف الباصات",
+     "x": -951.2,
+     "z": 2413.6,
+     "w": 80,
+     "d": 46,
+     "ry": -1.248,
+     "rows": [
+      {
+       "id": "station_bus_row_1",
+       "part": "station_bus",
+       "kind": "shops",
+       "x": -939.33,
+       "z": 2391.7,
+       "w": 28.8,
+       "d": 5.7,
+       "ry": -1.248
+      }
+     ],
+     "source": "game_design",
+     "place_verified": false
+    }
+   ]
+  },
   "districts": [
    {
     "id": "district_1",

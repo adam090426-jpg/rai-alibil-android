@@ -15,6 +15,7 @@ func _init(k: String) -> void:
 	kind = k
 	super()
 
+func _is_hero() -> bool: return false
 func _path() -> String: return GLBS[kind]
 
 func _setup() -> void:

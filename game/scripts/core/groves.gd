@@ -20,6 +20,7 @@ const SEE := 170.0
 
 var life: Living
 var trade: MangoTrade                    # التفاوض والعمال والتجار وبيع الأرض
+var run: MangoRun                        # تنقل المانجو براك
 var _signs := {}                         # رقم القطعة ← Node3D
 var _t := 0.0
 var _hello := {}
@@ -27,7 +28,7 @@ static var _trees := {}                  # رقم القطعة ← {رقم ال�
 static var _gates := {}
 static var _all := {}
 
-func _init(l: Living) -> void: life = l; trade = MangoTrade.new(self)
+func _init(l: Living) -> void: life = l; trade = MangoTrade.new(self); run = MangoRun.new(l)
 
 # ------------------------------------------------------------------ القطعة
 static func plot(id: String) -> Dictionary:
@@ -284,6 +285,27 @@ func pluck() -> String:
 	life.changed.emit()
 	return "لقطت %s. جاهزة للبيع: %d" % [cartons(n), book(id)["stock"]]
 
+## تاكل من الشجرة، في أي جنينة (الناس بيقولو ليك بالعافية). الشبع: EAT_MAX في اليوم. ما بيتحفظ، وما بينقّص من المحصول
+const EAT_MAX := 4
+var _ate := Vector2i(-1, 0)              # اليوم، كم مرة
+func can_eat(p: Vector2) -> bool:
+	if not season()["on"] or at(p) == "" or life.main.player.ride != null or life.main.player.on_moto: return false
+	if owned(at(p)): return ripe_near(p) >= 0
+	var k := WorldData.tile_key(p.x, p.y)
+	for i in range(k.x - 1, k.x + 2):
+		for j in range(k.y - 1, k.y + 2):
+			for t: Array in life.main.world.orchard.mangoes.get(Vector2i(i, j), []): if p.distance_to(t[0]) < REACH and ripe(t[0]): return true
+	return false
+
+func eat() -> String:
+	if not can_eat(life._here()): return "ما في مانجو ناضجة قدامك"
+	var day := floori(WorldClock.t / 24.0)
+	if _ate.x != day: _ate = Vector2i(day, 0)
+	if _ate.y >= EAT_MAX: return "شبعت مانجو الليلة"
+	var why := life.buy("mango")
+	if why == "": _ate.y += 1
+	return why
+
 static func cartons(n: int) -> String: return HerdBook.count(n, "كرتونة", "كرتونتين", "كراتين", "كرتونة")
 
 # ------------------------------------------------------------------ الشجر الاتلقط: من غير ثمر
@@ -371,6 +393,7 @@ func tick() -> void:
 	_t = 1.0
 	_seasons()
 	trade.tick()
+	run.tick()
 	_boards()
 
 ## موسم جديد نضج، أو موسم خلص وفضل كراتين، أو العمال خلّصو

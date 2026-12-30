@@ -55,6 +55,20 @@ var leaving := false                  # خلاص، يختفي أول ما ما �
 var unseen := 0.0
 var think := 0.0
 var owed := 0.0                       # زمن لسه ما اتحرّكو (ورا الكاميرا)
+var parked := false                   # باص واقف في الموقف: ما بيتحسب في الفريم
+var near: Array[TrafficBike] = []     # القريبين منو (بيتجدد مع كل نظرة)، عشان الأجسام ما تدخل في بعض
+var jam: TrafficBike = null           # منو الواقف في دربو
+static var man := [Vector2(1e9, 0), 0.45]      # اللاعب: مكانو ونصف قطرو
+var back := 0.0                       # راجع لورا كم متر باقية عشان يفسح
+var hold := 0.0                       # فسح، ومستني التاني يمر
+var tried := 0.0                      # جرّبنا نفكّها قريب
+var rv := 0.0                         # سرعة الرجوع
+var detour := 0.0                     # زحزحة محسوبة عشان يفوت اللاعب الواقف
+var detour_t := 0.0
+var rounds := 0                       # كم مرة رجع عشان اللاعب، وبعدها بيستنى بس
+var wedged := 0.0                     # في نفس الحتة من متين
+var mark := 0.0
+var thru := 0.0                       # آخر حل لو الزحمة ما انفكّت بأي طريقة: يمر من جوه (نادر)
 var speed_k := 1.0                    # كل سواق وطبعو
 const STEP := 1.4
 var path := PackedVector2Array()      # دربو من ضيلو لحدي قدّام (كل STEP متر)، للتقاطعات
@@ -213,17 +227,84 @@ func path_dir(k: int) -> Vector2: return dir_at(path_s + k * STEP)
 func advance(dt: float) -> void:
 	_seg = _find(s)
 	var want := minf(top[_seg] * speed_k, cap)
+	if back > 0.0 or hold > 0.0: want = 0.0; v = minf(v, 0.4)
 	want = minf(want, sqrt(2.0 * 3.5 * Pace.K * maxf(gap - 0.8, 0.0)))
 	if want < 0.25: want = 0.0
 	var stop := clampf(v * v / (2.0 * maxf(gap - 0.8, 0.3)), 5.5 * Pace.K, 16.0)      # حاجة ظهرت قريب: فرملة طوارئ
 	v = move_toward(v, want, dt * (pull * Pace.K if want > v else stop))
-	s = minf(s + v * dt, length())
-	gap -= v * dt                      # لحدي ما نفحص تاني
-	side = move_toward(side, side_goal, dt * minf(1.6, 0.25 + v * 0.45))
+	rv = move_toward(rv, 1.5 if back > 0.0 else 0.0, dt * 1.6) if back > 0.0 else 0.0
+	var ds := v * dt if back <= 0.0 else -minf(rv * dt, back)
+	var was := [s, side, nudge]
+	s = clampf(s + ds, 0.0, length())
+	side = move_toward(side, side_goal, dt * minf(1.6, 0.25 + maxf(v, rv) * 0.45))
 	nudge = nudge.move_toward(nudge_goal, dt * (0.3 + v * 0.6))
-	_spin = fmod(_spin + v * dt / 0.295, TAU)
+	if thru > 0.0:
+		thru = maxf(0.0, thru - dt)
+		if thru <= 0.0 and near.any(func(o: TrafficBike) -> bool: return is_instance_valid(o) and apart(flat(), forward(), half_len, wide, o.flat(), o.forward(), o.half_len, o.wide) < 0.1): thru = 0.4      # لسه جوه بعض: يكمّلو
+	if _stuck(was):                    # جسم في الدرب: ولا سنتي عليهو. قدّام بس؟ أو الزحزحة بس؟
+		var to := [s, side, nudge]
+		side = was[1]; nudge = was[2]
+		if _stuck(was):
+			s = was[0]; ds = 0.0; side = to[1]; nudge = to[2]
+			if _stuck(was): side = was[1]; nudge = was[2]
+			if back > 0.0: hold = 0.0              # الرجعة اتقفلت: ما يفضل مستني ساكت
+			v = 0.0; rv = 0.0; back = 0.0; gap = minf(gap, 0.0)
+	elif back > 0.0:
+		back += ds
+		if back < 0.02: back = 0.0
+	gap -= v * dt                      # لحدي ما نفحص تاني
+	_spin = fposmod(_spin + ds / 0.295, TAU)
+	hold = maxf(0.0, hold - dt) if back <= 0.0 else hold
+	tried = maxf(0.0, tried - dt); detour_t = maxf(0.0, detour_t - dt)
 	ghost = maxf(0.0, ghost - dt)
 	waiting = waiting + dt if v < 0.15 and gap < 4.0 else 0.0
+	if absf(s - mark) > 5.0:
+		if s > mark + 7.0: rounds = 0
+		mark = s; wedged = 0.0
+	elif v < 0.5 and (gap < 4.0 or hold > 0.0) and not blocked_by_player: wedged += dt
+
+## مكان الجسم لو كان في d من الخط، بنفس زحزحتو: [النص، الاتجاه]
+func pose(d: float, sd := INF) -> Array:
+	var f := point(d + wb)
+	var b := point(d - wb)
+	var w := f - b
+	w = w.normalized() if w.length_squared() > 0.01 else dir_at(d)
+	return [(f + b) * 0.5 + Vector2(-w.y, w.x) * (side if sd == INF else sd) + nudge, w]
+
+## الفاضي بين جسمين (سالب = داخلين في بعض). أبعد من كده ما بيهم
+static func apart(c1: Vector2, d1: Vector2, l1: float, w1: float, c2: Vector2, d2: Vector2, l2: float, w2: float) -> float:
+	var far := c1.distance_to(c2)
+	if far > l1 + l2 + w1 + w2 + 1.0: return far
+	var a := maxf(l1 - w1 * 0.6, 0.1); var b := maxf(l2 - w2 * 0.6, 0.1)      # كبسولة أطول شوية من الجسم، عشان أركانو تدخل فيها
+	var q := Geometry2D.get_closest_points_between_segments(c1 - d1 * a, c1 + d1 * a, c2 - d2 * b, c2 + d2 * b)
+	return q[0].distance_to(q[1]) - w1 - w2
+
+const TOUCH := 0.08
+const NOSE := 0.5                     # قدّام الجسم لازم يفضل فاضي
+## الحركة دي بتقرّبو من جسم وهو لاصق فيهو؟ (البعيد مسموح، عشان اللاصقين يتفكّو)
+func _bumps(was: Array) -> bool:
+	var now := pose(s)
+	var old: Array = []
+	for o in near:
+		if not is_instance_valid(o) or o.is_queued_for_deletion(): continue
+		var g := apart(now[0] + now[1] * NOSE * 0.5, now[1], half_len + NOSE * 0.5, wide, o.flat(), o.forward(), o.half_len, o.wide)
+		if back > 0.0: g = apart(now[0] - now[1] * NOSE * 0.5, now[1], half_len + NOSE * 0.5, wide, o.flat(), o.forward(), o.half_len, o.wide)
+		if g > TOUCH: continue
+		if old.is_empty():
+			var keep := [s, side, nudge]
+			s = was[0]; side = was[1]; nudge = was[2]
+			old = pose(s)
+			s = keep[0]; side = keep[1]; nudge = keep[2]
+		if g < apart(old[0] + old[1] * NOSE * (0.5 if back <= 0.0 else -0.5), old[1], half_len + NOSE * 0.5, wide, o.flat(), o.forward(), o.half_len, o.wide) - 0.0005: jam = o; return true
+	return false
+
+func _stuck(was: Array) -> bool: return _on_man() or (thru <= 0.0 and not near.is_empty() and _bumps(was))
+
+func _on_man() -> bool:
+	if absf(position.x - man[0].x) > half_len + 4.0 or absf(position.z - man[0].y) > half_len + 4.0: return false
+	var now := pose(s)
+	var g := apart(now[0] + now[1] * 0.2, now[1], half_len + 0.2, wide, man[0], now[1], man[1], man[1])
+	return g < 0.1 and g < apart(flat() + forward() * 0.2, forward(), half_len + 0.2, wide, man[0], now[1], man[1], man[1]) - 0.0005
 
 func _place(k: float) -> void:
 	var f := point(s + wb)

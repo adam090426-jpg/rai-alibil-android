@@ -34,6 +34,8 @@ const KINDS := {
 		"half": 2.45, "wide": 0.92, "pull": 1.9, "wb": 1.37, "dust": 0.45, "head": [Vector3(0.55, 0.955, 2.26), Vector3(-0.55, 0.955, 2.26)], "tail": [0.70, 0.98, -2.32]},
 	"buffalo": {"mesh": ["buffalo"], "r": 0.40, "ax": [1.50, -1.68], "track": 0.72, "top": CAR,
 		"half": 2.75, "wide": 0.95, "pull": 1.9, "wb": 1.59, "dust": 0.5, "head": [Vector3(0.55, 0.955, 2.38), Vector3(-0.55, 0.955, 2.38)], "tail": [0.74, 0.66, -2.78]},
+	"bus": {"mesh": ["bus"], "r": 0.48, "ax": [3.05, -2.75], "track": 0.98, "top": TRUCK,
+		"half": 5.25, "wide": 1.2, "pull": 0.8, "wb": 2.9, "dust": 0.5, "head": [Vector3(0.88, 0.98, 5.2), Vector3(-0.88, 0.98, 5.2)], "tail": [0.98, 1.05, -5.16]},
 	"ambulance": {"mesh": ["ambulance"], "r": 0.40, "ax": [1.55, -1.38], "track": 0.78, "top": AMB,
 		"half": 2.45, "wide": 0.92, "pull": 2.0, "wb": 1.46, "dust": 0.3, "head": [Vector3(0.67, 0.96, 2.28), Vector3(-0.67, 0.96, 2.28)], "tail": [0.77, 0.99, -2.44]}}
 
@@ -72,12 +74,12 @@ static func _crowd_mat() -> ShaderMaterial:
 func _build(rng: RandomNumberGenerator) -> void:
 	half_len = d["half"]; wide = d["wide"]; wb = d["wb"]; pull = d["pull"]
 	rad = maxf(wide + 0.2, 0.8); body_w = wide + 0.2; nose = half_len + 0.5; leans = false
-	pass_under = 0.5 if kind == "karo" else (1.0 if kind in ["lorry", "daffar"] else 2.6)
+	pass_under = 0.5 if kind == "karo" else (1.0 if kind in ["lorry", "daffar", "bus"] else 2.6)
 	lane_max = 2.6 if kind in ["lorry", "daffar"] else 2.2
 	engine = kind != "karo"; slow = kind == "karo"
 	lod_k = 1.0 + half_len * 0.18
-	pitch = {"lorry": 0.55, "daffar": 0.66, "rickshaw": 1.2, "trike": 1.05}.get(kind, 0.8)
-	loud = 1.7 if kind in ["lorry", "daffar"] else 0.9
+	pitch = {"lorry": 0.55, "daffar": 0.66, "bus": 0.5, "rickshaw": 1.2, "trike": 1.05}.get(kind, 0.8)
+	loud = 1.7 if kind in ["lorry", "daffar", "bus"] else 0.9
 	speed_k = rng.randf_range(0.88, 1.08)
 	var body: String = d["mesh"][rng.randi() % d["mesh"].size()]
 	var paint := Color(str(PAINTS[kind][rng.randi() % PAINTS[kind].size()])) if PAINTS.has(kind) else Color.WHITE
@@ -113,6 +115,9 @@ func _build(rng: RandomNumberGenerator) -> void:
 	_glow.visible = false
 	add_child(_glow)
 
+func set_paint(c: Color) -> void:
+	for b in _bodies: b.set_instance_shader_parameter("paint", c)
+
 ## واقفة تشحن: الكراتين بتزيد لحدي ما تتملي، وبعدها تمشي
 func _fill(dt: float) -> void:
 	busy = v < 0.2 and stop_at - s < 1.5
@@ -136,7 +141,7 @@ static func _glow_for(k: String) -> ArrayMesh:
 	return _glows[k]
 
 func _anim(dt: float, lamps: float) -> void:
-	if stop_at < INF: _fill(dt)
+	if stop_at < INF and load >= 0.0: _fill(dt)
 	_spin = fposmod(_spin + v * dt * (1.0 / float(d["r"]) - 1.0 / 0.295), TAU)      # الأب بيلف بعجلة الموتر
 	var ahead := dir_at(s + wb + 0.8)
 	var want := clampf(-forward().angle_to(ahead) * 1.3, -0.55, 0.55)

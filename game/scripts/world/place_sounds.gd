@@ -1,6 +1,7 @@
 class_name PlaceSounds
 extends Node
 ## أصوات الأماكن: ونسة السوق وزحمتو، القرى، حمير سوق المواشي، ونداء البايعين.
+## والجناين: قماري وحفيف ورق.
 ## والخلا: صراصير بالليل، طيور الصباح والعصر، ونسيم (tools/build_nature_sounds.js).
 ## بتقوى كل ما تقرّب، وبتمشي مع الزحمة (Walkers.busy) والمطر. بالليل والقوائم: سكوت.
 ## التسجيلات CC0 من Freesound (docs/CREDITS.md)، الملفات من tools/build_market_sounds.js
@@ -14,10 +15,10 @@ const CROWD_R := 170.0
 const VILLAGE_R := 90.0
 const BRAY_R := 190.0
 const CALL_R := 42.0
-const DB := {"market_talk": -5.0, "market_crowd": -8.0, "village": -5.0, "crickets": -17.0, "birds": -15.0, "wind": -22.0}
+const DB := {"market_talk": -5.0, "market_crowd": -8.0, "village": -5.0, "crickets": -17.0, "birds": -15.0, "wind": -22.0, "doves": -12.0, "leaves": -19.0}
 
 var main: Node
-var want := {"market_talk": 0.0, "market_crowd": 0.0, "village": 0.0, "crickets": 0.0, "birds": 0.0, "wind": 0.0}
+var want := {"market_talk": 0.0, "market_crowd": 0.0, "village": 0.0, "crickets": 0.0, "birds": 0.0, "wind": 0.0, "doves": 0.0, "leaves": 0.0}
 var calls: Array[AudioStream] = []
 var brays: Array[AudioStream] = []
 var bray := AudioStreamPlayer.new()
@@ -26,6 +27,7 @@ var bray_t := 12.0
 var call_t := 4.0
 var _loops := {}
 var _markets: Array[Dictionary] = []
+var _yards: Array[Dictionary] = []      # المواقف: نفس همهمة السوق، بس أخف وما بتوصل بعيد
 var _cattle: Array[Dictionary] = []
 var _t := 0.0
 var _last_call := -1
@@ -35,6 +37,7 @@ func setup(m: Node) -> void:
 	main = m
 	if not WorldData.market.is_empty(): _markets.append(WorldData.market)
 	for p: Dictionary in WorldData.market_parts: _markets.append(p)
+	for y: Dictionary in WorldData.stations: _yards.append(y)
 	for f: Dictionary in WorldData.facilities:
 		if f["kind"] == "market": _markets.append(f)
 		elif f["kind"] == "livestock": _cattle.append(f)
@@ -73,8 +76,9 @@ func listen(p: Vector2) -> void:
 	var full := trade(h, WorldClock.rain)
 	var d := _off(p, _markets)
 	var c := _off(p, _cattle)
-	want["market_talk"] = near(d, TALK_R) * full
-	want["market_crowd"] = maxf(near(d, CROWD_R), near(c, CROWD_R * 0.6) * 0.5) * full
+	var y := _off(p, _yards)
+	want["market_talk"] = maxf(near(d, TALK_R), near(y, TALK_R * 0.6) * 0.6) * full
+	want["market_crowd"] = maxf(maxf(near(d, CROWD_R), near(c, CROWD_R * 0.6) * 0.5), near(y, CROWD_R * 0.25) * 0.4) * full
 	var v := INF
 	for g: Dictionary in WorldData.villages: v = minf(v, p.distance_to(Vector2(g["x"], g["z"])) - float(g["r"]))
 	want["village"] = near(v, VILLAGE_R) * Walkers.busy(h, WorldClock.rain)
@@ -83,6 +87,31 @@ func listen(p: Vector2) -> void:
 	var wild := 1.0 if not WorldData.in_town(p.x, p.y, 40.0) else (0.55 if not WorldData.in_town(p.x, p.y, 0.0) else 0.3)
 	wild = minf(wild, 1.0 - 0.7 * maxf(want["market_talk"], want["village"]))
 	nature(h, wild)
+	_shade(h, orchard(p))
+
+## جوه الجنينة: قماري وعصافير وحفيف ورق، والسوق والهوا يخفتو (tools/build_orchard_sounds.js)
+const ORCHARD_R := 45.0
+func _shade(h: float, k: float) -> void:
+	var dry := 1.0 - smoothstep(0.1, 0.4, WorldClock.rain)
+	var day := smoothstep(5.2, 6.2, h) * (1.0 - smoothstep(17.6, 18.8, h))
+	want["doves"] = k * day * dry * lerpf(1.0, 0.45, smoothstep(10.5, 12.0, h) * (1.0 - smoothstep(14.5, 15.8, h)))      # الضهر الطير مقيّل
+	want["leaves"] = k * (1.0 - smoothstep(0.1, 0.5, WorldClock.dust)) * dry
+	if k <= 0.0: return
+	for n: String in ["market_talk", "market_crowd"]: want[n] *= 1.0 - 0.65 * k
+	want["birds"] *= 1.0 - 0.4 * k
+	want["wind"] *= 1.0 - 0.7 * k
+
+## 1 جوه الجنينة بين الشجر، وبتنزل لصفر على بُعد ORCHARD_R من طرفها
+static func orchard(p: Vector2) -> float:
+	var best := 0.0
+	for e: Dictionary in WorldData.planted:
+		if not (e["bb"] as Rect2).grow(ORCHARD_R).has_point(p): continue
+		if WorldData.orchard_at(p.x, p.y) != null: return 1.0
+		var poly: PackedVector2Array = e["poly"]
+		var d := INF
+		for i in poly.size(): d = minf(d, WorldData.seg_dist(p, poly[i], poly[(i + 1) % poly.size()]))
+		best = maxf(best, near(d, ORCHARD_R))
+	return best
 
 ## h الساعة، wild من 0.3 (نص البلد) لـ 1 (خلا)
 func nature(h: float, wild: float) -> void:

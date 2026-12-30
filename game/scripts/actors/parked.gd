@@ -29,6 +29,7 @@ var _force := true
 var _part := false
 var _again := 0.0
 var _mm: Array[MultiMeshInstance3D] = []
+var _warm: MultiMeshInstance3D
 
 func setup(m: Node) -> void:
 	main = m
@@ -61,6 +62,15 @@ func warm(on: bool) -> void:
 		mm.set_instance_color(0, Color.WHITE)
 		mm.custom_aabb = AABB(c.origin - Vector3.ONE * 60.0, Vector3.ONE * 120.0)
 		mm.set_instance_transform(0, Transform3D(Basis(), c.origin - c.basis.z * 9.0 + c.basis.x * (i - 1.0) * 2.0))
+	if on:                                                # وسايل المواقف (world/station_yard.gd): الشادر يجهز ورا التحميل
+		var one := MultiMesh.new()
+		one.transform_format = MultiMesh.TRANSFORM_3D; one.use_colors = true; one.use_custom_data = true
+		one.mesh = load(StationYard.DIR + "rickshaw_far.res"); one.instance_count = 1
+		one.set_instance_transform(0, Transform3D(Basis(), c.origin - c.basis.z * 9.0 + c.basis.y * 2.0))
+		_warm = MultiMeshInstance3D.new()
+		_warm.multimesh = one; _warm.material_override = StationYard.mat()
+		add_child(_warm)
+	elif _warm: _warm.queue_free(); _warm = null
 
 func _process(dt: float) -> void:
 	if main == null or main.player == null or not main.hud.started: return

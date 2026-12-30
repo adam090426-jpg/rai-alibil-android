@@ -31,6 +31,7 @@ var sectors: Dictionary      # world.json.sectors (tools/build_settlements.js)
 var town: Dictionary         # sectors.town_core — نقطة المدينة في OSM
 var market_rows: Array = []  # توسعة السوق: صفوف (world/market_rows.gd)، وأجزاؤها بأسمائها
 var market_parts: Array = []
+var stations: Array = []     # المواقف التلاتة (tools/stations.js، world/station_yard.gd). دكاكينها بتدخل مع market_rows
 var market: Dictionary       # sectors.market_district (مستطيل: x z w d ry)
 var districts: Array = []    # الأحياء المفصّلة (rect + plots + lanes)
 var facilities: Array = []   # مدارس ومباني عامة (مستطيل x z w d ry + blocks) — FacilityBuilder
@@ -127,6 +128,9 @@ func load_data() -> void:
 	market = sectors.get("market_district", {})
 	market_rows = market.get("more", {}).get("rows", [])
 	market_parts = market.get("more", {}).get("parts", [])
+	stations = sectors.get("stations", {}).get("list", [])
+	market_rows = market_rows.duplicate()
+	for yd: Dictionary in stations: market_rows.append_array(yd["rows"])
 	sports_fields = sectors.get("sports_fields", [])
 	facilities = sectors.get("facilities", [])
 	villages = sectors.get("villages", [])
@@ -212,6 +216,7 @@ func start_places() -> Array:
 	for i in camps.size():
 		if not camps[i].get("home", false): add.call("camp_%d" % i, "camp", camps[i]["name"], "فريق رحّل", Vector2(camps[i]["x"], camps[i]["z"]))
 	add.call("market", "town", market["name"], "السوق الكبير", tc)
+	for s: Dictionary in stations: add.call(s["id"], "town", s["name"], "موقف", Vector2(s["x"], s["z"]))
 	for f in sports_fields: add.call(f["id"], "town", f["name"], "ملعب", Vector2(f["x"], f["z"]))
 	for f in facilities:
 		if f["source"] == "user_confirmed": add.call(f["id"], "facility", f["name"], FACILITY_KIND.get(f["kind"], "مرفق"), Vector2(f["x"], f["z"]))
@@ -283,7 +288,7 @@ func _load_plots() -> void:
 	lists += villages.map(func(v): return v.get("plots", []))          # بيوت القرى آخر حاجة، برضو عشان الأرقام
 	for l in lists: n += l.size()
 	var has_m := not market.is_empty()
-	plots.resize((n + (1 + market_rows.size() if has_m else 0)) * 6)
+	plots.resize((n + (1 + market_rows.size() if has_m else 0) + stations.size()) * 6)
 	# الأوض الحقيقية (بصمات المباني) لكل حوش: [باب_x, نمط المنطقة, lx, lz, w, d, ...]
 	var room_lists: Array = districts.map(func(d): return d.get("rooms", [])) + districts.map(func(d): return d.get("infill_rooms", []))
 	room_lists += villages.map(func(v): return v.get("rooms", []))
@@ -305,6 +310,11 @@ func _load_plots() -> void:
 			i += 1
 			var one := [r["x"], r["z"], r["w"], r["d"], r["ry"], -1]
 			for k in 6: plots[i * 6 + k] = float(one[k])
+		i += 1
+	for s: Dictionary in stations:                         # أرض الموقف مستوية وبتبان في الخريطة
+		var one := [s["x"], s["z"], s["w"], s["d"], s["ry"], -1]
+		for k in 6: plots[i * 6 + k] = float(one[k])
+		i += 1
 	var total := plots.size() / 6
 	plot_h0.resize(total)
 	for j in total:
@@ -312,6 +322,9 @@ func _load_plots() -> void:
 		var z := plots[j * 6 + 1]
 		var dm := district_mask(x, z)
 		plot_h0[j] = lerpf(base_height(x, z), dm.y, dm.x)
+		if j > n:                                          # دكاكين الموقف على نفس مستوى أرضو
+			var st := station_at(x, z)
+			if not st.is_empty(): plot_h0[j] = lerpf(base_height(st["x"], st["z"]), district_mask(st["x"], st["z"]).y, district_mask(st["x"], st["z"]).x)
 		var rad := Vector2(plots[j * 6 + 2], plots[j * 6 + 3]).length() * 0.5 + 4.0
 		for cj in range(floori((z - rad) / PH), floori((z + rad) / PH) + 1):
 			for ci in range(floori((x - rad) / PH), floori((x + rad) / PH) + 1):
@@ -355,7 +368,7 @@ func in_town(x: float, z: float, pad := 0.0) -> bool:
 		if rect_sd(x, z, d["rect"]) < pad: return true
 	for f in flats_near(x, z):
 		if rect_sd(x, z, f) < pad + 2.0: return true
-	if market_part(x, z, pad + 1.0): return true
+	if market_part(x, z, pad + 1.0) or not station_at(x, z, pad + 1.0).is_empty(): return true
 	return village_at(x, z) != null and plot_at(x, z).z < pad
 
 ## جوه جزو من توسعة السوق؟
@@ -363,6 +376,12 @@ func market_part(x: float, z: float, pad := 0.0) -> bool:
 	if market_parts.is_empty() or absf(x - market["x"]) > 260.0 or absf(z - market["z"]) > 260.0: return false
 	for p: Dictionary in market_parts: if rect_sd(x, z, p) < pad: return true
 	return false
+
+## الموقف الفيهو النقطة، أو {}
+func station_at(x: float, z: float, pad := 0.0) -> Dictionary:
+	for s: Dictionary in stations:
+		if absf(x - float(s["x"])) < 60.0 + pad and absf(z - float(s["z"])) < 60.0 + pad and rect_sd(x, z, s) < pad: return s
+	return {}
 
 ## القرية العندها بيوت حقيقية والنقطة دي في حدودها
 func village_at(x: float, z: float) -> Variant:
@@ -851,6 +870,8 @@ func place_name(x: float, z: float) -> String:
 	if MangoTrade.at_shade(Vector2(x, z)): return MangoTrade.SHADE_NAME
 	if not market.is_empty() and rect_sd(x, z, market) < 6.0: return market["name"]
 	for p: Dictionary in market_parts: if rect_sd(x, z, p) < 3.0: return p["name"]
+	var st := station_at(x, z, 2.0)
+	if not st.is_empty(): return st["name"]
 	for f in flats_near(x, z):
 		if rect_sd(x, z, f) < 6.0: return f["name"]
 	for d in districts_near(x, z):

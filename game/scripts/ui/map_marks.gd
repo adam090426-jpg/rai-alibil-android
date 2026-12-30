@@ -4,7 +4,7 @@ extends Control
 ## طبقة زي طبقة الدرب: بتتحرّك مع الخريطة، وبتترسم تاني لما حاجة تتغيّر بس.
 
 const OPEN_COL := Color("7fcf7a")
-const LEGEND := [["shop", "دكان فاتح", OPEN_COL], ["sack", "شغل وتوصيل", UiKit.GOLD], ["home", "أهلك وبيتك", Color("ffe9c0")], ["camel", "بيع وشرا الإبل", Color("f0b070")], ["moto", "موترك وعربيتك", Color("ff8a70")], ["mango", "جناين المانجو", Color("ffc04d")], ["hand", "عمال الجناين", Color("d6b8f0")]]
+const LEGEND := [["shop", "دكان فاتح", OPEN_COL], ["sack", "شغل وتوصيل", UiKit.GOLD], ["home", "أهلك وبيتك", Color("ffe9c0")], ["camel", "بيع وشرا الإبل", Color("f0b070")], ["moto", "موترك وعربيتك", Color("ff8a70")], ["mango", "جناين المانجو", Color("ffc04d")], ["hand", "عمال الجناين", Color("d6b8f0")], ["bus", "المواقف", Color("9fd6a4")]]
 
 var hud: Hud
 var _t := 0.0
@@ -74,6 +74,8 @@ func _paint() -> void:
 	for id: String in Groves.market():             # الجناين: زي البيوت
 		if Groves.owned(id): put.call(Groves.board_at(id), "mango", LEGEND[5][2], r)
 		elif big and ppm >= 0.12: put.call(Groves.board_at(id), "mango", Color("c98a6a"), small)
+	for s: Dictionary in WorldData.stations:
+		if ppm >= 0.12 or s["use"] == "bus": put.call(Vector2(s["x"], s["z"]), "bus", LEGEND[7][2], r if ppm >= 0.12 else small)
 	put.call(MangoTrade.SHADE, "hand", LEGEND[6][2], r if ppm >= 0.12 else small)
 	var f := HerdBook.market()
 	if not f.is_empty(): put.call(Vector2(f["x"], f["z"]), "camel", LEGEND[3][2], r)

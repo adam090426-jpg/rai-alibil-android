@@ -2,7 +2,7 @@ class_name Loads
 extends RefCounted
 ## الأمانات (شوال، كرتونة، لفّة) وزينة السرج والجرس: مجسمات صغيرة بالكود، وكل واحد بيتعمل مرة واحدة.
 
-const CAR_ONLY := ["drum", "kids", "patient", "riders1", "riders2", "riders3", "riders4"]      # بيمشو بالعربية بس
+const CAR_ONLY := ["mango", "drum", "kids", "patient", "riders1", "riders2", "riders3", "riders4"]      # بيمشو بالعربية بس
 const CREW := ["manSit", "womanSit", "shirtSit", "manSit"]
 static var _m := {}
 
@@ -11,6 +11,7 @@ static func kind_of(what: String) -> String:
 	if what.begins_with("شوال"): return "sack"
 	if what.begins_with("كرتونة"): return "box"
 	if what.begins_with("برميل"): return "drum"
+	if what == "مانجو": return "mango"
 	if what == "أولاد": return "kids"
 	if what == "عيان": return "patient"
 	if what.begins_with("ركاب "): return "riders" + what.right(1)
@@ -23,6 +24,7 @@ static func node(kind: String) -> MeshInstance3D:
 			"sack": _sack(k)
 			"box": _box(k)
 			"drum": _drum(k)
+			"mango": _mango(k)
 			"roll": _roll(k)
 			"tassels": _tassels(k)
 			"bell": _bell(k)
@@ -72,6 +74,18 @@ static func _drum(k: MeshKit) -> void:
 	for i in 3:
 		var at := Transform3D(Basis(), Vector3([-0.36, 0.30, -0.02][i], 0.0, [0.0, 0.05, -0.66][i]))
 		k.lathe([Vector2(0.0, -0.02), Vector2(0.29, -0.02), Vector2(0.30, 0.0), Vector2(0.29, 0.02), Vector2(0.29, 0.28), Vector2(0.302, 0.30), Vector2(0.29, 0.32), Vector2(0.29, 0.58), Vector2(0.302, 0.60), Vector2(0.29, 0.62), Vector2(0.29, 0.86), Vector2(0.27, 0.88), Vector2(0.0, 0.87)], 12, Color(["2f5f8a", "3f6f4a", "2f5f8a"][i]), at)
+
+## كراتين مانجو مرصوصة في صندوق البوفالة: 3 في العرض × 5، دورين، وفوقها ورق أخضر (زي OrchardCrew._stack). نص الصندوق = 0,0,0 على أرضيتو
+static func _mango(k: MeshKit) -> void:
+	for row in 5:
+		for col in 3:
+			var x := (col - 1) * 0.47
+			var z := (row - 2) * 0.355
+			var tall := 2 if (row * 3 + col) % 7 != 5 else 1            # واحدة ناقصة، ما مرصوصة بالمسطرة
+			for up in tall: k.box(Vector3(0.45, 0.25, 0.335), Color(["8a6238", "94693d", "7f5a33"][(row + col + up) % 3]), MeshKit.T(Vector3(x, 0.13 + up * 0.265, z), Vector3(0, 0.03 * sin(row * 2.1 + col), 0)), 0.05)
+			for i in 6:
+				var a := i * 2.39996 + col
+				k.sphere(0.1, 4, 2, Color(["24481b", "2f5a22", "3b6b28", "1e3f18"][(i + row) % 4]), MeshKit.T(Vector3(x + cos(a) * 0.13, 0.015 + tall * 0.265, z + sin(a) * 0.09), Vector3(0.25 * sin(i * 1.9), a * 1.7, 0.3 * cos(i * 2.7)), Vector3(1.25, 0.10, 0.6)), 0.08)
 
 ## يعلّق حاجة على عظمة. at = مكانها في الموديل وهو واقف في وضع الراحة
 static func hang(skel: Skeleton3D, bone: String, n: Node3D, at: Transform3D) -> Node3D:

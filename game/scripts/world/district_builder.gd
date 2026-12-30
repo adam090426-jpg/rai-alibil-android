@@ -95,7 +95,8 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 	var has_market: bool = not W.market.is_empty() and W.tile_key(float(W.market["x"]), float(W.market["z"])) == k
 	var fac: Array = facility.in_tile(k)
 	var rows := MarketRows.in_tile(k)
-	if idx.is_empty() and not has_market and fac.is_empty() and rows.is_empty(): return
+	var yards := StationYard.in_tile(k)
+	if idx.is_empty() and not has_market and fac.is_empty() and rows.is_empty() and yards.is_empty(): return
 	var t0 := Time.get_ticks_usec()
 	var lamps: Array[float] = []
 	_lamps = lamps
@@ -125,6 +126,7 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 		facility.build(f, L, col_on, node)
 		facility.sign_board(f, node)
 	for r: Dictionary in rows: MarketRows.build(self, r, L, col_on)
+	for s: Dictionary in yards: StationYard.build(self, s, L, col_on, node)
 	_poles(k, L, col_on)
 	for key: String in L:
 		L[key].build(node)

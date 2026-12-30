@@ -1,12 +1,14 @@
 # بيحوّل شجر Blender (art/nature/scripts/trees.py) لملفات .res في assets/nature:
-#   godot --headless --path game --script res://scripts/core/gen_nature_tool.gd -- <فولدر nature_meshes>
+#   godot --headless --path game --script res://scripts/core/gen_nature_tool.gd -- <فولدر nature_meshes> [أسماء بس: heglig_hi,heglig_lo]
 extends SceneTree
 func _init() -> void:
 	var dir := OS.get_cmdline_user_args()[0]
 	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(dir + "/nature_meshes.json"))
 	var f := FileAccess.get_file_as_bytes(dir + "/nature_meshes.bin").to_float32_array()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://assets/nature"))
+	var only := OS.get_cmdline_user_args()[1].split(",") if OS.get_cmdline_user_args().size() > 1 else PackedStringArray()
 	for k: String in info:
+		if not only.is_empty() and not k in only: continue
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var o := int(info[k]["off"])

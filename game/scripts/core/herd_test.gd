@@ -78,6 +78,7 @@ func _ready() -> void:
 	life.act()
 	ok("the market opens on the camels for sale", hud.life_panel.visible and hud.life_panel.tab == "trade")
 	await shot("trade")
+	life.d()["money"] = 100
 	ok("not without money", bk.buy(of[0]) != "" and ids() == first and life.money() == 100)
 	life.add(5000, "هدية")
 	hud.life_panel._buy_camel(of[0])

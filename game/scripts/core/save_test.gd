@@ -193,7 +193,7 @@ func _ready() -> void:
 	var places := WorldData.start_places()
 	auto.every = 999.0
 	for n in [1, 2, 3]:                              # 3 رحلات بحالات مختلفة، بالحفظ التلقائي نفسو
-		SaveGame.slot = n; SaveGame.new_game(); main.life.add(n * 1000, "فحص")
+		SaveGame.slot = n; SaveGame.new_game(); main.life.d()["money"] = 100; main.life.add(n * 1000, "فحص")
 		pl.set_hero("young_man" if n == 2 else "shepherd")
 		main.world.load_around(places[n]["pos"]); pl.start_at(places[n]); SaveGame.play_time = n * 600.0
 		ok("slot %d saved" % n, auto.save())

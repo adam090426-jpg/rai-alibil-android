@@ -31,6 +31,8 @@ func stops() -> Array:
 	_stops.append({"id": "market", "name": m["name"], "pos": Vector2(m["x"], m["z"]), "rect": m, "town": true})
 	for f: Dictionary in WorldData.facilities:
 		if f["id"] in ["hospital", "livestock_market"]: _stops.append({"id": f["id"], "name": f["name"], "pos": Vector2(f["x"], f["z"]), "rect": f, "town": true})
+	for s: Dictionary in WorldData.stations:                  # مواقف المدينة: اللواري والعربات، والباصات (نازلين من السفر)
+		if s["use"] != "near": _stops.append({"id": s["id"], "name": s["name"], "pos": Vector2(s["x"], s["z"]), "rect": s, "town": true})
 	for i in WorldData.villages.size(): _stops.append({"id": "village_%d" % i, "name": WorldData.villages[i]["name"], "pos": Vector2(WorldData.villages[i]["x"], WorldData.villages[i]["z"]), "r": 42.0})
 	for i in WorldData.camps.size():
 		var c: Dictionary = WorldData.camps[i]

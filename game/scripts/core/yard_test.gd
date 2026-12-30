@@ -150,17 +150,19 @@ func _fix() -> void:
 	for k: String in ["cruiser", "buffalo"]:
 		var a: Dictionary = row[k + "_ref"]
 		var b: Dictionary = row[k]
-		for q: String in ["run", "stop", "yaw30", "yaw60", "side60", "rear30", "rear60", "wall0", "wall1", "wall2", "wall3"]: ok("%s %s same as the reference" % [k, q], is_equal_approx(a[q], b[q]), "%.3f" % b[q])
+		for q: String in ["run", "stop", "yaw30", "rear30", "wall0", "wall1", "wall2", "wall3"]: ok("%s %s same as the reference" % [k, q], is_equal_approx(a[q], b[q]), "%.3f" % b[q])
+		# 2026-12-30، طلب صاحب اللعبة: اللفّة في السرعة أضيق (Motorbike._bend)
+		ok(k + ": turns tighter at 60, without spinning out", b["yaw60"] > a["yaw60"] * 1.3 and b["yaw60"] < a["yaw60"] * 1.7 and b["rear60"] < 20.0, "%.0f deg/s, rear %.0f" % [b["yaw60"], b["rear60"]])
 		ok(k + ": forward again within 1 s", b["back"] < 1.0 and a["back"] > 1.5, "%.2f was %.2f" % [b["back"], a["back"]])
 		ok(k + ": 15 deg wall keeps most of the speed", b["wall0"] > 44.0, "%.0f" % b["wall0"])
 		ok(k + ": head-on still stops", b["wmax3"] < 8.0, "%.0f" % b["wmax3"])
 		for w in 4: ok(k + " wall %d no jump" % w, b["jump%d" % w] < 25.0, "%.0f cm" % b["jump%d" % w])
-	# مشوار طويل من غير خبط ولا رجوع: المرجع والمصلّحة لازم يكونوا في نفس النقطة بالظبط
+	# مشوار طويل عديل (اللفّة اتغيّرت بقصد) من غير خبط ولا رجوع: المرجع والمصلّحة لازم يكونوا في نفس النقطة بالظبط
 	for k: String in ["cruiser", "buffalo"]:
 		var ends := []
 		for ref: bool in [true, false]:
 			var m := _still(k, ref, 0)
-			for i in 1500: m.drive(DT, 1.0 if i % 500 < 380 else 0.0, 1.0 if i % 500 > 440 else 0.0, sin(i * 0.011) * 0.35, 1.0 if i % 700 > 670 else 0.0)
+			for i in 1500: m.drive(DT, 1.0 if i % 500 < 380 else 0.0, 1.0 if i % 500 > 440 else 0.0, 0.0, 1.0 if i % 700 > 670 else 0.0)
 			ends.append([m.position, m.heading(), m.v])
 		ok(k + ": same drive, same end point", ends[0][0].distance_to(ends[1][0]) < 1e-3 and is_equal_approx(ends[0][1], ends[1][1]), str(ends[1][0]))
 

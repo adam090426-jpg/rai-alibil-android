@@ -1,6 +1,6 @@
 extends "res://scripts/core/buddy_test.gd"
 ## فحص إضافات 2026-12-29: الدليل والخريطة، الإعدادات، السواقة، والناس والأصوات
-## godot --headless --path game res://scripts/core/extras_test.tscn -- --extrastest --mobile [--part=guide|settings|driving|people]
+## godot --headless --path game res://scripts/core/extras_test.tscn -- --extrastest --mobile [--part=guide|settings|driving|people|corner|heat]
 const S := "user://extras_test.json"
 var W := WorldData
 
@@ -17,7 +17,7 @@ func _ready() -> void:
 	for n: Node in [pl, life, main, main.folk]: n.set_process(false)
 	WorldClock.frozen = false; WorldClock.running = false; WorldClock.set_t(24.0 * 5 + 10.0)      # الشتا، الصباح
 	var part := str(DebugShot.args.get("part", "all"))
-	for p: String in ["guide", "settings", "driving", "stuck", "stuckcar", "people"]:
+	for p: String in ["guide", "settings", "driving", "stuck", "stuckcar", "people", "corner", "heat"]:
 		if part == "all" or part == p: await call(p)
 	for n in range(1, SaveGame.SLOTS + 1): SaveGame.erase(n)
 	print("EXTRASTEST DONE  fails=%d" % _fails)
@@ -428,3 +428,74 @@ func _alone(b: Control) -> bool:
 	for c: Control in hud.moto_hud.buttons + [hud.mount_btn, hud.act_btn, hud.set_btn, hud.time_btn, hud.wallet_btn, hud.minimap, hud.moto_hud.dial]:
 		if c.is_visible_in_tree() and c.get_global_rect().intersects(b.get_global_rect()): print("   touches ", c.name, " ", c.get_global_rect(), " mine ", b.get_global_rect(), " idx ", hud.moto_hud.buttons.find(c)); return false
 	return true
+
+# ------------------------------------------------------------------ لفّة العربية في السرعة
+class FlatCar extends Car:
+	var lim := 55.0
+	func _limit() -> float: return lim
+	func _solve(_h: Array) -> bool: return true
+	func _settle(_dt: float) -> void: pass
+	func _effects(_dt: float) -> void: pass
+
+## [عرض القوس بالمتر لحدي 90 درجة، السرعة بعدها]
+func _quarter(c: FlatCar, k: float, gas: float, dt := 1.0 / 30.0) -> Array:
+	c.lim = k / 3.6; c.place(Vector2.ZERO, 0.0); c.limit = c.lim; c.v = c.lim
+	var t := 0.0
+	while absf(c.heading()) < PI / 2 and t < 12.0: c.drive(dt, gas, 0.0, 1.0); t += dt
+	return [absf(c.position.x), c.v * 3.6]
+
+func corner() -> void:
+	for kind: String in ["cruiser", "buffalo"]:
+		var c := FlatCar.new(herd, kind); main.stage.add_child(c)
+		for q: Array in [[70.0, 11.0], [90.0, 13.0], [120.0, 21.0]]:
+			var w := _quarter(c, q[0], 1.0)
+			var old_w: Array
+			c.mend = false; old_w = _quarter(c, q[0], 1.0); c.mend = true
+			ok("%s: a corner at %d km/h is tight" % [kind, q[0]], w[0] < q[1] and w[0] < old_w[0] * 0.55, "%.0f m, was %.0f m, leaves at %.0f km/h" % [w[0], old_w[0], w[1]])
+		var a := _quarter(c, 90.0, 1.0); var b := _quarter(c, 90.0, 1.0, 1.0 / 60.0)
+		ok(kind + ": the same at 30 and 60 frames", absf(a[0] - b[0]) < 1.5, "%.1f and %.1f m" % [a[0], b[0]])
+		c.mend = false; var s0 := _quarter(c, 30.0, 1.0); c.mend = true; var s1 := _quarter(c, 30.0, 1.0)
+		ok(kind + ": slow driving did not change", absf(s0[0] - s1[0]) < 0.3 and absf(s0[1] - s1[1]) < 1.0, "%.1f and %.1f m" % [s0[0], s1[0]])
+		c.lim = 25.0; c.place(Vector2.ZERO, 0.0); c.limit = 25.0; c.v = 25.0
+		for i in 90: c.drive(1.0 / 30.0, 1.0, 0.0, 0.35 if i % 30 < 8 else 0.0)
+		ok(kind + ": a light touch does not brake", c.v > 24.0, "%.0f km/h" % (c.v * 3.6))
+		c.queue_free()
+	ok("the motorbike is as before", not pl.moto.mend)
+
+# ------------------------------------------------------------------ حرارة التلفون
+func heat() -> void:
+	var G := GraphicsSettings
+	var c := G.Cool.new()
+	ok("a cool phone changes nothing", not c.feed(0, 5000.0, 15.0) and c.level == 0)
+	ok("warm, then hot", c.feed(1, 60.0, 15.0) and c.level == 1 and c.feed(2, 90.0, 15.0) and c.level == 2 and c.feed(5, 100.0, 15.0) and c.level == 3)
+	var n := 0
+	while c.level > 1 and n < 100: c.feed(0, 200.0, 15.0); n += 1
+	ok("back step by step, 3 minutes each, never to the full load", n == 24 and c.level == 1 and not c.feed(0, 9000.0, 900.0), "%d checks" % n)
+	c = G.Cool.new(); c.feed(-1, 400.0, 15.0); var early := c.level; c.feed(-1, 500.0, 15.0)
+	ok("no thermometer: calmer after 8 minutes", early == 0 and c.level == 1)
+	ok("frame rates that fit the screen", [G.soft_fps(60.0), G.soft_fps(90.0), G.soft_fps(120.0), G.soft_fps(144.0)] == [30, 45, 40, 48])
+	# الدقة
+	var a := G.Adapt.new()
+	for t in 3:
+		a.setup(t, 1080.0); var first := a.lines()
+		for i in 60: a.feed(60.0, 60)
+		ok("tier %d: the picture never climbs past its start" % t, a.lines() == first and first == Quality.LINES[t][Quality.LINES_START[t]], "%d" % int(first))
+	a.setup(1, 1080.0, 2); var two := a.lines(); a.setup(1, 1080.0, 3)
+	ok("hotter = fewer lines", two == 640.0 and a.lines() == 540.0)
+	# على اللعبة نفسها
+	var keep := [G.fps, G.ram_gb, G.gpu, G.refresh, G.mode, Quality.tier]
+	DebugShot.args["ram"] = "8"; G.ram_gb = 8.0; G.gpu = "Adreno 642L"; G.refresh = 90.0; G.fps = 0; G.mode = "auto"; Quality.tier = G.wanted_tier()
+	main.apply_graphics()
+	var out := []
+	for l in 4:
+		G.cool.level = l; main._cooler(); out.append([G.target_fps(), int(main.lines), Quality.shadows()])
+	ok("60, then 45, then 30", out.map(func(o: Array) -> int: return o[0]) == [60, 45, 30, 30], str(out))
+	ok("shadows go only when very hot", out.map(func(o: Array) -> bool: return o[2]) == [true, true, true, false] and out[3][1] <= out[1][1], str(out))
+	G.fps = 60; G.cool.level = 2; var own := G.target_fps(); G.cool.level = 3
+	ok("your own choice stays unless it is very hot", own == 60 and G.target_fps() == 30)
+	G.cool.level = 0; G.fps = keep[0]; G.ram_gb = keep[1]; G.gpu = keep[2]; G.refresh = keep[3]; G.mode = keep[4]; Quality.tier = keep[5]; DebugShot.args.erase("ram")
+	main.apply_graphics()
+	# الخريطة
+	hud.open_map(); main._process(0.02); var off: bool = main.stage.disable_3d
+	hud.close_map(); main._process(0.02)
+	ok("no world is drawn behind the big map", off and not main.stage.disable_3d)

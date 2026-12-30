@@ -242,11 +242,12 @@ func drive(dt: float, gas: float, brake: float, turn: float, pull := 0.0) -> voi
 	# الدركسون بيلحق الإصبع طوالي، ومع السرعة العالية أهدى شوية
 	var fast := clampf(absf(v) / ROAD, 0.0, 1.0)
 	var back := signf(turn) != signf(steer) or absf(turn) < absf(steer)
+	if mend: _bend(dt, turn)
 	steer = move_toward(steer, turn, dt * (lerpf(16.0, 12.0, fast) * (GraphicsSettings.steer_k() if steer == 0.0 else 1.0) if back else lerpf(13.0, 8.0, fast) * GraphicsSettings.steer_k()))
 	_brake = brake
 	_speed(dt, gas, brake)
 	var geo := v / base * tan(steer * lerpf(STEER_SLOW, STEER_FAST, smoothstep(0.0, 0.8, fast)))
-	var grip := TURN_G * turn_k / maxf(absf(v), 1.0) * absf(steer) * lerpf(1.0, 1.75, hand)
+	var grip := TURN_G * turn_k / maxf(absf(v), 1.0) * absf(steer) * lerpf(1.0, 1.75, hand) * (lerpf(1.0, BITE, smoothstep(8.0, 20.0, absf(v))) if mend else 1.0)
 	_omega = -clampf(geo * lerpf(1.0, 1.5, hand), -grip, grip)
 	_slide(dt)
 	# خطوات صغيرة عشان ما ينط فوق حيطة رفيعة في فريم واحد
@@ -257,6 +258,16 @@ func drive(dt: float, gas: float, brake: float, turn: float, pull := 0.0) -> voi
 	_settle(dt)
 	_animate(dt)
 	_effects(dt)
+
+## لفّة العربية في السرعة: كانت بتاخد قوس كبير (50 متر على 90 كم/س). المسكة بتزيد مع السرعة (BITE)، وكل ما تمسك اللفّة
+## العربية بتهدّي براها لحدي سرعة الناصية، زي زول بيرفع رجلو. الضغطة الخفيفة ما بتهدّيها. القياس: moto_test
+const BITE := 1.55
+const CORNER := 16.0              # م/ث ≈ 58 كم/س: تحتها ما في تهدية
+const SCRUB := 15.0               # م/ث²
+var _held := 0.0
+func _bend(dt: float, turn: float) -> void:
+	_held = move_toward(_held, 1.0 if absf(turn) > 0.55 else 0.0, dt * (2.8 if absf(turn) > 0.55 else 6.0))
+	if v > CORNER: v = maxf(CORNER, v - SCRUB * smoothstep(0.35, 1.0, _held) * absf(steer) * dt)
 
 ## الإبل القريبة بس: نحسبها مرة في الفريم، ما مع كل خطوة
 func _gather(dt: float) -> void:

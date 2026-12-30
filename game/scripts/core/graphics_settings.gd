@@ -32,7 +32,7 @@ static var crowd := 1                         # زحمة الشوارع: 0 خف�
 static var steer := 1                         # سرعة الدركسون: 0 هادي، 1 عادي، 2 سريع
 static var inside := false                    # الكاميرا جوه العربية، في مقعد السواق (actors/cockpit.gd). ما من الرحلة، فما في ملف الحفظ
 static var north_up := false                  # الخريطة الصغيرة: الشمال فوق طوالي، بدل ما تلف معاك
-static func crowd_k() -> float: return [0.5, 1.0, 1.4][crowd]
+static func crowd_k() -> float: return [0.5, 1.0, 1.4][crowd] * (0.6 if cool.level >= 2 else 1.0)
 static func steer_k() -> float: return [0.65, 1.0, 1.45][steer]
 static var coached := false                   # شاف دليل أول مرة (ui/coach.gd)
 static var on_change := Callable()            # main.gd: بيطبّق التغيير على اللعبة الشغالة
@@ -165,11 +165,15 @@ static func wanted_tier() -> int:
 
 ## سقف الفريمات. 0 = من غير سقف (كمبيوتر في التلقائي، والاختبارات)
 static func target_fps() -> int:
-	if fps > 0: return fps
+	if fps > 0: return fps if cool.level < 3 else mini(fps, 30)      # اختيار اللاعب بنمشي عليهو، إلا لو التلفون سخن شديد
 	var a: Dictionary = DebugShot.args
 	if not Quality.mobile() or (not a.is_empty() and not a.has("ram") and not a.has("gpu") and not a.has("adapt")): return 0
 	var t := guess_fps(wanted_tier(), ram_gb, refresh)
-	return mini(t, learned_fps) if learned_fps > 0 else t
+	if learned_fps > 0: t = mini(t, learned_fps)
+	return mini(t, [90, soft_fps(refresh), 30, 30][cool.level])
+
+## فريمات الراحة لما التلفون يدفا: قسمة صحيحة من سرعة الشاشة عشان الحركة تفضل متساوية (45 في شاشة 90، و40 في 120)
+static func soft_fps(hz: float) -> int: return 48 if hz >= 140.0 else (40 if hz >= 115.0 else (45 if hz >= 85.0 else 30))
 
 static func fps_options() -> Array:
 	return FPS_CHOICES.filter(func(f: int) -> bool: return f < 90 or refresh >= 89.0)
@@ -245,6 +249,25 @@ static func ram_text() -> String:
 	return "%d" % roundi(ram_gb)
 
 
+static var cool := Cool.new()
+
+## حرارة التلفون (PhoneMeter.heat: 0 عادي، 1 دافي، 2 سخن شوية، 3+ سخن، −1 ما معروفة) ← درجة التخفيف:
+## 1 = فريمات أهدى، 2 = 30 فريم ودقة أقل وزحمة أخف، 3 = أقل دقة ومن غير ضل. لما يبرد بنرجع درجة كل 3 دقايق، لحدي 1 بس:
+## التلفون الدفا مرة بـ 60 بيدفا تاني، فما بنتأرجح. حساب صافي عشان يتجرّب (extras_test --part=heat)
+class Cool:
+	const BLIND := 480.0                  # ما بنعرف الحرارة (أندرويد قديم): بعد 8 دقايق لعب بنهدّي براها
+	const CALM := 180.0
+	var level := 0
+	var _calm := 0.0
+	func feed(heat: int, played: float, dt: float) -> bool:
+		var want := mini(heat, 3) if heat >= 0 else (1 if played > BLIND else 0)
+		if want > level: level = want; _calm = 0.0; return true
+		if want == level or level <= 1: _calm = 0.0; return false
+		_calm += dt
+		if _calm < CALM: return false
+		_calm = 0.0; level -= 1
+		return true
+
 ## بيقرر متين الدقة تنزل أو تطلع، من متوسط الفريمات في كل نافذة قياس (3 ثواني). حساب صافي من غير عُقد.
 ## بما إن الفريمات مسقوفة على الهدف، ما بنقدر نعرف «فاضل كم قوة»: بنجرّب درجة فوق، ولو ما نفعت بنرجع
 ## وبنستنى 3 أضعاف الزمن قبل التجربة الجاية. فما بيتأرجح، ولو التلفون سخن وبرد بيرجع بالراحة.
@@ -252,6 +275,7 @@ class Adapt:
 	enum {STAY, LINES, TOO_SLOW}
 	const SLOW := 0.85                    # أقل من كدا من الهدف = بطيء
 	const FINE := 0.95
+	## الدقة ما بتطلع فوق البداية (كانت بتطلع 720 ← 900 لحدي ما الكرت يشتغل بآخر قوتو طول الوقت، ودا كان بيسخّن التلفون)
 	var levels: Array = [720.0]
 	var lv := 0
 	var top := 0
@@ -262,10 +286,10 @@ class Adapt:
 	func lines() -> float: return levels[lv]
 
 	## native = سطور الشاشة الحقيقية: الدرجات الفوقها ما ليها معنى
-	func setup(tier: int, target: int, native: float) -> void:
+	func setup(tier: int, native: float, warm := 0) -> void:
 		levels = Quality.LINES[tier]
 		lv = Quality.LINES_START[tier]
-		top = lv if target > 0 and target <= 30 else levels.size() - 1      # 30 فريم: ما بنطلع، القوة الفاضلة برودة وبطارية
+		top = 0 if warm >= 3 else maxi(0, lv - (1 if warm == 2 else 0))      # القوة الفاضلة برودة وبطارية
 		while top > 0 and float(levels[top - 1]) >= native: top -= 1
 		lv = mini(lv, top)
 		_bad = 0; _good = 0

@@ -67,6 +67,7 @@ func text(d: PackedFloat32Array, h0: int, h1: int) -> String:
 
 ## حالة الحرارة من أندرويد (0 عادي … 6)، أو −1 لو ما معروفة: قبل أندرويد 10، أو كمبيوتر
 static func heat() -> int:
+	if DebugShot.args.has("heat"): return int(DebugShot.args["heat"])      # تلفون سخن مزيّف: --heat=2 --adapt
 	if OS.get_name() != "Android" or not Engine.has_singleton("AndroidRuntime"): return -1
 	if int(OS.get_version().get_slice(".", 0)) < 10: return -1
 	var rt: Object = Engine.get_singleton("AndroidRuntime")

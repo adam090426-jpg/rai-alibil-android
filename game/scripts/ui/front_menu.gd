@@ -423,6 +423,10 @@ func _tap_map(p: Vector2) -> void:
 func _draw_map() -> void:
 	var sz := _map.size
 	if hud.map_tex: _map.draw_texture_rect(hud.map_tex, Rect2(Vector2.ZERO, sz), false)
+	if hud.grove_mesh:
+		_map.draw_set_transform(_on_map(Vector2.ZERO), 0, Vector2.ONE * _map_k())
+		_map.draw_mesh(hud.grove_mesh, null, Transform2D.IDENTITY, Hud.GROVE_COL)
+		_map.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 	for r in WorldData.roads:
 		if r["kind"] == "lane" or r["kind"] == "town_street": continue
 		var out := PackedVector2Array()

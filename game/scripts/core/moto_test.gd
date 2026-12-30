@@ -195,6 +195,7 @@ func _open(p: Vector2, dir: Vector2, half: float, r: float) -> bool:
 ## العربيات: الزحلقة وفرامل اليد، والحيطان، والحفظ، والركوب
 func _cars() -> void:
 	var s := _straight(["arterial", "connector"])
+	main.life.set_process(false)                 # لوري المانجو من غير مشوار: اللعبة بتشيلو (MangoRun.tick)
 	for k: String in Car.SPECS:
 		m = pl.give_car(k, s[0], s[1])
 		ok(k + ": hero, near and far bodies", (m as Car)._bodies.size() == 3 and (m as Car)._bodies.all(func(b: MeshInstance3D) -> bool: return b.mesh != null))
@@ -205,7 +206,7 @@ func _cars() -> void:
 			top[0] = maxf(top[0], m.v); top[1] += DT
 			hud.joy = Vector2(clampf(-angle_difference(m.heading(), s[1]) * 4.0, -1, 1), 0)
 			return false)
-		ok(k + ": gets moving", top[0] > 20.0 * Pace.K and top[0] <= Motorbike.ROAD + 0.01, "%.0f km/h in 14 s" % (top[0] * 3.6))
+		ok(k + ": gets moving", top[0] > 20.0 * Pace.K * float(Car.SPECS[k].get("pace", 1.0)) and top[0] <= Motorbike.ROAD + 0.01, "%.0f km/h in 14 s" % (top[0] * 3.6))
 		ok(k + ": the driver sits inside", pl.human.position.distance_to(m.position) < 1.6)
 		# اللفّة العادية ما بتزحلق كتير، وفرامل اليد بتزحلق
 		m.v = 16.0 * Pace.K; hud.gas_on = false; hud.joy = Vector2(1, 0)

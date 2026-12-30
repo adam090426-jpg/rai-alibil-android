@@ -13,6 +13,11 @@ const WALK := "Anim_Walk_Staff"
 const IDLE := "Pose_Stand"
 const RIDE := "Pose_Ride"
 const AIR := "Pose_Lead"
+const RUN := "Run"                   # من ملف براهو (scripts/07_run.gd)، الـ glb ما اتلمس
+const RUN_RES := "res://assets/characters/kordofan_shepherd/Run.res"
+const RUN_GROUND := 3.4              # سرعة الأرض في دورة الجري (م/ث)
+const RUN_ON := 6.4                  # المشي العادي 5.5 والجري 11.5 (player.gd)
+const RUN_OFF := 5.9
 const WALK_CYCLE := 32.0 / 24.0      # ثانية — الدورة في Blender 32 فريم
 const ANIM_SPEED := 2.2              # سرعة اللعب (م/ث) اللي الدورة فيها بسرعتها العادية
 const SEAT_DROP := 0.09              # من مفصل الورك (عظمة root) لنقطة القعدة تحت (عظام الجلوس)
@@ -36,6 +41,17 @@ func _init() -> void:
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_setup()
+	if not _is_hero(): return
+	alive = HeroLife.new()
+	skel.add_child(alive)
+	alive.setup(ap.has_animation(WALK))
+
+## نَفَس ورمشة ولفّة راس (hero_life.gd). gaze = نقطة يعاين ليها، INF = قدامو
+var alive: HeroLife
+func _is_hero() -> bool: return true          # أمو وبشير ما محتاجين (folk_model.gd)
+func gaze(p: Vector3) -> void: if alive: alive.look_to = p
+func _feed(dt: float, speed: float, off: bool) -> void:
+	if alive: alive.feed(dt, speed, not off and not first_person and (moto == null or moto.k <= 0.0))
 
 ## الحاجات الخاصة بالشخصية دي (YoungManModel بيبدّل _path و _setup و animate و _find_staff)
 func _path() -> String: return LITE if Quality.hero_lite() else FULL
@@ -45,6 +61,8 @@ func _setup() -> void:
 	var walk := ap.get_animation(WALK)
 	walk.loop_mode = Animation.LOOP_LINEAR
 	walk.length = WALK_CYCLE                     # الفريم الأخير نسخة من الأول — بنشيله عشان اللفة تبقى ناعمة
+	var lib := ap.get_animation_library("")
+	if not lib.has_animation(RUN): lib.add_animation(RUN, load(RUN_RES))
 	var bag := model.find_child("Shepherd_WaterBag", true, false)
 	if bag: bag.visible = false                  # السعن بيتعلّق في الجمل بعدين
 	_play(IDLE, 0.0)
@@ -61,11 +79,14 @@ func animate(dt: float, speed: float, air := false, ride := false, _gait := 0.0,
 		_play(_ride_anim, 0.35)
 	elif air:
 		_play(AIR, 0.15)
+	elif speed > (RUN_OFF if cur == RUN else RUN_ON):
+		_play(RUN, 0.18)
 	elif speed > 0.4:
 		_play(WALK, 0.2)
 	else:
 		_play(IDLE, 0.3)
-	ap.speed_scale = clampf(speed / ANIM_SPEED, 0.6, 2.6) if cur == WALK else 1.0
+	ap.speed_scale = clampf(speed / ANIM_SPEED, 0.6, 2.6) if cur == WALK else (clampf(speed / RUN_GROUND, 1.0, 2.1) if cur == RUN else 1.0)
+	_feed(dt, speed, ride or air)
 
 
 ## راكب الموتر: k من 0 لـ 1. العصاية بتختفي من يدو (مربوطة في الموتر)

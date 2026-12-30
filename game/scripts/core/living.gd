@@ -7,7 +7,7 @@ extends Node
 
 signal changed
 
-const START_MONEY := 100
+const START_MONEY := 10000            # طلب صاحب اللعبة 2026-12-30 (كانت 100)
 const LOW := 25.0                        # تحت ده بننبّه مرة واحدة
 const LOG_MAX := 30
 ## النقص في ساعة اللعب: [صاحي، نايم، شغال، نايم على سريرو]. الراحة بتزيد في النوم
@@ -25,6 +25,7 @@ const GOODS := {
 	"kisra": {"name": "كسرة وملاح من بيتك", "price": 3, "food": 65.0},
 	"asida": {"name": "عصيدة مع أهلك", "price": 0, "food": 70.0},
 	"guest_tea": {"name": "شاي ضيافة", "price": 0, "water": 8.0, "rest": 8.0},
+	"mango": {"name": "مانجو من الشجرة", "price": 0, "food": 18.0, "water": 14.0},
 	"milk": {"name": "لبن", "bag": 6, "food": 20.0, "water": 20.0},
 }
 const SELLS := {"shop": ["ful", "tea", "zeer", "zad", "jerry"], "home": ["asida", "guest_tea", "zeer"], "camp": ["guest_tea", "zeer"], "house": ["kisra", "home_tea", "zeer", "jerry"]}
@@ -54,6 +55,7 @@ var search := Neighbour.new(self)        # جمل الجيران الضايع
 var errands := Errands.new(self)         # المشاوير الكبيرة
 var fares := Fares.new(self)             # شغل سواق الركاب
 var journey := Journey.new(self)         # الوصول السريع
+var rides := Stations.new(self)          # الركوب من المواقف
 var talk := Talk.new(self)               # الحوار مع الشخصيات المعروفة
 var buddy := Buddy.new(self)             # بشير لما يمشي معاك أو يحرس الإبل
 var talker := ""                         # القدامك هسه
@@ -205,6 +207,7 @@ func look() -> void:
 		elif _naga >= 0: _act = "milk"; label = "احلب الناقة"
 		elif here.get("kind") == "house" and here["bed"]: _act = "sleep"; label = "نوم"
 		elif here.get("kind") == "house": _act = "open"; label = "بيتك" if here["own"] else "البيت للبيع"
+		elif str(here.get("kind", "")).begins_with("yard_"): _act = "open"; label = "اركب"
 		elif here.get("kind") == "office": _act = "open"; label = "اسأل عن شغل"
 		elif not here.is_empty(): _act = "open"; label = "أهلك" if here["kind"] == "home" else "سلّم عليهم"
 		elif mate: _act = "talk"; talker = mate.id; label = mate.p["call"]
@@ -214,9 +217,12 @@ func look() -> void:
 				var tree: bool = here.get("own", false) and groves.ripe_near(_here()) >= 0
 				_act = "pluck" if tree else "open"
 				label = "لقّط المانجو" if tree else (MangoTrade.SHADE_NAME if here["kind"] == "shade" else ("جنينتك" if here["own"] else "كلّم صاحبها"))
-	main.hud.set_act_label(label, ACT_ICON.get(here.get("kind", ""), "hand") if _act == "open" else {"deliver": "sack", "errand": "sack", "milk": "milk", "drive": "camel", "return": "camel", "water": "drop", "sleep": "bed", "pick": "car", "pluck": "mango"}.get(_act, "hand"))
+			elif minf(need("food"), need("water")) < 85.0 and groves.can_eat(_here()): _act = "eat"; label = EAT
+	var who: Folk.One = main.folk.find(talker) if talker != "" else null      # راسو يلف على الزول القدامو
+	pl.human.gaze(Vector3(who.at.x, WorldData.get_height(who.at.x, who.at.y) + 1.5, who.at.y) if who and pl.ride == null else Vector3.INF)
+	main.hud.set_act_label(label, ACT_ICON.get(here.get("kind", ""), "hand") if _act == "open" else {"deliver": "sack", "errand": "sack", "milk": "milk", "drive": "camel", "return": "camel", "water": "drop", "sleep": "bed", "pick": "car", "pluck": "mango", "eat": "mango"}.get(_act, "hand"))
 
-const ACT_ICON := {"shop": "shop", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "hand", "grove": "mango"}
+const ACT_ICON := {"shop": "shop", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "hand", "grove": "mango", "yard_near": "car", "yard_far": "car"}
 
 static func station(p: Vector2) -> Dictionary:
 	var h := Homes.at(p)
@@ -227,6 +233,8 @@ static func station(p: Vector2) -> Dictionary:
 	if shop != Vector2.INF: return {"kind": "shop", "name": "دكان • " + WorldData.place_name(shop.x, shop.y), "pos": shop}
 	var cattle := HerdBook.market()
 	if not cattle.is_empty() and WorldData.rect_sd(p.x, p.y, cattle) < 2.0: return {"kind": "cattle", "name": cattle["name"], "pos": Vector2(cattle["x"], cattle["z"])}
+	var yard := Stations.here(p)
+	if not yard.is_empty(): return yard
 	for c: Dictionary in WorldData.camps:
 		var home: bool = c.get("home", false)
 		if p.distance_to(Vector2(c["x"], c["z"])) < (24.0 if home else 30.0): return {"kind": "home" if home else "camp", "name": c["name"], "pos": Vector2(c["x"], c["z"])}
@@ -252,6 +260,7 @@ static func shop_open(e: Walkers.End) -> bool:
 
 # ------------------------------------------------------------------ الاختيار السريع (ui/quick_pick.gd)
 const QUICK_ICON := {"ful": "food", "asida": "food", "kisra": "food", "home_tea": "tea", "zad": "food", "tea": "tea", "guest_tea": "tea", "zeer": "drop", "jerry": "drop", "milk": "milk"}
+const EAT := "كُل مانجو"
 ## الممكن تاكلو أو تشربو هسه: من الشايلو، وبعدو من المكان. [{id, label, side, icon, ok}]
 func quick() -> Array:
 	look()
@@ -267,6 +276,7 @@ func quick() -> Array:
 		if here["kind"] == "house" and not here["own"]: break
 		if g.has("bag"): continue
 		out.append({"id": "buy:" + id, "label": g["name"], "side": "بلاش" if g["price"] == 0 else "%d جنيه" % g["price"], "icon": QUICK_ICON[id], "ok": not _useless(g) and money() >= g["price"]})
+	if groves.can_eat(_here()): out.append({"id": "eat", "label": EAT, "side": "بلاش", "icon": "mango", "ok": not _useless(GOODS["mango"])})
 	if here.get("kind") == "shop" and bag("milk") > 0: out.append({"id": "sell", "label": "بيع اللبن", "side": "%d جنيه" % (bag("milk") * MILK_PRICE), "icon": "wallet", "ok": true})
 	return out
 
@@ -280,6 +290,7 @@ func pick(id: String) -> void:
 		if c: book.call_camel(c)
 		return
 	if id == "sell": main.hud._say("بعت اللبن بـ %d جنيه" % sell_milk()); return
+	elif id == "eat": why = groves.eat()
 	elif id.begins_with("use:"): why = use(id.substr(4))
 	else: why = buy(id.substr(4))
 	main.hud._say(why if why != "" else "بالعافية")
@@ -298,6 +309,10 @@ func act() -> void:
 		"pluck":
 			var t := groves.pluck()
 			if t != "": main.hud._say(t)
+			look()
+		"eat":
+			var t := groves.eat()
+			main.hud._say(t if t != "" else "بالعافية")
 			look()
 		"pick": main.hud.open_life(fares.here())
 		"open": main.hud.open_life(here)

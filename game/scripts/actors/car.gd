@@ -5,7 +5,10 @@ extends Motorbike
 
 const SPECS := {
 	"cruiser": {"name": "اللاندكروزر", "paint": "bda56f", "f": 1.38, "b": -1.35, "half": 2.42, "mid": 0.0, "seat": Vector3(0.36, 0.95, -0.08), "tip": Vector3(-0.60, 0.40, -2.3), "tail": Vector3(0, 0.98, -2.30), "cargo": Vector3(0.25, 0.70, -1.75)},
-	"buffalo": {"name": "البوفالة", "paint": "f0eee8", "f": 1.50, "b": -1.68, "half": 2.72, "mid": -0.14, "seat": Vector3(0.36, 0.95, -0.18), "tip": Vector3(-0.60, 0.40, -2.6), "tail": Vector3(0, 0.66, -2.76), "cargo": Vector3(0.25, 0.86, -1.9)}}
+	"buffalo": {"name": "البوفالة", "paint": "f0eee8", "f": 1.50, "b": -1.68, "half": 2.72, "mid": -0.14, "seat": Vector3(0.36, 0.95, -0.18), "tip": Vector3(-0.60, 0.40, -2.6), "tail": Vector3(0, 0.66, -2.76), "cargo": Vector3(0.25, 0.86, -1.9)},
+	# لوري التاجر (core/mango_run.gd): نفس مجسم عربات الشحن المليان، وأبطأ وأعرض. من برّه بس (ما ليهو مقصورة)
+	"lorry": {"name": "لوري المانجو", "paint": "c23b2c", "f": 2.10, "b": -1.85, "half": 3.27, "mid": -0.28, "seat": Vector3(0.45, 1.36, 0.80), "tip": Vector3(-0.80, 0.50, -3.3), "tail": Vector3(0, 0.86, -3.58), "cargo": Vector3.ZERO,
+		"mesh": "lorry_mango", "hw": 1.18, "r": 0.50, "pace": 0.55, "lamp": 1.26, "cam": Vector2(5.4, 1.5), "door": 1.95}}
 const HALF_W := 0.92
 const WHEEL := Vector3(0.36, 1.20, 0.44)      # مركز الدركسون
 const PEDAL := Vector3(0.36, 0.62, 0.78)
@@ -15,6 +18,7 @@ const DEEP := 12.0 * Pace.K
 const NARROW := 10.5 * Pace.K
 
 var q: Dictionary
+var hw := HALF_W
 var _bodies: Array[MeshInstance3D] = []
 var _roll := 0.0
 var _nose := 0.0
@@ -59,29 +63,30 @@ func dismount() -> void:
 
 func _build() -> void:
 	label = q["name"]; icon = "car"
-	base = float(q["f"]) - float(q["b"]); wheel_r = 0.40; final = FINAL * wheel_r / WHEEL_R
+	base = float(q["f"]) - float(q["b"]); wheel_r = q.get("r", 0.40); hw = q.get("hw", HALF_W); final = FINAL * wheel_r / WHEEL_R
 	var m: float = q["mid"]
-	probes = [m + float(q["half"]) - HALF_W, m + 0.55, m - 0.55, m - float(q["half"]) + HALF_W]
-	rad = HALF_W; rear = -float(q["b"]) + 0.3; rev = 5.0 * Pace.K; door = Vector2(1.6, 0.15)
-	cam_back = 2.6; cam_up = 0.35; tone = 0.6; turn_k = 0.92
+	probes = [m + float(q["half"]) - hw, m + 0.55, m - 0.55, m - float(q["half"]) + hw]
+	rad = hw; rear = -float(q["b"]) + 0.3; rev = 5.0 * Pace.K; door = Vector2(q.get("door", 1.6), 0.15)
+	cam_back = q.get("cam", Vector2(2.6, 0.35)).x; cam_up = q.get("cam", Vector2(2.6, 0.35)).y; tone = 0.6; turn_k = 0.92
 	cargo_at = q["cargo"]
 	for lod: String in ["hero", "near", "far"]:
 		var b := MeshInstance3D.new()
-		b.mesh = load("res://assets/vehicles/traffic/city_%s_%s.res" % [kind, lod])
+		var shape: String = q.get("mesh", kind)
+		b.mesh = load("res://assets/vehicles/traffic/city_%s_%s.res" % [shape, "near" if lod == "hero" and not has_inside() else lod])
 		b.material_override = TrafficCar._body_mat(kind)
 		b.set_instance_shader_parameter("paint", Color(str(q["paint"])))
 		add_child(b); _bodies.append(b)
 	for i in 4:
 		var n := Node3D.new(); add_child(n)
 		(grips if i < 2 else pegs).append(n)
-		if i > 1: n.position = PEDAL + Vector3(0.11 if i == 2 else -0.11, 0, 0)
+		if i > 1: n.position = PEDAL + _shift() + Vector3(0.11 if i == 2 else -0.11, 0, 0)
 	_seat = Node3D.new(); _seat.position = q["seat"]; add_child(_seat)
 	_tip = Node3D.new(); _tip.position = q["tip"]; add_child(_tip)
 	var few := Quality.tier == Quality.LOW
 	_dust = MotoPuffs.new(22 if few else 32, {"life": 1.2, "size0": 0.8, "size1": 4.0, "rise": 1.0, "spread": 1.1, "tint": Color(0.95, 0.84, 0.68, 0.95)})
 	_smoke = MotoPuffs.new(6 if few else 10, {"life": 1.0, "size0": 0.14, "size1": 0.95, "rise": 0.7, "spread": 0.08, "tint": Color(0.62, 0.61, 0.60, 0.7)})
 	add_child(_dust); add_child(_smoke)
-	_lamp = DayHeadlight.new(Vector3(0, 0.955, float(q["f"]) + 0.86), q["tail"], 0.55)
+	_lamp = DayHeadlight.new(Vector3(0, q.get("lamp", 0.955), float(q["f"]) + 0.86), q["tail"], 0.55)
 	add_child(_lamp)
 	sound = MotoSound.new()
 	add_child(sound)
@@ -89,7 +94,13 @@ func _build() -> void:
 	_hands()
 
 ## الكاميرا في مقعد السواق (player.gd). الشكل من برّه والسواقة ما بيتغيّروا
+func has_inside() -> bool: return not q.has("mesh")
+
+## المقعد بعيد كم من مقعد عربياتو (الدركسون والدواسات ماشين معاهو)
+func _shift() -> Vector3: return Vector3(q["seat"]) - Vector3(0.36, 0.95, -0.08) if q.has("mesh") else Vector3.ZERO
+
 func set_inside(on: bool) -> void:
+	if not has_inside(): return
 	if on == (cockpit != null and cockpit.visible): return
 	if cockpit == null: cockpit = Cockpit.new(self); add_child(cockpit)
 	cockpit.enter(on)
@@ -107,7 +118,7 @@ func _hands() -> void:
 	var up := Vector3.RIGHT.cross(ax).normalized()
 	for i in 2:
 		var a := (0.25 if i == 0 else PI - 0.25) - _hand_angle()
-		grips[i].position = WHEEL + (Vector3.RIGHT * cos(a) + up * sin(a)) * 0.185
+		grips[i].position = WHEEL + _shift() + (Vector3.RIGHT * cos(a) + up * sin(a)) * 0.185
 
 func set_paint(_path: String) -> void: pass
 
@@ -138,6 +149,8 @@ func set_cargo(what: String) -> void:
 	elif what == "drum":
 		_cargo.position = Vector3(0, 0.80, -1.55) if bed else Vector3(0, 0.72, -1.5)
 		_cargo.scale = Vector3.ONE * (1.0 if bed else 0.62)
+	elif what == "mango":
+		_cargo.position = Vector3(0, 0.86, -1.72); _cargo.scale = Vector3.ONE
 	if _cargo: _cargo.visible = true
 
 func apply_quality() -> void:
@@ -149,7 +162,7 @@ func apply_quality() -> void:
 func _limit() -> float: return cap(ground_limit(position.x, position.z))
 
 func cap(l: float) -> float:
-	return OFF if l == OPEN else (DEEP if l == SAND else minf(l, NARROW) if l == LANE else l)
+	return (OFF if l == OPEN else (DEEP if l == SAND else minf(l, NARROW) if l == LANE else l)) * float(q.get("pace", 1.0))
 
 ## أقرب نقطة من صندوق العربية
 func _local2(p: Vector3) -> Vector2:
@@ -157,12 +170,12 @@ func _local2(p: Vector3) -> Vector2:
 	return Vector2(d.x * cos(_h) - d.y * sin(_h), d.x * sin(_h) + d.y * cos(_h) - float(q["mid"]))
 
 func gap(p: Vector3) -> float:
-	var l := _local2(p).abs() - Vector2(HALF_W, q["half"])
+	var l := _local2(p).abs() - Vector2(hw, q["half"])
 	return l.max(Vector2.ZERO).length()
 
 func shove(p: Vector3, r: float) -> Vector3:
 	var l := _local2(p)
-	var e := Vector2(HALF_W + r, float(q["half"]) + r)
+	var e := Vector2(hw + r, float(q["half"]) + r)
 	if absf(l.x) >= e.x or absf(l.y) >= e.y: return p
 	if e.x - absf(l.x) < e.y - absf(l.y): l.x = e.x * (1.0 if l.x >= 0.0 else -1.0)
 	else: l.y = e.y * (1.0 if l.y >= 0.0 else -1.0)

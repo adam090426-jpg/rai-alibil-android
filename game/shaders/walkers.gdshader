@@ -5,6 +5,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled;
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
+uniform bool tobe_on = false;      // لابسة توب: بترفع يدها شوية بس وتهز راسها (القماش لازق في الدراع وكان بيتمطّ)
 
 varying flat vec3 tint;
 varying flat vec3 print_c;
@@ -83,7 +84,7 @@ void vertex() {
 		float s = tag == 3 ? -left : left;
 		float a = s * 0.38 * am * (load == 1 && tag != 3 ? 0.35 : 1.0) + 0.05 * sin(t * 0.9);
 		if (tag == 4) a += talk * (0.75 + 0.3 * sin(t * 2.3) * smoothstep(-0.2, 0.5, sin(t * 0.6)));
-		if (tag == 3) a = mix(a, 2.35 + 0.16 * sin(t * 9.0), smoothstep(0.0, 1.0, wave));
+		if (tag == 3) a = mix(a, tobe_on ? 0.62 + 0.05 * sin(t * 5.0) : 2.35 + 0.16 * sin(t * 9.0), smoothstep(0.0, 1.0, wave));
 		a = mix(a, (tag == 3 ? 2.45 : 2.1) + 0.42 * sin(t * 1.3 + (tag == 3 ? 0.0 : 2.4)) + 0.10 * sin(t * 4.1), pick);
 		if (load == 4) a = (tag == 3 ? 2.62 : 2.55) + 0.03 * sin(t * 1.7);                     // ماسك الكرتونة فوق
 		turn(VERTEX, NORMAL, UV2.y, a * wt);
@@ -97,6 +98,7 @@ void vertex() {
 		mat2 r = mat2(vec2(c, -s), vec2(s, c));
 		VERTEX.z -= UV2.y; VERTEX.xz = r * VERTEX.xz; VERTEX.z += UV2.y;
 		NORMAL.xz = r * NORMAL.xz;
+		if (tobe_on) turn(VERTEX, NORMAL, 1.38, wave * wt * (0.13 + 0.13 * sin(t * 5.0)));
 	}
 	VERTEX.y -= abs(left) * 0.03 * am * down;
 	VERTEX.z += am * 0.03 * max(VERTEX.y - 0.9, 0.0);                      // مايل لقدام شعرة

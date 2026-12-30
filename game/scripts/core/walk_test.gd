@@ -54,6 +54,7 @@ func _run(n: String, p: Vector2, h: float) -> void:
 	var was := {}; var born := {}; var made := 0; var popped := 0; var hop := 0.0; var walls := 0; var wall_at := ""; var most := 0; var sum := 0; var us := 0; var worst := 0
 	var why := {}; var shops := 0; var stood := {}; var still := 0.0; var stop := {}; var hits := 0; var job := 0; var hold := 0; var turn := 0.0; var entered := 0; var closed := 0
 	var steps := int(80.0 / DT)
+	var astray := 0
 	wk.tick(DT); wk.prof = {}
 	for i in steps:
 		tr.tick(DT)
@@ -64,6 +65,7 @@ func _run(n: String, p: Vector2, h: float) -> void:
 		if i > 0: us += t; worst = maxi(worst, t)
 		most = maxi(most, wk.list.size()); sum += wk.list.size()
 		for w in wk.list:
+			if w.next and not stood.has(w) and w.b.node < 0 and w.line[w.line.size() - 1].distance_to(w.b.p) > 1.7: astray += 1
 			if not born.has(w):
 				born[w] = true; made += 1; why[w.why] = why.get(w.why, 0) + 1
 				if i > 0 and not w.a.thru and tr.seen(Vector3(w.pos.x, w.y, w.pos.y)): popped += 1; print("  hit popped: %s at %s s %.1f lat %.2f, %.0f m, line seen %s" % [w.why, w.pos, w.s, w.lat, w.pos.distance_to(tr._at_player()), [0, 1, 2, 3, 4].map(func(k: int) -> bool: return wk._seen(w.line[k]))])
@@ -92,6 +94,7 @@ func _run(n: String, p: Vector2, h: float) -> void:
 	ok(n + ": people are there" if n != "night" else "night: the market is empty", (most >= mini(6, wk.wanted()) and most > 0 and (wk.wanted() > 3 or Quality.tier == 0 or n.begins_with("village"))) if n != "night" else most <= 1, "%d of %d" % [most, wk.wanted()])
 	ok(n + ": not inside walls", walls <= 2, "%d %s" % [walls, wall_at])
 	ok(n + ": smooth", hop < 0.12 and turn < 0.4, "hop %.2f turn %.2f" % [hop, turn])
+	ok(n + ": every walk ends where it was meant to", astray == 0, str(astray))
 	ok(n + ": never appear in view", popped == 0, str(popped))
 	ok(n + ": nobody stuck", still < 20.0, "%.0f s" % still)
 	ok(n + ": vehicles do not run people over", hits < 6, str(hits))

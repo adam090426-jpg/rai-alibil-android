@@ -76,7 +76,7 @@ static func fur_range() -> float: return FUR_RANGE[tier]
 static func budget_us() -> int: return BUDGET_US[tier]
 static func msaa() -> int:
 	return Viewport.MSAA_DISABLED if tier == LOW or OS.has_feature("web") else Viewport.MSAA_2X
-static func shadows() -> bool: return tier > LOW
+static func shadows() -> bool: return tier > LOW and GraphicsSettings.cool.level < 3
 static func shadow_distance() -> float: return SHADOW_DISTANCE[tier]
 static func shadow_splits() -> bool: return tier == ULTRA
 static func shadow_atlas() -> int: return 2048 if shadows() else 256

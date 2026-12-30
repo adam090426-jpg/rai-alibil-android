@@ -153,7 +153,7 @@ func _free_near(c: Vector2, r: float, from := 0.0) -> Vector2:
 		var a := i * 2.39996
 		var q := c + Vector2(cos(a), sin(a)) * d
 		if not W.in_play(q.x, q.y) or W.khor_dist(q.x, q.y) < 14.0 or W.in_hafir(q.x, q.y, 3.0): continue
-		if W.plot_at(q.x, q.y).z < 0.0 and not W.rect_sd(q.x, q.y, W.market) < 0.0: continue
+		if W.plot_at(q.x, q.y).z < 0.0 and not W.rect_sd(q.x, q.y, W.market) < 0.0 and W.station_at(q.x, q.y).is_empty(): continue
 		var ok := true
 		for t in [Vector2.ZERO, Vector2(1.4, 0), Vector2(-1.4, 0), Vector2(0, 1.4), Vector2(0, -1.4)]:      # فسحة حواليهو
 			var v := Vector3(q.x + t.x, 0, q.y + t.y)
@@ -458,7 +458,7 @@ var _eye_look := Vector2.ZERO    # لفّة راسو: يمين/شمال، فوق
 var _eye_tilt := Vector2.ZERO    # ميلان العربية بعد التنعيم: وشّها، جنبها
 var _dip := 0.0                  # 1 ← 0 قبل التبديل، وبعدها 0 ← −1
 
-func wants_inside() -> bool: return GraphicsSettings.inside and on_moto and veh is Car and ride_k >= 1.0 and not lying
+func wants_inside() -> bool: return GraphicsSettings.inside and on_moto and veh is Car and (veh as Car).has_inside() and ride_k >= 1.0 and not lying
 
 ## التبديل: الكاميرا بتقرّب، الصورة بتغمّض لحظة، وبتفتح في المنظور التاني. نزل من العربية = تبديل طوالي
 func _switch_view(dt: float) -> void:

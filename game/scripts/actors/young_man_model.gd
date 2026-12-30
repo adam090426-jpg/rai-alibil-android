@@ -23,7 +23,7 @@ func _cloth_uv() -> Rect2: return Rect2(0.0, 0.0, 0.5, 0.422)         # التي
 ## يرفع يدو يسلّم (لما تختارو في شاشة البداية)
 func greet() -> void: _play("Salam", 0.25)
 
-func animate(_dt: float, speed: float, air := false, ride := false, _gait := 0.0, _ride_phase := 0.0) -> void:
+func animate(dt: float, speed: float, air := false, ride := false, _gait := 0.0, _ride_phase := 0.0) -> void:
 	var rate := 1.0
 	if ride: _play(_ride_anim, 0.35)
 	elif air: _play("Air", 0.15)
@@ -35,3 +35,4 @@ func animate(_dt: float, speed: float, air := false, ride := false, _gait := 0.0
 		rate = clampf(speed / WALK_MS, 0.6, 1.9)
 	elif cur != "Salam" or not ap.is_playing(): _play("Idle", 0.3)
 	ap.speed_scale = rate
+	_feed(dt, speed, ride or air)

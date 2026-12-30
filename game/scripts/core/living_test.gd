@@ -31,8 +31,9 @@ func _ready() -> void:
 	SaveGame.new_game(); hud.start_game(); pl.set_process(false)
 	hour(9.0)
 	# --- الحالة والمحفظة
-	ok("a new journey starts with 100", life.money() == 100 and life.job().is_empty() and life.d()["log"].is_empty())
-	ok("cannot spend more than you have", not life.add(-101, "x") and life.money() == 100)
+	ok("a new journey starts with 10,000", life.money() == 10000 and Living.START_MONEY == 10000 and life.job().is_empty() and life.d()["log"].is_empty())
+	ok("cannot spend more than you have", not life.add(-10001, "x") and life.money() == 10000)
+	life.d()["money"] = 100
 	ok("a payment is written down", life.add(-6, "فول") and life.money() == 94 and life.d()["log"][0]["n"] == -6)
 	for bad: Variant in [{"money": -5, "food": 900, "bag": 3, "job": {"what": 1}, "log": "x"}, {"money": "a", "water": null, "bag": {"milk": 99}, "log": [{"n": 1}, 4], "milked": 7}, {}]:
 		var f := Living._fix(bad)
@@ -86,7 +87,7 @@ func _ready() -> void:
 	hud.open_life({}); await shot("job"); hud.life_panel.close()
 	life.deliver(); ok("no pay before arriving", life.money() == 0)
 	var j: Dictionary = JSON.parse_string(JSON.stringify(SaveGame.capture(pl, hud.guide)))
-	SaveGame.new_game(); ok("new journey forgets it", life.job().is_empty() and life.money() == 100)
+	SaveGame.new_game(); ok("new journey forgets it", life.job().is_empty() and life.money() == Living.START_MONEY)
 	SaveGame.restore(main, j); pl.set_process(false)
 	ok("job, bag and money come back from the save", life.job()["to"] == o["to"] and life.bag("milk") == 3 and life.money() == 0 and life.job()["pay"] is int)
 	put(Vector2(o["x"], o["z"]))

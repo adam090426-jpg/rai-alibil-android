@@ -446,7 +446,7 @@ func set_moto(on: bool, m: Motorbike) -> void:
 		joy = Vector2.ZERO; joy_id = -1; joy_draw.queue_redraw()
 		time_btn.icon_name = "wheel" if on else "moon"             # وهو سايق ما بيرتاح: نفس الزرار بيبدّل طريقة التحكم
 	if on: moto_hud.feed(m)
-	view_btn.visible = on and m is Car and map_mode == 0
+	view_btn.visible = on and m is Car and (m as Car).has_inside() and map_mode == 0
 	stuck.step(get_process_delta_time(), m if on and map_mode == 0 else null)
 
 func let_go() -> void:
@@ -510,7 +510,7 @@ func _hit(p: Vector2) -> Control:
 ## الكاميرا: ورا العربية ولا في مقعد السواق (V في الكمبيوتر). الاختيار بيتحفظ مع الإعدادات
 var view_btn: RoundBtn
 func next_view() -> void:
-	if not on_moto or not player.veh is Car or map_mode != 0: return
+	if not on_moto or not player.veh is Car or not (player.veh as Car).has_inside() or map_mode != 0: return
 	GraphicsSettings.set_inside(not GraphicsSettings.inside)
 
 func view_changed() -> void:
@@ -686,6 +686,7 @@ func build_map() -> void:
 	map_tex = ImageTexture.create_from_image(lo)
 	_build_plot_mesh()
 	_build_road_mesh()
+	_build_grove_mesh()
 
 var plot_mesh: ArrayMesh
 var road_mesh: ArrayMesh       # كل الشوارع بعرض الخريطة الصغيرة (MINI_PPM). الرسم خط خط كان بيعمل رجّة كل 143 متر
@@ -711,6 +712,19 @@ func _build_road_mesh() -> void:
 	arr[Mesh.ARRAY_COLOR] = cols
 	road_mesh = ArrayMesh.new()
 	road_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+
+var grove_mesh: ArrayMesh      # أرض الجناين خضرا (mesh واحد بإحداثيات العالم، مرة واحدة)
+const GROVE_COL := Color(0.27, 0.42, 0.18)
+func _build_grove_mesh() -> void:
+	var v := PackedVector2Array()
+	for e: Dictionary in WorldData.orchards:
+		var poly: PackedVector2Array = e["poly"]
+		for i in Geometry2D.triangulate_polygon(poly): v.append(poly[i])
+	if v.is_empty(): return
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	grove_mesh = ArrayMesh.new()
+	grove_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 
 var plot_rect := Rect2()
 
@@ -864,6 +878,10 @@ func _draw_map() -> void:
 		for i in pts.size(): out[i] = sz / 2 + (pts[i] - c) * ppm
 		minimap.draw_polyline(out, col, w)
 	var zoom := maxf(0.55, minf(1.0, ppm * 8.0))
+	if grove_mesh and W.orchards.any(func(e: Dictionary) -> bool: return view.intersects(e["bb"])):
+		minimap.draw_set_transform(sz / 2 - c * ppm, 0, Vector2(ppm, ppm))
+		minimap.draw_mesh(grove_mesh, null, Transform2D.IDENTITY, GROVE_COL)
+		minimap.draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
 	for k in W.khors:
 		if view.intersects(_bbox(k)): line.call(k["pts"], Color("a9b9a8"), maxf(1.5, float(k["hw"]) * 2.0 * ppm))
 	# المناطق السكنية والجناين (OSM) — حدود بس
@@ -873,7 +891,7 @@ func _draw_map() -> void:
 		out[poly.size()] = out[0]
 		minimap.draw_polyline(out, col, w)
 	for e in W.orchards:
-		if view.intersects(e["bb"]): ring.call(e["poly"], Color(0.42, 0.55, 0.3, 0.9), 1.5)
+		if view.intersects(e["bb"]): ring.call(e["poly"], Color(0.52, 0.66, 0.36, 0.9), 1.5)
 	for e in W.res_polys:
 		if view.intersects(e["bb"]): ring.call(e["poly"], Color(0.55, 0.3, 0.18, 0.7), 1.2)
 	# حيشان الحي الأول (لما الخريطة مقرّبة) — mesh واحد محسوب مرة واحدة (رسمة واحدة في الفريم)
@@ -923,6 +941,7 @@ func _map_names(on: Control, view: Rect2, ppm: float) -> void:
 			for f in W.facilities:
 				if ppm >= 0.3 or f["kind"] in ["health", "livestock", "hq", "police", "prison", "base"]: lab.call(f["name"], f["x"], f["z"], 13)
 		if ppm >= 0.15: lab.call(MangoTrade.SHADE_NAME, MangoTrade.SHADE.x, MangoTrade.SHADE.y + 26.0 / ppm, 14)
+		if map_mode == 1: for s in W.stations: if ppm >= (0.15 if s["use"] == "bus" else 0.3): lab.call(s["name"], s["x"], float(s["z"]) + (-22.0 if s["use"] == "near" else 26.0) / ppm, 14)
 		if not W.market.is_empty() and ppm >= 0.15: lab.call(W.market["name"], W.market["x"], W.market["z"], 14)
 	else:
 		for s in W.settle: lab.call(s["name"], s["x"], float(s["z"]) - 6 / maxf(ppm, 0.01), 13)

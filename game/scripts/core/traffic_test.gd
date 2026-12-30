@@ -307,8 +307,10 @@ func _drive(n: String, p: Vector2) -> void:
 				if i > 0 and tr._seen2(b.point(1.0)): popped += 1; print("  popped at %s, %.0f m from the camera, first seen by its line: %s" % [b.flat(), b.position.distance_to(main.cam.position), [0.0, 0.5, 1.0, 1.5, 4.0].map(func(m: float) -> bool: return tr._seen2(b.point(m)))])      # طالع من ورا حيطة عادي
 			was[b] = at; head[b] = b._h; when[b] = i
 			fast = maxf(fast, b.v)
-			stop[b] = stop.get(b, 0.0) + DT if b.v < 0.1 and b.left() > 1.0 else 0.0
-			still = maxf(still, stop[b])
+			if b.parked or (b.blocked_by_player and b.v < 0.1): pass      # واقف للاعب: بيستنى زي سواق حقيقي
+			else: stop[b] = stop.get(b, 0.0) + DT if b.v < 0.1 and b.left() > 1.0 else 0.0
+			still = maxf(still, stop.get(b, 0.0))
+			if stop.get(b, 0.0) > 15.0 and stop.get(b, 0.0) < 15.0 + DT * 1.5: print("  stuck %s at %s, you %.0f m, side %.1f>%.1f gap %.1f by player %s, back %.1f hold %.1f wedged %.1f jam %s s %.0f left %.0f nudge %s" % [b.kind, at.round(), b.position.distance_to(pl.pos), b.side, b.side_goal, b.gap, b.blocked_by_player, b.back, b.hold, b.wedged, ("%s %.1f m v %.1f back %.1f hold %.1f jam %s byp %s side %.1f>%.1f h %.0f/%.0f" % [b.jam.kind, b.jam.flat().distance_to(at), b.jam.v, b.jam.back, b.jam.hold, b.jam.jam.kind if is_instance_valid(b.jam.jam) and b.jam.jam else "-", b.jam.blocked_by_player, b.jam.side, b.jam.side_goal, rad_to_deg(b._h), rad_to_deg(b.jam._h)]) if is_instance_valid(b.jam) and b.jam else "-", b.s, b.left(), b.nudge])
 			if i % 5 == 0:
 				for e: float in ([0.0] if b.half_len < 1.5 else [-0.75, 0.0, 0.75]):       # الطويل: قدّام ونص وورا
 					var at2 := at + b.forward() * b.half_len * e
@@ -322,7 +324,7 @@ func _drive(n: String, p: Vector2) -> void:
 	ok(n + ": not inside walls", walls <= 2, "%d %s %s" % [walls, wall_at, walls_by])
 	ok(n + ": smooth", hop < 0.45 and turn < 0.35, "hop %.2f m, turn %.2f rad" % [hop, turn])
 	ok(n + ": do not touch each other", hits < 12, str(hits))
-	ok(n + ": nobody stuck", still < 20.0, "%.0f s" % still)
+	ok(n + ": nobody stuck", still < 20.0, "%.0f s, %d backed up, %d through" % [still, tr.backs, tr.thrus]); tr.backs = 0; tr.thrus = 0
 	ok(n + ": never appear in view", popped == 0, str(popped))
 
 ## بيلمسو بعض؟ (بطولهم، مش بالنص بس)

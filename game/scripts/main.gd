@@ -215,7 +215,7 @@ func apply_graphics() -> void:
 	_apply_blobs()
 	if DebugShot.args.has("lines"): lines = float(DebugShot.args["lines"])
 	elif Quality.mobile() or Quality.tier < Quality.ULTRA:
-		adapt.setup(Quality.tier, fps, _screen_lines())
+		adapt.setup(Quality.tier, _screen_lines(), GraphicsSettings.cool.level)
 		lines = adapt.lines()
 	else: lines = NO_LIMIT
 	_settle()
@@ -238,9 +238,14 @@ func _settle() -> void:
 
 func _process(dt: float) -> void:
 	WorldClock.running = hud != null and hud.started and hud.map_mode == 0 and not hud.settings.visible and not hud.rest.visible and not hud.life_panel.visible and not hud.talk_panel.visible
+	_rest()
 	if not Quality.mobile() or player == null or (not DebugShot.args.is_empty() and not DebugShot.args.has("adapt")): return
 	if not hud.started or hud.map_mode > 0: return       # القوائم والخريطة ما بتقيس اللعب
 	_play_t += dt
+	_heat_t += dt
+	if _heat_t >= HEAT_EVERY:
+		if GraphicsSettings.cool.feed(PhoneMeter.heat(), _play_t, _heat_t): _cooler()
+		_heat_t = 0.0
 	if dt > 0.7: _settle(); return                       # وقفة تحميل أو رجوع للعبة، ما سرعة تلفون
 	_res_t += dt
 	if _res_t < 0.0: _res_n = 0; return
@@ -263,6 +268,51 @@ func _process(dt: float) -> void:
 		GraphicsSettings.Adapt.TOO_SLOW:
 			if GraphicsSettings.step_down(_play_t < 180.0):
 				print("graphics step down: tier %d, %d fps (was %.0f/%d)" % [Quality.tier, GraphicsSettings.target_fps(), fps, target])
+
+## الخريطة الكبيرة مغطية الشاشة: ما في داعي نرسم العالم وراها. والقوائم في التلفون بـ 30 فريم
+var _slow := false
+func _rest() -> void:
+	if hud == null or not warmed: return
+	var map := hud.map_mode == 1
+	if stage.disable_3d != map: stage.disable_3d = map
+	if not Quality.mobile() or (not DebugShot.args.is_empty() and not DebugShot.args.has("adapt")): return
+	_still_map(map)
+	if _slow == WorldClock.running:
+		_slow = not WorldClock.running
+		var f := GraphicsSettings.target_fps()
+		Engine.max_fps = mini(f, 30) if _slow and f > 0 else f
+		_settle_short()
+
+## الخريطة الكبيرة فيها آلاف الخطوط (أتقل من العالم نفسو)، وهي غالباً واقفة: بتترسم مع اللمس والتحريك، وغير كدا 4 مرات في الثانية
+var _still := false
+var _touch_t := 0.0
+var _paint_t := 0.0
+var _map_key := 0
+func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch or e is InputEventScreenDrag or e is InputEventMouse or e is InputEventKey: _touch_t = 0.6
+
+func _still_map(map: bool) -> void:
+	var dt := get_process_delta_time()
+	_touch_t -= dt; _paint_t -= dt
+	var key := hash([hud.big.c, hud.big.ppm, stage.size]) if map else 0
+	if key != _map_key: _map_key = key; _touch_t = maxf(_touch_t, 0.3)
+	var still := map and _touch_t <= 0.0
+	if still != _still:
+		_still = still
+		stage.render_target_update_mode = SubViewport.UPDATE_DISABLED if still else SubViewport.UPDATE_WHEN_VISIBLE
+	if still and _paint_t <= 0.0: _paint_t = 0.25; stage.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+## التلفون دفا أو برد: نغيّر الفريمات والدقة والضل بس، من غير ما نعيد بناء حاجة
+const HEAT_EVERY := 15.0
+var _heat_t := 0.0
+func _cooler() -> void:
+	Engine.max_fps = GraphicsSettings.target_fps()
+	sun.shadow_enabled = Quality.shadows()
+	_apply_blobs()
+	if not DebugShot.args.has("lines"): adapt.setup(Quality.tier, _screen_lines(), GraphicsSettings.cool.level); lines = adapt.lines()
+	day_sky.apply()
+	_settle(); _layout()
+	print("heat: level %d, %d fps, %d lines" % [GraphicsSettings.cool.level, Engine.max_fps, int(lines)])
 
 func _settle_short() -> void:
 	_res_t = -0.5; _res_n = 0

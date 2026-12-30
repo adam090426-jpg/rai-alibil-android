@@ -36,12 +36,17 @@ const DEFS := {
 ## مشوار الركاب (core/fares.gd): نفس الحالة، وأول خطوة بتكون خلصت لما يركبو. زيادة عليها n = عددهم، on = العربية الراكبين فيها
 const FARE := {"name": "أجرة ركاب", "from": [], "car": true, "steps": [["from", "ركّب الركاب", "", ""], ["to", "نزّل الركاب", "الركاب نزلو بالسلامة", ""]]}
 
+## المانجو (core/mango_run.gd): بنفس طريقة الركاب. n = كراتين، on = العربية، plot = الجنينة، who = التاجر
+const MANGO := {"name": "مانجو للسوق", "from": [], "car": true, "steps": [["from", "اشحن المانجو", "", "مانجو"], ["to", "بيع المانجو", "بعت المانجو في السوق", ""]]}
+const LORRY := {"name": "سواقة لوري مانجو", "from": [], "car": true, "steps": [["from", "استلم اللوري", "", ""], ["to", "سلّم اللوري", "سلّمت اللوري لصاحبو", ""]]}
+const SPECIAL := {"fare": FARE, "mango": MANGO, "lorry": LORRY}
+
 var life: Living
 var _key := ""
 var _offer := {}
 
 func _init(l: Living) -> void: life = l
-static func def(id: String) -> Dictionary: return FARE if id == "fare" else DEFS[id]
+static func def(id: String) -> Dictionary: return SPECIAL[id] if SPECIAL.has(id) else DEFS[id]
 func is_fare() -> bool: return active() and d()["id"] == "fare"
 func d() -> Dictionary: return life.d()["errand"]
 func active() -> bool: return not d().is_empty()
@@ -52,7 +57,7 @@ func late() -> bool: return active() and float(d()["by"]) > 0.0 and WorldClock.t
 
 static func fix(v: Variant) -> Dictionary:
 	var r := SaveGame._dict(v)
-	if not (DEFS.has(SaveGame._str(r.get("id"))) or SaveGame._str(r.get("id")) == "fare") or not r.get("steps") is Array: return {}
+	if not (DEFS.has(SaveGame._str(r.get("id"))) or SPECIAL.has(SaveGame._str(r.get("id")))) or not r.get("steps") is Array: return {}
 	for k: String in ["i", "by", "pay"]: if not SaveGame._is_num(r.get(k)): return {}
 	var steps: Array = def(r["id"])["steps"]
 	if r["steps"].size() != steps.size() or int(r["i"]) < 0 or int(r["i"]) >= steps.size(): return {}
@@ -66,6 +71,11 @@ static func fix(v: Variant) -> Dictionary:
 		if not Fares.SEATS.has(SaveGame._str(r.get("on"))) or not SaveGame._is_num(r.get("n")): return {}
 		out["on"] = r["on"]; out["n"] = int(clampf(float(r["n"]), 1.0, Fares.SEATS[r["on"]])); out["i"] = 1
 		out["steps"][0]["cargo"] = "ركاب %d" % out["n"]
+	elif SPECIAL.has(r["id"]):
+		if not SaveGame._is_num(r.get("n")): return {}
+		out["on"] = "lorry" if r["id"] == "lorry" else "buffalo"; out["i"] = 1
+		out["n"] = int(clampf(float(r["n"]), 1.0, 700.0))
+		out["plot"] = SaveGame._str(r.get("plot")); out["who"] = int(clampf(SaveGame._num(r.get("who"), 0.0), 0.0, MangoTrade.CITIES.size()))
 	return out
 
 static func _step(a: Array, p: Vector2, r: float, to: String, fid: String) -> Dictionary:
@@ -168,8 +178,21 @@ func start_fare(st: Dictionary, o: Dictionary, on: String) -> void:
 	life.gear.tick()
 	life.changed.emit()
 
-## الشايلو بيبان في العربية دي؟ الركاب في عربيتهم بس
-func rides_in(kind: String) -> bool: return not is_fare() or d()["on"] == kind
+## المانجو اتشحنت أو اللوري اتسلّم: من فاضل غير التوصيل. from و to = [مكان، نصف القطر، الاسم، id]
+func start(id: String, from: Array, to: Array, more: Dictionary) -> void:
+	if active() or not life.job().is_empty(): return
+	var a: Array = def(id)["steps"]
+	var e := {"id": id, "i": 1, "by": 0.0, "steps": [_step(a[0], from[0], from[1], from[2], from[3]), _step(a[1], to[0], to[1], to[2], to[3])]}
+	e.merge(more)
+	life.d()["errand"] = e
+	_key = ""
+	guide_me()
+	Haptic.done()
+	life.gear.tick()
+	life.changed.emit()
+
+## الشايلو بيبان في العربية دي؟ الركاب والمانجو في عربيتهم بس
+func rides_in(kind: String) -> bool: return not active() or not d().has("on") or d()["on"] == kind
 
 func guide_me() -> void:
 	if active(): life.main.hud.guide.set_dest(Vector2(step()["x"], step()["z"]), step()["to"])
@@ -180,7 +203,7 @@ func there() -> bool:
 	var s := step()
 	var p := life._here()
 	for f: Dictionary in WorldData.flats_near(p.x, p.y): if f.get("id") == s["fid"]: return WorldData.rect_sd(p.x, p.y, f) < 12.0
-	if s["fid"] == "market" and is_fare(): return WorldData.rect_sd(p.x, p.y, WorldData.market) < 16.0
+	if s["fid"] == "market" and d().has("on"): return WorldData.rect_sd(p.x, p.y, WorldData.market) < 16.0
 	return p.distance_to(Vector2(s["x"], s["z"])) < float(s["r"])
 
 ## "" = ممكن. غير كده السبب
@@ -188,7 +211,7 @@ func block() -> String:
 	var s := step()
 	var pl: Player = life.main.player
 	if def(d()["id"]).has("car") and not (pl.on_moto and pl.veh is Car): return "تعال بالعربية"
-	if is_fare() and pl.veh.kind != d()["on"]: return "الركاب في %s" % Car.SPECS[d()["on"]]["name"]
+	if d().has("on") and pl.veh.kind != d()["on"]: return "%s في %s" % ["الركاب" if is_fare() else "المانجو", Car.SPECS[d()["on"]]["name"]]
 	if s.has("open") and (WorldClock.hour < s["open"][0] or WorldClock.hour > s["open"][1]): return "قافل هسه. بيفتح %s" % WorldClock.text_at(s["open"][0])
 	return ""
 
@@ -214,11 +237,18 @@ func act() -> void:
 		life.d()["errands"] += 1
 		life.add(pay, def(e["id"])["name"])
 		if fare: life.fares.drop(e["n"])
+		elif e["id"] == "mango": life.groves.run.sold(e, pay)
+		elif e["id"] == "lorry": life.groves.run.arrived()
 		hud._say("%s. استلمت %d جنيه%s" % [s["say"], pay, "، نص الأجر عشان اتأخرت" if was_late else ""])
 	life.gear.tick()
 	life.changed.emit()
 
-func cancel() -> void: _end(); life.gear.tick(); life.changed.emit()
+func cancel() -> void:
+	var e := d()
+	_end()
+	if e.get("id") == "mango": life.groves.run.give_back(e)
+	elif e.get("id") == "lorry": life.groves.run._drop()
+	life.gear.tick(); life.changed.emit()
 
 func _end() -> void:
 	var g: NavGuide = life.main.hud.guide

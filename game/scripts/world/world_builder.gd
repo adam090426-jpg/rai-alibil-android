@@ -213,6 +213,7 @@ func _soil_start(o: Vector2) -> Dictionary:
 	var near := func(l: Array) -> Array:
 		return l.filter(func(e: Dictionary) -> bool: return Vector2(float(e["x"]), float(e["z"])).distance_to(c) < float(e["r"]) + 20.0 + WorldData.TILE * 0.75)
 	var parts: Array = W.market_parts.filter(func(p: Dictionary) -> bool: return Vector2(float(p["x"]), float(p["z"])).distance_to(c) < maxf(float(p["w"]), float(p["d"])) * 0.6 + WorldData.TILE * 0.75)
+	parts += W.stations.filter(func(p: Dictionary) -> bool: return Vector2(float(p["x"]), float(p["z"])).distance_to(c) < float(p["w"]) * 0.6 + WorldData.TILE * 0.75)
 	return {"settle": near.call(W.settle), "hafirs": near.call(W.hafirs), "parts": parts}
 
 ## x = وين حشيش الخريف بيقوم (1 خلا، 0 تراب مدقوق)، y = عمق حوض الحفير (0..1، نفس معادلة الارتفاع)

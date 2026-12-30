@@ -23,6 +23,7 @@ class End:
 	var node := -1                     # نقطة في شارع بعيد (ما باب)
 	var shop := Vector2.INF            # مكان باب الدكان (للمواعيد)
 	var yard := -1                     # جوه حوش البيت ده
+	var via: Array = []                # باب البص: كيف يمرق من بين الباصات
 
 static var doors := {}
 static var shops := {}
@@ -227,8 +228,12 @@ var _t := 0.0
 var _turn := 0
 var _first := true
 var _job := {}
+var calls: Array = []                  # ركاب الباصات (bus_line.gd): [باب البص، راكب ولا نازل]
 var _rng := RandomNumberGenerator.new()
 var _mm: Array[MultiMeshInstance3D] = []
+const RING := 3                        # نسخ من كل شكل بتتبادل: الكتابة في نسخة كرت الشاشة لسه بيرسم بيها بتوقّف الفريم
+var ring := RING                       # للقياس (1 = القديم)
+var _now := 0
 
 func setup(m: Node) -> void:
 	main = m; traffic = m.traffic
@@ -246,14 +251,16 @@ func setup(m: Node) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/walkers.gdshader")
 	mat.set_shader_parameter("atlas", load(People.DIR + "T_Town_People.png"))
-	for k: String in WalkMesh.KEYS:
+	var tobe: ShaderMaterial = mat.duplicate(); tobe.set_shader_parameter("tobe_on", true)
+	for i in RING * WalkMesh.KEYS.size():
+		var k: String = WalkMesh.KEYS[i % WalkMesh.KEYS.size()]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.use_custom_data = true
 		mm.mesh = WalkMesh.mesh(k)
 		mm.instance_count = 48
 		mm.visible_instance_count = 0
 		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm; mi.material_override = mat
+		mi.multimesh = mm; mi.material_override = tobe if k == "woman" else mat
 		add_child(mi); _mm.append(mi)
 	apply_quality()
 
@@ -493,6 +500,7 @@ func _lead_out(e: End, node: int) -> PackedVector2Array:
 	var q := traffic.graph.star.get_point_position(node)
 	if e.node >= 0: return PackedVector2Array([q])
 	var o := e.p + e.out * (1.8 if e.area else 2.4)
+	if not e.via.is_empty(): var v := PackedVector2Array([e.p]); v.append_array(PackedVector2Array(e.via)); return v
 	if e.area == null: return PackedVector2Array([e.p, o])
 	var p := e.area.path(o, q if e.area.dist(q) < Area.EDGE - 1.0 else e.area.gate.p + e.area.gate.out * 4.0 if e.area.gate else q)
 	if p.is_empty(): return p
@@ -523,7 +531,7 @@ func _work() -> bool:
 			_job["l1"] = l1; _job["l2"] = l2
 		2:
 			var l1: PackedVector2Array = _job["l1"]
-			var l2: PackedVector2Array = _job["l2"]
+			var l2: PackedVector2Array = (_job["l2"] as PackedVector2Array).duplicate()      # reverse تحت بيقلب الأصل، والمحاولة التانية بتلقاهو مقلوب
 			var ids: PackedInt64Array = _job["ids"]
 			var lane := PackedVector2Array()
 			if ids.size() >= 4:
@@ -596,6 +604,7 @@ func _done() -> void:
 		lost[y] = lost.get(y, 0) + 1
 		if DebugShot.args.has("paths"): print("  hit path: %s from %s (%s) to %s step %d %s" % [j["why"], (j["a"] as End).p.round(), "door" if (j["a"] as End).thru else "", (j["b"] as End).p.round(), j["n"], j.get("bad", "")])
 		if w: w.tries += 1; w.stand = 2.0 + _rng.randf() * 3.0
+		if j.has("call"): _call_again(j["call"])
 		return
 	var line: PackedVector2Array = j["line"]
 	if w:                                   # واقف كان مستني
@@ -606,7 +615,9 @@ func _done() -> void:
 	var at := 0.0
 	var a: End = j["a"]
 	if j["any"]: at = _rng.randf() * len * 0.9
-	elif not a.thru and [0, 1, 2, 3].any(func(k: int) -> bool: return _seen(line[k])): return
+	elif not a.thru and [0, 1, 2, 3].any(func(k: int) -> bool: return _seen(line[k])):
+		if j.has("call"): _call_again(j["call"])
+		return
 	var n := 1
 	if j["why"] in ["visit", "school", "mosque", "health", "in_school"] and _rng.randf() < 0.45: n = 2 if _rng.randf() < 0.7 else 3
 	var lead: Walker = null
@@ -623,6 +634,7 @@ func _done() -> void:
 		w.pos = w.point(w.s); w.h = atan2(w.dir().x, w.dir().y)
 		w.y = WorldData.get_height(w.pos.x, w.pos.y)
 		if j["why"] == "shop" and a.shop == Vector2.INF and not a.thru and a.node < 0: w.item = 1.0
+		if j["why"] == "bus" and _rng.randf() < 0.7: w.item = 1.0                                             # شايل شنطتو
 		if a.area and a.area.kind in ["health"] and _rng.randf() < 0.4: w.item = 1.0                             # روشتة ودوا
 		list.append(w)
 
@@ -678,7 +690,7 @@ func _seen(p: Vector2) -> bool: return traffic.seen(Vector3(p.x, WorldData.get_h
 
 # ------------------------------------------------------------------ الظهور والاختفاء
 func clear() -> void:
-	list.clear(); _job = {}; _t = 0.0; _first = true; _at = Vector2(1e9, 0)
+	list.clear(); calls.clear(); _job = {}; _t = 0.0; _first = true; _at = Vector2(1e9, 0)
 
 func _manage(c: Vector2, dt: float) -> void:
 	if c.distance_to(_at) > 25.0:
@@ -692,7 +704,7 @@ func _manage(c: Vector2, dt: float) -> void:
 		var w := list[i]
 		var d := w.pos.distance_to(c)
 		if d > see() * 1.25: list.remove_at(i); lost["far"] = lost.get("far", 0) + 1; continue
-		var gone := d > see() or (d > see() * 0.72 and w.vel().dot(w.pos - c) > 0.0) or (extra > 0 and d > 30.0) or w.tries > 3 or (w.b.node >= 0 and w.left() < 2.0) or w.stuck > 14.0
+		var gone := d > see() or (d > see() * 0.72 and w.vel().dot(w.pos - c) > 0.0) or (extra > 0 and d > 30.0 and w.why != "bus") or w.tries > 3 or (w.b.node >= 0 and w.left() < 2.0) or w.stuck > 14.0
 		w.unseen = w.unseen + dt if gone and not _seen(w.pos) else 0.0
 		if w.unseen > 1.0:
 			list.remove_at(i); extra -= 1
@@ -709,6 +721,11 @@ func _manage(c: Vector2, dt: float) -> void:
 			_done()
 		return
 	if not _job.is_empty(): return
+	if not calls.is_empty():
+		var q: Array = calls.pop_front()
+		var e := _home((q[0] as End).p)
+		if e: _start("bus", e if q[1] else q[0], q[0] if q[1] else e, null, false); _job["call"] = q
+		return
 	for w in list:
 		if w.next and w.stand <= 0.0:
 			_again(w)
@@ -716,6 +733,21 @@ func _manage(c: Vector2, dt: float) -> void:
 	if list.size() < want:
 		var t := _trip()
 		if not t.is_empty(): _start(t[0], t[1], t[2], null, false)
+
+## الدرب ما نفع: بيت تاني
+func _call_again(q: Array) -> void:
+	if q.size() < 3: q.append(0)
+	q[2] += 1
+	if q[2] < 8: calls.append(q)
+
+## البص قام: الما لحقو يرجعو
+func missed(door: End) -> void:
+	calls.assign(calls.filter(func(q: Array) -> bool: return q[0] != door))
+	if not _job.is_empty() and _job["b"] == door: _job = {}
+	for w in list:
+		if w.b != door: continue
+		var e := End.new(); e.p = w.pos; e.out = Vector2(sin(w.h), cos(w.h))
+		w.b = e; w.next = true; w.stand = 1.0 + _rng.randf() * 3.0; w.stops = 0
 
 ## خلّص من الدكان: دكان تاني، أو البيت
 func _again(w: Walker) -> void:
@@ -844,6 +876,9 @@ func tick(dt: float) -> void:
 	_turn += 1
 	var cam: Transform3D = main.cam.global_transform
 	var n := [0, 0, 0, 0]
+	var old := _now * 4
+	_now = (_now + 1) % ring
+	var set := _now * 4
 	var i := list.size() - 1
 	while i >= 0:
 		var w := list[i]
@@ -857,7 +892,7 @@ func tick(dt: float) -> void:
 			w.owed = 0.0
 			if w.b.thru and w.left() < 0.05 and not w.next: list.remove_at(i); i -= 1; lost["door"] = lost.get("door", 0) + 1; continue
 		if not behind and n[w.kind] < 48:
-			var mm := _mm[w.kind].multimesh
+			var mm := _mm[set + w.kind].multimesh
 			var k: int = n[w.kind]
 			mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, w.h).scaled(Vector3.ONE * w.size), Vector3(w.pos.x, w.y, w.pos.y)))
 			mm.set_instance_custom_data(k, Color(w.phase, w.amt - w.talk, w.seed, w.item + w.wave * 0.45))
@@ -866,7 +901,8 @@ func tick(dt: float) -> void:
 		i -= 1
 	prof["all_steps"] = prof.get("all_steps", 0) + Time.get_ticks_usec() - t0
 	for k in 4:
-		var mm := _mm[k].multimesh
+		var mm := _mm[set + k].multimesh
+		if old != set: _mm[old + k].multimesh.visible_instance_count = 0
 		if n[k] > 0: mm.custom_aabb = AABB(cam.origin - Vector3(160, 60, 160), Vector3(320, 120, 320))
 		mm.visible_instance_count = n[k]
 
