@@ -46,13 +46,13 @@ func tick() -> void:
 	var at := Vector2(c.position.x, c.position.z)
 	if c.ridden or at.distance_to(me) < FOUND:
 		_done()
-		book.life.main.hud._say("لقيت %s! %s" % [book.called(c), "سوقها لأهلك" if HerdBook.female(c.uid, c.build_name) else "سوقو لأهلك"])
+		book.life.main.hud._say("لقيت %s! %s" % [book.called(c), "سوقها لأهلك" if HerdBook.female(c.uid, c.build_name) else "سوقو لأهلك"], "good", "camel")
 		return
 	if Living.today() - int(d()["day"]) >= STAY and at.distance_to(me) > AWAY and book.herd().home_pen().distance_to(me) > 0.0:
 		_done()
 		book.herd().to_home(c)
 		var fe := HerdBook.female(c.uid, c.build_name)
-		book.life.main.hud._say("%s %s لأهلك" % [book.called(c), "رجعت براها" if fe else "رجع براهو"])
+		book.life.main.hud._say("%s %s لأهلك" % [book.called(c), "رجعت براها" if fe else "رجع براهو"], "good", "camel")
 		return
 	var p := trail()
 	if tracks == null:
@@ -130,7 +130,7 @@ func lose(c: Camel, to: Vector2, k: int) -> void:
 	c.position = Vector3(to.x, c.position.y, to.y)
 	c.home = c.position; c.range_r = 5.0; c.placed = false
 	var fe := HerdBook.female(c.uid, c.build_name)
-	book.life.main.hud._say("%s %s من المراح. %s" % [book.called(c), "ضاعت" if fe else "ضاع", "قص أثرها" if fe else "قص أثرو"])
+	book.life.main.hud._say("%s %s من المراح. %s" % [book.called(c), "ضاعت" if fe else "ضاع", "قص أثرها" if fe else "قص أثرو"], "warn", "camel")
 	book.life.changed.emit()
 
 ## للدليل: آخر أثر شفتو

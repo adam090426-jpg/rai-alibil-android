@@ -53,7 +53,7 @@ func view(k: String) -> void:
 	ok("%s: the button shows in a car" % k, hud.view_btn.visible)
 	var hit := ""
 	var r := hud.view_btn.get_global_rect()
-	for b2: Control in hud.moto_hud.buttons + [hud.mount_btn, hud.set_btn, hud.time_btn, hud.wallet_btn, hud.act_btn]:
+	for b2: Control in hud.moto_hud.buttons + [hud.mount_btn, hud.set_btn, hud.time_btn, hud.phone_btn, hud.act_btn]:
 		if b2.visible and b2.get_global_rect().intersects(r): hit += b2.name + " "
 	ok("%s: the button covers nothing" % k, hit == "", hit)
 	var mesh := c._bodies[0].mesh

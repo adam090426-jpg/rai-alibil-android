@@ -33,14 +33,14 @@ func on_world_ready(main: Node) -> void:
 	var hud = main.hud
 	var pl = main.player
 	if args.has("title"): return
-	if args.has("menu"):                 # --menu=title | char | place | journeys | full | erase (مع --savepath لملف تجربة، ومع --place=market مثلاً)
+	if args.has("menu"):                 # --menu=title | char | place | about | journeys | full | erase (مع --savepath لملف تجربة، ومع --place=market مثلاً)
 		for s in WorldData.start_places(): if s["id"] == args.get("place", ""): hud.menu.place = s
 		hud.menu._rebuild()
 		if args["menu"] in ["journeys", "full", "erase"]:
 			hud.menu._open_journeys(args["menu"] == "full")
-			if args["menu"] == "erase": hud.menu.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.is_visible_in_tree() and b.text == "امسح")[-1].pressed.emit()
+			if args["menu"] == "erase": hud.menu._dels[-1].pressed.emit()
 			return
-		hud.menu.show_step({"title": 1, "char": 2, "place": 3}[args["menu"]]); return
+		hud.menu.show_step({"title": 1, "char": 2, "place": 3, "about": 5}[args["menu"]]); return
 	hud.start_game()
 	if args.has("settings"): hud.open_settings()
 	if args.has("talk"):                 # --talk=um|bashir : واقف قدامو والحوار مفتوح (--talkfar: من غير حوار)
@@ -134,6 +134,13 @@ func _xf() -> Transform2D:
 	var st: SubViewport = _main.stage
 	var k := Vector2(st.size) / Vector2(st.size_2d_override)       # الواجهة (ارتفاع 720) → بكسلات المسرح
 	return get_viewport().get_final_transform() * _main.stage_box.get_global_transform() * Transform2D(0.0, k, 0.0, Vector2.ZERO)
+## زرارين مدوّرين ما لامسين بعض (أو زرار والخريطة)
+func _apart(a: Control, b: Control) -> bool:
+	if a is RoundBtn and b is RoundBtn:
+		var n := func(x: RoundBtn) -> String: return {4: "gas", 3: "brake"}.get(x.bars, "")      # الدواسات مستطيلة
+		return PadLayout.apart(n.call(a), a.get_global_rect().get_center(), a.size.x * 0.5, n.call(b), b.get_global_rect().get_center(), b.size.x * 0.5) > 0.0
+	return not a.get_global_rect().intersects(b.get_global_rect())
+
 func _ok(name: String, cond: bool, extra := "") -> void:
 	print(("PASS  " if cond else "FAIL  ") + name + ("" if extra == "" else "   (" + extra + ")"))
 	if not cond: _fails += 1
@@ -234,11 +241,25 @@ func _touch_test(main: Node) -> void:
 	for k in 5: _d(5, tp + Vector2(100 + 30 * (k + 1), 0), Vector2(30, 0)); await _wait(0.02)
 	_t(4, tp, false); _t(5, tp + Vector2(250, 0), false); await _wait(0.05)
 	_ok("pinch zooms in", hud.big.ppm > z0 * 1.5 and hud.guide.dest == d0, "%.3f -> %.3f" % [z0, hud.big.ppm])
-	var bc: Vector2 = hud.big.close_btn.position + hud.big.close_btn.size / 2
-	_t(4, bc, true); _t(4, bc, false); await _wait(0.1)
-	_ok("close button closes the map", hud.map_mode == 0 and not hud.big.visible and hud.jump_btn.visible)
+	# الإطار حوالين الخريطة ما خريطة
+	for e: Array in [["legend", hud.big._leg.get_center()], ["title bar", Vector2(vs.x * 0.5, 6)], ["bottom bar", Vector2(hud.big._word.get_center().x, vs.y - 6)]]:
+		_t(4, e[1], true); _t(4, e[1], false); await _wait(0.03)
+		_ok("a tap on the %s sets nothing" % e[0], hud.guide.dest == d0 and hud.map_mode == 1)
+	var on: Array = hud.big._buttons.filter(func(b: Button) -> bool: return b.visible)
+	_ok("no two map buttons touch", on.all(func(a: Button) -> bool: return on.all(func(b: Button) -> bool: return a == b or not a.get_rect().intersects(b.get_rect()))))
+	_ok("the buttons and the guide are clear of the map", on.all(func(b: Button) -> bool: return not b.get_rect().intersects(hud.big.win)) and not hud.big._leg.intersects(hud.big.win) and hud.big.win.size.x > 300.0)
+	_ok("the destination is written beside the buttons", hud.big.card_name.text != "" and hud.big.card_name.get_rect().position.x > hud.big.clear_btn.get_rect().end.x, hud.big.card_name.text)
+	var z1: float = hud.big.ppm
+	for e: Array in [[hud.big.minus_btn, "minus"], [hud.big.me_btn, "me"]]: _t(4, e[0].get_rect().get_center(), true); _t(4, e[0].get_rect().get_center(), false); await _wait(0.05)
+	_ok("the buttons work", hud.big.ppm < z1 and hud.map_mode == 1 and hud.guide.dest == d0)
+	for b: Button in [hud.big.close_btn, hud.big.shut_btn]:
+		if hud.map_mode == 0: hud.open_map(); await _wait(0.05)
+		var bc: Vector2 = b.position + b.size / 2
+		_t(4, bc, true); _t(4, bc, false); await _wait(0.1)
+		for k in 5: await get_tree().process_frame       # جهاز تقيل: زرار القفز بيرجع في الفريم البعدو
+		_ok("close button closes the map", hud.map_mode == 0 and not hud.big.visible and hud.jump_btn.visible, "%s %s %s" % [hud.map_mode, hud.big.visible, hud.jump_btn.visible])
 	_ok("direction bar shows while playing", hud.guide_bar.visible)
-	_ok("direction bar clear of the minimap", hud.guide_bar.get_global_rect().position.x >= hud.minimap.get_global_rect().end.x)
+	_ok("direction bar clear of the minimap", not hud.guide_bar.get_global_rect().intersects(hud.minimap.get_global_rect()))
 	hud.guide.clear()
 	_ok("joystick released", hud.joy == Vector2.ZERO and hud.joy_id == -1)
 	# 6) محاذاة الكاميرا: قطري (30°) بتلف بعد المهلة بس؛ على الجنب وناحية الكاميرا ما بتلف
@@ -266,11 +287,13 @@ func _touch_test(main: Node) -> void:
 	var road: Vector2 = WorldData.roads.filter(func(r: Dictionary) -> bool: return r["kind"] != "lane")[-1]["dense"][20]
 	main.world.load_around(road)
 	pl.place_at(road.x, road.y); pl.moto.place(road + Vector2(1.6, 0), pl.heading)
+	var hs: float = pl.heading
 	await _wait(0.2)
 	_ok("walk button hidden parts are back on foot", hud.run_btn.visible and hud.jump_btn.visible and not hud.moto_hud.visible)
 	_ok("bike offers itself", hud.mount_btn.visible and hud.mount_btn.text == "اركب الموتر", hud.mount_btn.text)
 	var bc2: Vector2 = hud.mount_btn.get_global_rect().get_center()
 	_t(1, bc2, true); _t(1, bc2, false); await _wait(1.0)
+	bc2 = hud.mount_btn.get_global_rect().get_center()
 	var mh = hud.moto_hud
 	_ok("on the bike: gas, brake, speed, horn shown; run and jump hidden", pl.on_moto and mh.gas.is_visible_in_tree() and mh.brake.is_visible_in_tree() and mh.mode.is_visible_in_tree() and mh.horn.is_visible_in_tree() and not hud.run_btn.visible and not hud.jump_btn.visible)
 	var rects: Array = []
@@ -325,6 +348,7 @@ func _touch_test(main: Node) -> void:
 	_t(0, la, false); await _wait(0.4)
 	_ok("letting go: the bars come back to the middle", absf(pl.moto.steer) < 0.05)
 	var hb: Vector2 = mh.hand.get_global_rect().get_center()
+	pl.moto.place(road + Vector2(1.6, 0), hs); await _wait(1.0)          # بعد اللفّات ممكن يكون واقف في حيطة
 	_t(4, hb, true); await _wait(0.1)
 	_ok("hand brake button works", hud.hand_on and pl.moto.hand > 0.0, "%.1f m/s, hits %d" % [pl.moto.v, pl.moto.hits])
 	_t(4, hb, false); _t(2, gc, false); await _wait(0.1)
@@ -777,7 +801,7 @@ func _tap(c: Control) -> void:
 
 func _find_btn(n: Node, text: String) -> Button:
 	for b in n.find_children("*", "Button", true, false):
-		if b.is_visible_in_tree() and b.text.begins_with(text): return b
+		if b.is_visible_in_tree() and (b.text.begins_with(text) or str(b.get_meta("says", "")).begins_with(text)): return b
 	return null
 
 func _menu_test(main) -> void:
@@ -786,10 +810,20 @@ func _menu_test(main) -> void:
 	var m: FrontMenu = hud.menu
 	await _wait(1.0)
 	_ok("title first", m.step == FrontMenu.TITLE)
+	_ok("the loading line was filled to the end", is_equal_approx(m._bar, 1.0))
+	_ok("no world is drawn behind the title", main.stage.disable_3d)
+	_ok("a new player gets no journeys button", _find_btn(m, "رحلاتي") == null and _find_btn(m, "رحلة") == null)
+	await _tap(_find_btn(m, "حول")); _ok("about page, with the map credit", m.step == FrontMenu.ABOUT and m.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.is_visible_in_tree() and l.text.contains("OpenStreetMap")))
+	_ok("phone back leaves it", m.back() and m.step == FrontMenu.TITLE)
 	await _tap(_find_btn(m, "كيف")); _ok("help opens", m._help.visible)
 	await _tap(_find_btn(m, "تمام")); _ok("help closes", not m._help.visible)
 	await _tap(_find_btn(m, "ابدأ")); _ok("then the character", m.step == FrontMenu.CHARACTER)
-	await _tap(_find_btn(m, "رجوع")); _ok("back works", m.step == FrontMenu.TITLE)
+	_ok("the character stands in the real world", not main.stage.disable_3d and is_equal_approx(main.cam.fov, FrontMenu.LENS))
+	var win: Rect2 = (m._pages[FrontMenu.CHARACTER] as Sheet).window
+	var feet: Vector2 = main.cam.unproject_position(main.player.pos + Vector3(0, 0.05, 0))
+	var head: Vector2 = main.cam.unproject_position(main.player.pos + Vector3(0, 1.85, 0))
+	_ok("and all of him is in the window", win.has_point(feet) and win.has_point(head), "%s %s %s" % [feet, head, win])
+	await _tap(_find_btn(m, "رجوع")); _ok("back works", m.step == FrontMenu.TITLE and is_equal_approx(main.cam.fov, 62.0))
 	await _tap(_find_btn(m, "ابدأ"))
 	await _tap(m._chars[1]); _ok("the young man can be chosen", main.player.hero == "young_man" and main.player.human is YoungManModel and m.character == 1)
 	await _tap(m._chars[0]); _ok("and the shepherd again", main.player.hero == "shepherd" and not main.player.human is YoungManModel)
@@ -799,23 +833,35 @@ func _menu_test(main) -> void:
 	await _tap(m._cards[s["id"]][0]); _ok("place card", m.place["id"] == s["id"])
 	var scr := Rect2(Vector2.ZERO, hud.root.get_viewport_rect().size)
 	var out := 0
-	for step in [1, 2, 3]:
+	for step in [1, 2, 4, 5, 3]:
 		m.show_step(step)
 		for b in m.find_children("*", "Button", true, false):
 			if b.is_visible_in_tree() and not scr.encloses(b.get_global_rect()): out += 1; print("  outside: ", b.text, b.get_global_rect())
 	_ok("all buttons inside the screen", out == 0)
+	var off := 0
+	for q: Dictionary in WorldData.start_places():
+		var at: Vector2 = m._on_map(q["pos"])
+		if not Rect2(Vector2(12, 40), m._map.size - Vector2(24, 46)).has_point(at): off += 1; print("  off the map: ", q["name"], at)
+		var c: Button = m._cards[q["id"]][0]
+		if c.position.y + c.size.y > m._go.position.y - 30.0: off += 1; print("  card too low: ", q["name"], c.get_rect())
+	_ok("every start place is on the map with room for its pin, and every card is above the button", off == 0)
+	m._pick(s)
 	await _tap(_find_btn(m, "ابدأ من")); await _wait(4.0)
+	_ok("the menu pictures left the memory", m._pages.is_empty() and m._art.texture == null)
+	_ok("the world is drawn again", not main.stage.disable_3d)
 	_ok("game starts there", hud.started and not m.visible and Vector2(main.player.pos.x, main.player.pos.z).distance_to(s["pos"]) < 75.0)
 	_ok("camel button offered nearby", main.player.herd.camels.any(func(c): return c.rideable and c.position.distance_to(main.player.pos) < 6.0))
 	# الإعدادات وقت اللعب، بلمس حقيقي
 	await _tap(hud.set_btn); _ok("settings open while playing", hud.settings.visible)
 	var yaw0: float = main.player.yaw
 	_ok("all settings buttons inside the screen", hud.settings.find_children("*", "Button", true, false).all(func(b): return not b.is_visible_in_tree() or scr.encloses(b.get_global_rect())))
-	await _tap(_find_btn(hud.settings, "خفيف")); await _wait(0.5)
+	for i in 5: if hud.settings.rows["mode"]["show"].call() != "خفيف": await _tap(hud.settings.rows["mode"]["next"])
+	await _wait(0.5)
 	_ok("light level applies live", Quality.tier == 0)
-	await _tap(_find_btn(hud.settings, "30")); _ok("30 fps cap applies live", Engine.max_fps == 30, str(Engine.max_fps))
+	for i in 4: if hud.settings.rows["fps"]["show"].call() != "30": await _tap(hud.settings.rows["fps"]["next"])
+	_ok("30 fps cap applies live", Engine.max_fps == 30, str(Engine.max_fps))
 	_ok("touches do not turn the camera", is_equal_approx(main.player.yaw, yaw0) and hud.joy == Vector2.ZERO)
-	await _tap(_find_btn(hud.settings, "تمام")); _ok("settings close", not hud.settings.visible)
+	await _tap(hud.settings._sheet.x_btn); _ok("settings close", not hud.settings.visible)
 	# الراحة لحدي المغرب
 	await _tap(hud.time_btn); _ok("rest panel opens from the clock", hud.rest.visible)
 	_ok("rest buttons inside the screen", hud.rest.buttons.all(func(b: Button) -> bool: return scr.encloses(b.get_global_rect())))
@@ -823,24 +869,33 @@ func _menu_test(main) -> void:
 	await _tap(_find_btn(hud.rest, "المغرب")); await _wait(2.8)
 	_ok("rested until sunset", not hud.rest.visible and absf(WorldClock.hour - 17.8) < 0.2, WorldClock.clock_text())
 	# المحفظة والشغل، بلمس حقيقي
-	await _tap(hud.wallet_btn); _ok("wallet opens", hud.life_panel.visible and hud.life_panel.tab == "wallet")
-	_ok("wallet buttons inside the screen", hud.life_panel.find_children("*", "Button", true, false).all(func(b): return not b.is_visible_in_tree() or scr.encloses(b.get_global_rect())))
-	await _tap(_find_btn(hud.life_panel, "تمام")); _ok("wallet closes", not hud.life_panel.visible)
+	await _tap(hud.phone_btn); _ok("phone opens", hud.phone.visible and hud.phone.app == "")
+	_ok("phone inside the screen, the play buttons hidden", scr.encloses(hud.phone._shell.get_global_rect()) and not hud.skin.visible and not hud.minimap.visible, str(hud.phone._shell.get_global_rect()))
+	await _tap(_find_btn(hud.phone, "المحفظة")); _ok("wallet opens", hud.phone.app == "wallet")
+	await _tap(_find_btn(hud.phone, "nav_gt")); _ok("back to the first screen", hud.phone.visible and hud.phone.app == "")
+	await _tap(_find_btn(hud.phone, "إبلي")); await _tap(hud.phone._body.get_child(0)); _ok("one camel opens", hud.phone.app == "herd" and hud.phone.pick >= 0)
+	await _tap(_find_btn(hud.phone, "nav_home")); _ok("the middle button", hud.phone.app == "" and hud.phone.pick == -1)
+	await _tap(_find_btn(hud.phone, "الخريطة")); _ok("the map from the phone", not hud.phone.visible and hud.map_mode == 1 and hud.skin.visible); hud.close_map(); await _wait(0.1)
+	await _tap(hud.phone_btn); await _tap(_find_btn(hud.phone, "nav_x")); _ok("phone closes", not hud.phone.visible and hud.minimap.visible)
+	await _tap(hud.phone_btn)
+	var side := Vector2(scr.size.x * 0.12, scr.size.y * 0.5)
+	if not hud.phone._shell.get_global_rect().has_point(side): _t(0, side, true); await _wait(0.12); _t(0, side, false); await _wait(0.25); _ok("a touch beside the phone closes it", not hud.phone.visible)
+	hud.phone.close()
 	var hp: Vector2 = WorldData.start_pos()
 	main.world.load_around(hp); main.player.place_at(hp.x, hp.y); await _wait(0.6)
 	_ok("work button at home", hud.act_btn.visible and scr.encloses(hud.act_btn.get_global_rect()), hud.act_btn.text)
-	for b: Control in [hud.mount_btn, hud.run_btn, hud.jump_btn, hud.time_btn, hud.set_btn, hud.minimap]: _ok("not over " + b.get_class(), not hud.act_btn.get_global_rect().intersects(b.get_global_rect()) and not hud.wallet_btn.get_global_rect().intersects(b.get_global_rect()), str(b.get_global_rect()))
+	for b: Control in [hud.mount_btn, hud.run_btn, hud.jump_btn, hud.time_btn, hud.set_btn, hud.minimap]: _ok("not over " + b.get_class(), _apart(hud.act_btn, b) and _apart(hud.phone_btn, b), str(b.get_global_rect()))
 	hud.open_life(Living.station(hp)); await _wait(0.3)
 	await _tap(_find_btn(hud.life_panel, "الشرا")); _ok("home food tab", hud.life_panel.tab == "buy")
-	await _tap(_find_btn(hud.life_panel, "الشغل"))
-	await _tap(hud.life_panel._body.get_child(0)); _ok("a tap takes the job and sets the way", (not main.life.job().is_empty() or main.life.errands.active()) and hud.guide.has_dest and not hud.life_panel.visible)
+	await _tap(_find_btn(hud.life_panel, "المشاوير"))
+	await _tap(hud.life_panel._body.find_children("*", "Button", true, false)[0]); _ok("a tap takes the job and sets the way", (not main.life.job().is_empty() or main.life.errands.active()) and hud.guide.has_dest and not hud.life_panel.visible)
 	hud.go_back(); hud._back_t = 0.0
-	hud.open_life({}); hud.go_back(); _ok("back button closes the wallet", not hud.life_panel.visible and hud.started)
+	hud.open_phone(); hud.go_back(); _ok("back button closes the phone", not hud.phone.visible and hud.started)
 	main.life.cancel()
 	if main.life.errands.active(): main.life.errands.cancel()
 	var clock0: float = WorldClock.t
 	# حفظ ثم «كمّل»
-	SaveGame.path = "user://menutest_save.json"
+	SaveGame.path = "user://menutest_%d.json" % OS.get_process_id()       # تشغيلتين مع بعض ما يمسحوا لبعض
 	for n in range(1, SaveGame.SLOTS + 1): SaveGame.erase(n)
 	hud.guide.set_dest(Vector2(-916, 1560), "سوق أبو جبيهة")
 	var was: Vector3 = main.player.pos
@@ -857,16 +912,16 @@ func _menu_test(main) -> void:
 	hud.menu.ready_to_play(); await _wait(0.3)
 	await _tap(_find_btn(m, "رحلة")); _ok("full: asks which journey to erase", m.step == FrontMenu.JOURNEYS and m._full)
 	_ok("journey buttons inside the screen", m.find_children("*", "Button", true, false).all(func(b): return not b.is_visible_in_tree() or scr.encloses(b.get_global_rect())))
-	var dels: Array = m.find_children("*", "Button", true, false).filter(func(b): return b.is_visible_in_tree() and b.text == "امسح")
+	var dels: Array = m._dels.duplicate()
 	_ok("four journeys shown", dels.size() == 4)
 	await _tap(dels[2]); _ok("erase asks first", m._confirm.visible and m._erase_n == 3)
 	await _tap(dels[0]); _ok("nothing behind the question can be pressed", m._erase_n == 3)
 	await _tap(_find_btn(m, "لا")); _ok("no keeps it", not m._confirm.visible and SaveGame.exists(3))
-	await _tap(dels[2]); await _tap(_find_btn(m, "أيوه")); _ok("yes erases only that one", not SaveGame.exists(3) and SaveGame.exists(1) and SaveGame.exists(2) and SaveGame.exists(4))
-	await _tap(_find_btn(m, "خانة")); _ok("empty slot starts a journey there", m.step == FrontMenu.CHARACTER and SaveGame.slot == 3)
+	await _tap(m._dels[2]); await _tap(_find_btn(m, "أيوه")); _ok("yes erases only that one", not SaveGame.exists(3) and SaveGame.exists(1) and SaveGame.exists(2) and SaveGame.exists(4))
+	await _tap(_find_btn(m._pages[FrontMenu.JOURNEYS], "ابدأ رحلة")); _ok("empty slot starts a journey there", m.step == FrontMenu.CHARACTER and SaveGame.slot == 3)
 	await _tap(_find_btn(m, "رجوع")); await _tap(_find_btn(m, "رحلاتي")); _ok("journeys opens from the title", m.step == FrontMenu.JOURNEYS and not m._full)
 	_ok("phone back goes to the title", m.back() and m.step == FrontMenu.TITLE)
-	await _tap(_find_btn(m, "كمّل")); await _wait(4.0)
+	await _tap(_find_btn(m, "مواصلة")); await _wait(4.0)
 	_ok("continue brings the journey back", hud.started and not m.visible and main.player.pos.distance_to(was) < 3.0 and hud.guide.has_dest)
 	_ok("and the same character", main.player.hero == "young_man" and m.character == 1 and main.player.get_children().filter(func(n: Node) -> bool: return n is ShepherdModel).size() == 1)
 	_ok("continue took the last played one", SaveGame.slot == 1)

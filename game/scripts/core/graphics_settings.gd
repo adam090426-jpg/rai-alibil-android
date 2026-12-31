@@ -208,6 +208,15 @@ static func set_north_up(on: bool) -> void: north_up = on; _save()
 static func set_crowd(n: int) -> void: crowd = n; _save()
 static func set_steer(n: int) -> void: steer = n; _save()
 
+## «إعادة تعيين الإعدادات»: كل حاجة في شاشة الإعدادات زي أول مرة. الرحلات و«شاف الدليل» ما بيتلمسو
+static func reset() -> void:
+	mode = "auto"; fps = 0; moto_ctl = "arrows"; buzz = true
+	people_vol = 2; vehicle_vol = 2; mute = false
+	bright_night = false; crowd = 1; steer = 1; inside = false; north_up = false
+	PadLayout.reset()
+	Sounds.apply()
+	_chosen()
+
 static func _chosen() -> void:
 	learned_tier = -1; learned_fps = 0        # اللاعب غيّر رأيو: نقيس من جديد
 	_save(); _notify()

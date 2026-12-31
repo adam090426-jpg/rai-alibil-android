@@ -209,7 +209,7 @@ func _stray() -> void:
 	var c := s.camel()
 	await shot("lost", 12)
 	ok("the ledger says so and hides the place", bk.where(c).begins_with("ضايع") and bk.call_block(c) != "" and not bk.at_home(c))
-	hud.open_life({}); hud.life_panel.show_tab("herd"); hud.life_panel._open_one(c.uid); await shot("ledger", 20); hud.life_panel.close()
+	hud.open_phone("herd"); hud.phone._open_one(c.uid); await shot("ledger", 20); hud.phone.close()
 	bk.tick()
 	var line := s.trail()
 	var end := Vector2(s.d()["x"], s.d()["z"])

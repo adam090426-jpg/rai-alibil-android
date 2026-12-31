@@ -97,5 +97,5 @@ func ride(way: String, o: Dictionary) -> String:
 		if life.errands.active(): life.errands.guide_me()
 		elif not life.job().is_empty(): life.guide_me()).finished
 	busy = false
-	life.main.hud._say("وصلت %s • %s" % [str(o["name"]).trim_prefix("أمانتك • "), WorldClock.clock_text()])
+	life.main.hud._say("وصلت %s • %s" % [str(o["name"]).trim_prefix("أمانتك • "), WorldClock.clock_text()], "place")
 	return ""

@@ -190,7 +190,8 @@ func _trip() -> void:
 	var walls := Collision.grid.size()
 	var clock: float = WorldClock.t
 	a.hud.open_settings(); await get_tree().process_frame
-	ok("yard button on the title screen", a.hud.settings.lab_btn.is_visible_in_tree())
+	a.hud.settings.show_page(2)
+	ok("yard button on the title screen, in the control page", a.hud.settings.lab_btn.is_visible_in_tree())
 	a.hud.settings.lab_btn.pressed.emit()
 	while not get_tree().current_scene or not get_tree().current_scene.get("ready_now"): await get_tree().process_frame
 	y = get_tree().current_scene

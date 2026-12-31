@@ -140,7 +140,7 @@ func _process(dt: float) -> void:
 func hush() -> float:
 	if WorldClock.running: return 1.0
 	var hud: Hud = main.hud
-	return 0.3 if hud.started and hud.map_mode == 0 and (hud.life_panel.visible or hud.talk_panel.visible) else 0.0
+	return 0.3 if hud.started and hud.map_mode == 0 and (hud.life_panel.visible or hud.phone.visible or hud.talk_panel.visible) else 0.0
 
 func _fade(a: AudioStreamPlayer, k: float, db: float, dt: float) -> void:
 	if k < 0.004 and not a.playing: return

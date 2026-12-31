@@ -407,8 +407,8 @@ func _hello(c: Vector2) -> void:
 		var own := OrchardOwners.at(w.tree.x, w.tree.y)
 		if own.is_empty() or told.has(own["id"]): continue
 		told[own["id"]] = true
-		if Groves.owned(own["id"]): main.hud._say("العمال: حبابك يا صاحب الجنينة! الشغل ماشي تمام"); return
-		main.hud._say("العمال: حبابك! دي %s، ساكن في %s" % [own["name"], str(own["where"]).get_slice(" — ", 0)])
+		if Groves.owned(own["id"]): main.hud._say("العمال: حبابك يا صاحب الجنينة! الشغل ماشي تمام", "", "mango"); return
+		main.hud._say("العمال: حبابك! دي %s، ساكن في %s" % [own["name"], str(own["where"]).get_slice(" — ", 0)], "", "mango")
 		return
 
 ## اللاعب ما شايف المكان ده: بعيد بين الشجر، أو ورا الكاميرا

@@ -173,7 +173,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_E: toggle_mount()
-			KEY_F: if hud and hud.started and not hud.life_panel.visible and not hud.talk_panel.visible: hud.life.act()
+			KEY_F: if hud and hud.started and not hud.life_panel.visible and not hud.phone.visible and not hud.talk_panel.visible: hud.life.act()
 			KEY_M: if hud: hud.toggle_map()
 			KEY_R: if hud: hud.stuck.go()
 			KEY_V: if hud: hud.next_view()

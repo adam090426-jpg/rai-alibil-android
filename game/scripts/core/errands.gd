@@ -161,7 +161,7 @@ func accept(o: Dictionary) -> void:
 	life.d()["errand"] = e
 	_key = ""
 	guide_me()
-	life.main.hud._say("%s. أول حاجة: %s" % [DEFS[e["id"]]["name"], step()["to"]] + (". محتاج عربية" if DEFS[e["id"]].has("car") else ""))
+	life.main.hud._say("%s. أول حاجة: %s" % [DEFS[e["id"]]["name"], step()["to"]] + (". محتاج عربية" if DEFS[e["id"]].has("car") else ""), "", "sack")
 	life.changed.emit()
 
 ## الركاب ركبو: من فاضل غير التنزيل
@@ -174,7 +174,7 @@ func start_fare(st: Dictionary, o: Dictionary, on: String) -> void:
 	_key = ""
 	guide_me()
 	Haptic.done()
-	life.main.hud._say("%s إلى %s. الأجرة %d جنيه" % [Fares.who(o["n"]), o["to"], o["pay"]])
+	life.main.hud._say("%s إلى %s. الأجرة %s جنيه" % [Fares.who(o["n"]), o["to"], UiKit.num(o["pay"])], "", "car")
 	life.gear.tick()
 	life.changed.emit()
 
@@ -221,14 +221,14 @@ func act() -> void:
 	if not there(): return
 	var why := block()
 	var hud: Hud = life.main.hud
-	if why != "": hud._say(why); return
+	if why != "": hud._say(why, "warn"); return
 	var e := d()
 	var s := step()
 	Haptic.done()
 	if e["i"] < e["steps"].size() - 1:
 		e["i"] += 1
 		guide_me()
-		hud._say("%s. %s" % [s["say"], step()["to"]])
+		hud._say("%s. %s" % [s["say"], step()["to"]], "", "sack")
 	else:
 		var was_late := late()
 		var fare := is_fare()
@@ -239,7 +239,7 @@ func act() -> void:
 		if fare: life.fares.drop(e["n"])
 		elif e["id"] == "mango": life.groves.run.sold(e, pay)
 		elif e["id"] == "lorry": life.groves.run.arrived()
-		hud._say("%s. استلمت %d جنيه%s" % [s["say"], pay, "، نص الأجر عشان اتأخرت" if was_late else ""])
+		hud._say("%s. استلمت %s جنيه%s" % [s["say"], UiKit.num(pay), "، نص الأجر عشان اتأخرت" if was_late else ""], "good")
 	life.gear.tick()
 	life.changed.emit()
 

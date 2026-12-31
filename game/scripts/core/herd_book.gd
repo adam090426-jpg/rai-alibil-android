@@ -102,7 +102,7 @@ func tick() -> void:
 	stray.tick()
 	if herd().drive and life.main.player.ride == null and not life.main.player.on_moto and herd().home_pen().distance_to(life._here()) < 48.0:
 		herd().end_drive()
-		life.main.hud._say("إبلك رجعت المراح")
+		life.main.hud._say("إبلك رجعت المراح", "", "camel")
 	_watered()
 	_calls()
 	_market(0.25)
@@ -164,7 +164,7 @@ func _ages(tell: bool) -> void:
 		elif b.build_name == "Calf":
 			b.set_build(adult_build(c.uid))
 			var n := name_of(c.uid)
-			if tell: life.main.hud._say("%s كبرت وبقت بتتركب" % n if n != "" and female(c.uid, "Calf") else "%s كبر وبقى بيتركب" % (n if n != "" else "حوارك"))
+			if tell: life.main.hud._say("%s كبرت وبقت بتتركب" % n if n != "" and female(c.uid, "Calf") else "%s كبر وبقى بيتركب" % (n if n != "" else "حوارك"), "", "camel")
 
 func days_left(c: BishariCamel) -> int: return maxi(1, roundi(GROW_DAYS * (1.0 - c.grown))) if c.build_name == "Calf" else 0
 
@@ -226,7 +226,7 @@ func _birth(m: BishariCamel) -> void:
 	var q := herd()._clear(herd()._beside(m), 0.7)
 	c.position = Vector3(q.x, m.position.y, q.y)
 	c.placed = false
-	life.main.hud._say("%s ولدت %s" % [called(m), looks(c)])
+	life.main.hud._say("%s ولدت %s" % [called(m), looks(c)], "good", "camel")
 	life.changed.emit()
 
 ## «ود غزالة» أو «بت غزالة»
@@ -269,7 +269,7 @@ func call_camel(c: Camel) -> String:
 	near_call = null
 	life.main.hud.coach.did("call")
 	life.whistle()
-	life.main.hud._say("%s %s" % [name_of(c.uid), "سمعتك وجاية عليك" if female(c.uid, c.build_name) else "سمعك وجاي عليك"])
+	life.main.hud._say("%s %s" % [name_of(c.uid), "سمعتك وجاية عليك" if female(c.uid, c.build_name) else "سمعك وجاي عليك"], "", "camel")
 	return ""
 
 func _calls() -> void:
@@ -278,7 +278,7 @@ func _calls() -> void:
 	for e: Array in herd().ended:
 		if not is_instance_valid(e[0]) or e[0].owner_id != "player" or e[1] == "here": continue       # الوصل بنشوفو بعيونا
 		var n := name_of(e[0].uid)
-		life.main.hud._say(("%s ما لقى درب لحدّك، وواقف قريب" if e[1] == "near" else "%s وقف في الدرب. قرّب ونادي تاني") % n)
+		life.main.hud._say(("%s ما لقى درب لحدّك، وواقف قريب" if e[1] == "near" else "%s وقف في الدرب. قرّب ونادي تاني") % n, "warn", "camel")
 	herd().ended.clear()
 
 # ------------------------------------------------------------------ سوق القطيع: البيعرفو أساميهم، ومعاهم حيرانهم
@@ -297,12 +297,12 @@ func start_drive() -> void:
 	if list.is_empty(): return
 	herd().start_drive(list, life._here())
 	life.whistle()
-	life.main.hud._say("%s ماشي وراك" % called(list[0]) if list.size() == 1 else "%d من إبلك ماشين وراك" % list.size())
+	life.main.hud._say("%s ماشي وراك" % called(list[0]) if list.size() == 1 else "%d من إبلك ماشين وراك" % list.size(), "", "camel")
 
 func stop_drive() -> void:
 	if herd().drive == null: return
 	herd().end_drive()
-	life.main.hud._say("إبلك واقفة هنا")
+	life.main.hud._say("إبلك واقفة هنا", "", "camel")
 
 # ------------------------------------------------------------------ السقي: بيشربو من الحفير، والناقة الشاربة لبنها ضعف
 const WET_HOURS := 30.0                  # بعدها بتعطش تاني
@@ -336,7 +336,7 @@ func water() -> void:
 	if list.is_empty(): return
 	_pool_n = 0
 	herd().start_water(list, p["o"], p["r"])
-	life.main.hud._say("%s ماشي يشرب" % called(list[0]) if list.size() == 1 else "إبلك نازلة تشرب")
+	life.main.hud._say("%s ماشي يشرب" % called(list[0]) if list.size() == 1 else "إبلك نازلة تشرب", "", "drop")
 
 func _watered() -> void:
 	for c in herd().drank:
@@ -346,7 +346,7 @@ func _watered() -> void:
 		for k in mine(): if k.mother == c and k.build_name == "Calf" and _away(k) < 120.0: st()["drank"][str(k.uid)] = snappedf(WorldClock.t, 0.01)
 	herd().drank.clear()
 	if _pool_n > 0 and herd().water == null:
-		life.main.hud._say("%s من إبلك. الناقة الشاربة لبنها أكتر" % ("شرب واحد" if _pool_n == 1 else "شربو %d" % _pool_n))
+		life.main.hud._say("%s من إبلك. الناقة الشاربة لبنها أكتر" % ("شرب واحد" if _pool_n == 1 else "شربو %d" % _pool_n), "", "drop")
 		_pool_n = 0
 
 # ------------------------------------------------------------------ الاسم

@@ -52,7 +52,14 @@ func free_spot(x: float, z: float, road: float, vpad: float) -> bool:
 # ================================================================== البناء
 ## الحاجات الثابتة (المدينة والحِلَل والفرقان...) بتتبني مرة واحدة.
 ## الأرض والطرق والشجر بتتبني «بلاطة بلاطة» حول اللاعب (_process) — العالم 18.6 كم ما بيتحمّل كله في التلفون.
-func build(start: Vector2) -> void:
+## tick(من 0 لـ 1) = نَفَس لشاشة التحميل بين الخطوات (الخط يتملي، وأندرويد ما يفتكر اللعبة وقفت). ترتيب البناء والعشوائي زي ما هم
+var _tick := Callable()
+func _breathe(k: float) -> void:
+	if _tick.is_valid(): await _tick.call(k)
+
+func build(start: Vector2, tick := Callable()) -> void:
+	_tick = tick
+	set_process(false)                 # البلاطات ما تتحمّل والعالم نصّو مبني
 	W = WorldData
 	R.seed = 4242
 	Collision.clear(); Walkers.reset()
@@ -70,12 +77,14 @@ func build(start: Vector2) -> void:
 	far.position.y = -30
 	add_child(far)
 	_make_scatters()
+	await _breathe(0.1)
 	district = DistrictBuilder.new(self)
 	stadium = StadiumBuilder.new(self)
 	orchard = OrchardBuilder.new(self)
 	_build_signs()
-	_build_villages()
-	_build_camps()
+	await _breathe(0.2)
+	await _build_villages()
+	await _build_camps()
 	_build_fields()
 	_build_jebel_rocks()
 	for k in S: S[k].build(self)
@@ -83,9 +92,14 @@ func build(start: Vector2) -> void:
 	set_water(WorldClock.water)
 	# البلاطات اللي حول البداية (مرة واحدة قبل ما اللعبة تبدأ)
 	focus_xz = start
-	for k in _wanted(start, Quality.fog_end()): _build_tile(k, true)
+	var near := _wanted(start, Quality.fog_end())
+	for i in near.size():
+		_build_tile(near[i], true)
+		await _breathe(0.6 + 0.4 * (i + 1) / near.size())
 	cover = GroundCover.new(self)
 	add_child(cover)
+	set_process(true)
+	_tick = Callable()
 
 func _read_quality() -> void:
 	Q["grass"] = 9000.0 * Quality.veg_scale("grass")
@@ -664,6 +678,7 @@ func _sign(text: String, x: float, z: float, ry: float) -> void:
 
 # ------------------------------------------------------------------ الحِلَل
 func _build_villages() -> void:
+	var done := 0.0
 	for v in W.villages:
 		var vx: float = v["x"]
 		var vz: float = v["z"]
@@ -722,9 +737,11 @@ func _build_villages() -> void:
 					var rz := cz + sin(ra) * 2.5
 					if drawn: S["rakuba"].add(rx, gh(rx, rz), rz, ent)
 				break
+		done += 1.0; await _breathe(0.2 + 0.26 * done / W.villages.size())
 
 # ------------------------------------------------------------------ فرقان الرحّل
 func _build_camps() -> void:
+	var done := 0.0
 	for c in W.camps:
 		var cx: float = c["x"]
 		var cz: float = c["z"]
@@ -761,6 +778,7 @@ func _build_camps() -> void:
 		S["trough"].add(mx - 6, gh(mx - 6, mz - 6), mz - 6, 0.5)
 		S["trough"].add(mx + 4, gh(mx + 4, mz + 7), mz + 7, -0.4)
 		c["pen"] = {"x": mx, "z": mz, "r": mr - 3}
+		done += 1.0; await _breathe(0.46 + 0.13 * done / W.camps.size())
 
 # ------------------------------------------------------------------ المشاريع الزراعية
 func _furrow_texture() -> ImageTexture:

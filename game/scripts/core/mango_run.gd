@@ -56,7 +56,7 @@ func load_up(id: String) -> String:
 	life.errands.start("mango", [life._here(), 30.0, Groves.title(id), id], [Vector2(m["x"], m["z"]), 40.0, m["name"], "market"], {"n": q[0], "pay": q[1], "on": "buffalo", "plot": id})
 	if not WorldClock.frozen: WorldClock.set_t(WorldClock.t + LOAD_H)
 	life.skipped(LOAD_H, 2)
-	life.main.hud._say("شحنت %s في البوفالة. السوق بيدّيك %s جنيه" % [Groves.cartons(q[0]), UiKit.num(q[1])])
+	life.main.hud._say("شحنت %s في البوفالة. السوق بيدّيك %s جنيه" % [Groves.cartons(q[0]), UiKit.num(q[1])], "", "mango")
 	return ""
 
 ## خلّى المشوار: الكراتين بترجع الجنينة، ولو الموسم خلص السمسار بيشيلها
@@ -103,7 +103,7 @@ func drive(o: Dictionary) -> String:
 	var w := way(int(o["i"]))
 	life.errands.start("lorry", [MangoTrade.SHADE, 30.0, MangoTrade.SHADE_NAME, "shade"], [w[0], 60.0, o["to"], "edge_%d" % int(o["i"])], {"n": CARGO_N, "pay": int(o["pay"]), "on": "lorry", "who": int(o["who"])})
 	_park()
-	life.main.hud._say("لوري %s واقف في الشارع قدامك. سوقو بالراحة" % whose(int(o["who"])))
+	life.main.hud._say("لوري %s واقف في الشارع قدامك. سوقو بالراحة" % whose(int(o["who"])), "", "car")
 	return ""
 
 ## مكان اللوري: في أقرب شارع للضل، على طول الشارع. [مكان، اتجاه]

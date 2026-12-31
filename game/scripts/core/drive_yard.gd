@@ -82,12 +82,14 @@ func _start_hud() -> void:
 	var attic := Control.new()                    # الأزرار دي مخفية كلها، حتى لو اللعبة نوّرتها
 	attic.visible = false
 	hud.root.add_child(attic)
-	for c: Control in [hud.mount_btn, hud.act_btn, hud.jump_btn, hud.run_btn, hud.wallet_btn, hud.stats, hud.needs, hud.fps_lbl, hud.minimap]: c.reparent(attic, false)
-	hud.menu.visible = false; hud.menu.set_process(false)
+	for c: Control in [hud.mount_btn, hud.act_btn, hud.jump_btn, hud.run_btn, hud.phone_btn, hud.top, hud.fps_lbl, hud.minimap]: c.reparent(attic, false)
+	hud.bare = true
+	hud.menu.leave()
 	hud.started = true
 	hud.set_btn.visible = true
 	if not hud.touch: hud.time_btn.reparent(attic, false)
 	hud.time_btn.visible = true                   # في التلفون: بيبدّل طريقة التحكم
+	hud._layout()
 	hud.joy_draw.queue_redraw()
 
 func _exit_tree() -> void:

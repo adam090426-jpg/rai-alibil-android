@@ -20,7 +20,7 @@ func hour(h: float, day := 1) -> void: WorldClock.set_t(day * 24.0 + h); life._l
 func at(s: Dictionary, a: float, b: float) -> Vector2:
 	var c := cos(float(s["ry"])); var n := sin(float(s["ry"]))
 	return Vector2(s["x"] + a * c + b * n, s["z"] - a * n + b * c)
-func fits(t: String) -> bool: return hud.font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x <= LifePanel.W - 80 - 172
+func fits(t: String) -> bool: return hud.font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x <= 668.0
 
 func _ready() -> void:
 	get_tree().create_timer(160.0).timeout.connect(func() -> void: print("STATIONTEST TIMEOUT"); get_tree().quit(2))

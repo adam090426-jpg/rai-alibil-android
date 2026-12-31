@@ -160,8 +160,11 @@ func _call() -> void:
 	ok("the phone buzzes when a parcel is delivered", Haptic.count == h0 + 1)
 	GraphicsSettings.set_buzz(false); h0 = Haptic.count
 	Haptic.tap(); Haptic.done()
-	ok("and stays quiet when switched off", Haptic.count == h0 and hud.settings._buzz != null)
-	hud.settings._refresh(); ok("the settings say so", hud.settings._buzz.text == "الاهتزاز: مقفول")
+	ok("and stays quiet when switched off", Haptic.count == h0)
+	hud.open_settings(); hud.settings.show_page(SettingsPanel.SOUND)
+	var sw: Dictionary = hud.settings.rows["buzz"]
+	ok("the settings say so", not sw["on"].call() and sw["sw"].is_visible_in_tree())
+	sw["sw"].pressed.emit(); ok("and the switch turns it on", GraphicsSettings.buzz); hud.settings.close()
 	GraphicsSettings.set_buzz(true)
 	hud.open_settings(); await shot("settings", 20); hud.settings.close()
 
@@ -204,8 +207,8 @@ func _birth() -> void:
 	ok("a whole day behind its mother", sum / cnt < 6.0 and far < 30.0 and inside == 0 and moved > 60.0, "mean %.1f m, most %.1f m, mother walked %.0f m" % [sum / cnt, far, moved])
 	ok("they lie down together at night", baby.lie > 0.9 and mom.lie > 0.9 and xz(baby).distance_to(xz(mom)) < 5.5, "%.1f m" % xz(baby).distance_to(xz(mom)))
 	view(mom.position, 1.1, 8.0, 2.4); hour(10.0, 3); herd.update(DT, pl.pos.x, pl.pos.z); view(mom.position, 1.1, 8.0, 2.4); await shot("grazing")
-	hud.open_life({}); hud.life_panel.show_tab("herd"); hud.life_panel._open_one(baby.uid); await shot("baby", 20)
-	hud.life_panel._open_one(mom.uid); await shot("mother", 20); hud.life_panel.close()
+	hud.open_phone("herd"); hud.phone._open_one(baby.uid); await shot("baby", 20)
+	hud.phone.back(); hud.phone._open_one(mom.uid); await shot("mother", 20); hud.phone.close()
 	# --- الحفظ
 	var order: Array = bk.mine().map(func(m: Camel) -> int: return m.uid)
 	var js: Dictionary = JSON.parse_string(JSON.stringify(SaveGame.capture(pl, hud.guide)))

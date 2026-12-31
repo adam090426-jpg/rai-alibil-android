@@ -1,7 +1,7 @@
 class_name Homes
 extends RefCounted
 ## بيوت الشخصية: 3 بيوت للبيع في حيشان فاضية من بيانات المدينة (ما فيها مباني حقيقية)، والبوفالة.
-## الشكل في world/home_builder.gd، والشاشة في ui/life_panel.gd («أملاكي»)، والنوم في ui/rest_panel.gd.
+## الشكل في world/home_builder.gd، والشاشة «أملاكي» في ui/pages.gd (التلفون وصفحة المكان)، والنوم في ui/rest_panel.gd.
 ## الحالة: SaveGame.session["life"]["homes"] = [ids]. الأسعار «حق اللعبة»، ما أسعار حقيقية.
 
 const LIST := [

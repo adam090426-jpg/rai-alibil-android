@@ -1,6 +1,6 @@
 class_name MotoHud
 extends Control
-## أزرار الموتر (بنزين، فرامل، سرعة عالية/واطية، بوري) والعدّاد تحت في النص. hud.gd بيمسك اللمس وبينادي press().
+## أزرار السواقة (بنزين، فرامل، سرعة عالية/واطية، بوري) والعدّاد تحت في النص، زي الرسمة art/ui/design/car.jpg. hud.gd بيمسك اللمس وبينادي press().
 
 var hud  # Hud
 var buttons: Array[Control] = []
@@ -15,6 +15,8 @@ var _high := true
 var _m: Motorbike
 var _ctl := ""
 var dial := Control.new()
+var _face := ColorRect.new()             # وش العدّاد: shaders/dial.gdshader
+const DIAL := Vector2(190, 112)
 
 func _init(h) -> void:
 	hud = h
@@ -25,12 +27,18 @@ func _init(h) -> void:
 	mode = hud._button("عالي", "fast", 88)
 	horn = hud._button("بوري", "horn", 78)
 	hand = hud._button("يد", "hbrake", 92)
+	gas.kind = "go"; brake.kind = "stop"
+	for a: Array in [[gas, "gas", 4], [brake, "brake", 3]]: a[0].bars = a[2]; a[0].slab = PadLayout.SLAB[a[1]]
 	for b: RoundBtn in [gas, brake, mode, horn, hand]:
 		b.get_parent().remove_child(b)
 		add_child(b)
 		buttons.append(b)
 	dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dial.draw.connect(_draw_dial)
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/dial.gdshader")
+	_face.material = m; _face.size = DIAL; _face.show_behind_parent = true
+	_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dial.add_child(_face)
 	add_child(dial)
 
 ## at = أماكن أزرار الموتر من PadLayout
@@ -38,20 +46,21 @@ func arrange(at: Dictionary, vs: Vector2) -> void:
 	_ctl = GraphicsSettings.moto_ctl
 	for n: String in ["gas", "brake", "mode", "horn", "hand"]: if at.has(n): hud.put_round(get(n), at[n])
 	# العدّاد في النص، ولو في زرار تحت جنبو بيبعد منو (وما بيدخل في الجويستيك)
-	var top: float = vs.y - hud.SAFE_Y - 14.0 - 96.0
+	var top: float = vs.y - hud.SAFE_Y - 102.0
+	var half := DIAL.x * 0.5
 	var c := vs.x * 0.5
 	for n: String in at:
 		var o: Vector2 = at[n][0]
 		var r: float = at[n][1] * 0.5
 		if o.y + r < top: continue
-		c = maxf(c, o.x + r + 14.0 + 85.0) if PadLayout.left else minf(c, o.x - r - 14.0 - 85.0)
+		c = maxf(c, o.x + r + 14.0 + half) if PadLayout.left else minf(c, o.x - r - 14.0 - half)
 	_pads = PadLayout.steering(vs, hud.SAFE_X, hud.SAFE_Y)
 	var edge: float = hud._joy_rest().x + 78.0 * (-1.0 if PadLayout.left else 1.0)
 	if _ctl in ["arrows", "wheel"]: edge = (_pads[0] if PadLayout.left else _pads[1]).x + _pads[2] * 0.5 * (-1.0 if PadLayout.left else 1.0)
 	elif _ctl == "tilt": edge = vs.x if PadLayout.left else 0.0
-	var lim := edge - 95.0 if PadLayout.left else edge + 95.0
+	var lim := edge - half if PadLayout.left else edge + half
 	if (c > lim) if PadLayout.left else (c < lim): c = vs.x * 0.5; top = hud.SAFE_Y + 76.0       # الشاشة ضيقة: العدّاد فوق في النص
-	hud._anchor(dial, 0.0, 0.0, Rect2(c - 85.0, top, 170, 110))
+	hud._anchor(dial, 0.0, 0.0, Rect2(Vector2(c - half, top), DIAL))
 
 func show_for(on: bool) -> void:
 	visible = on
@@ -147,7 +156,6 @@ func steer() -> float:
 
 ## الرسم في نفس طبقة الجويستيك
 func draw_steer(c: Control) -> void:
-	var ink := Color(1, 0.96, 0.86)
 	match GraphicsSettings.moto_ctl:
 		"arrows":
 			var s := steer()
@@ -155,40 +163,40 @@ func draw_steer(c: Control) -> void:
 			for i in 2:
 				var on := both or (s < 0.0 if i == 0 else s > 0.0)
 				var r: float = _pads[2] * 0.5
-				c.draw_circle(_pads[i], r, Color(0.93, 0.66, 0.24, 0.55) if on else Color(0.07, 0.045, 0.03, 0.34), true, -1.0, true)
-				c.draw_arc(_pads[i], r, 0, TAU, 56, Color(ink, 0.9 if on else 0.42), 2.5, true)
-				var x := (-1.0 if i == 0 else 1.0) * r
-				c.draw_colored_polygon(PackedVector2Array([_pads[i] + Vector2(x * 0.50, 0), _pads[i] + Vector2(-x * 0.26, -r * 0.46), _pads[i] + Vector2(-x * 0.08, 0), _pads[i] + Vector2(-x * 0.26, r * 0.46)]), Color(ink, 0.95 if on else 0.75))
+				var look: Array = RoundBtn.LOOKS["lit" if on else ""]
+				RoundBtn.disc(c, _pads[i], r, look[0], look[1], 4.0)
+				RoundBtn.icon(c, ["al", "ar"][i], _pads[i], r * 1.1, look[2])
 		"wheel":
 			var o := _hub()
-			var r: float = _pads[2] * 0.86
-			c.draw_circle(o, r + 10, Color(0.07, 0.045, 0.03, 0.24), true, -1.0, true)
-			c.draw_arc(o, r - 8, 0, TAU, 64, Color(ink, 0.8 if not _fingers.is_empty() else 0.5), 15, true)
-			for k in 3: c.draw_line(o, o + Vector2.from_angle(_angle + [0.0, PI, PI / 2][k]) * (r - 14), Color(ink, 0.6), 13, true)
-			c.draw_circle(o, r * 0.27, Color(ink, 0.75), true, -1.0, true)
-			c.draw_arc(o, r - 8, _angle - PI / 2 - 0.13, _angle - PI / 2 + 0.13, 8, UiKit.GOLD, 17, true)
+			var r: float = minf(_pads[2] * 0.86, c.size.y - o.y - 6.0)      # كان طرفو التحت بيطلع برّه الشاشة
+			var gold := UiKit.GOLD if not _fingers.is_empty() else UiKit.FILL
+			# دركسون أسود زي دركسون العربية من جوه: جلد بين خطين دهب، والشعار في النص
+			c.draw_arc(o, r - 11, 0, TAU, 72, UiKit.DEEP, 28, true)
+			c.draw_arc(o, r - 11, 0, TAU, 72, Color("201a16"), 22, true)
+			for a: float in [0.0, PI, PI / 2]:
+				c.draw_set_transform(o, _angle + a)
+				for e: Array in [[14.0, UiKit.DEEP], [11.0, gold], [8.0, Color("201a16")]]: RoundBtn.strut(c, Rect2(r * 0.2, -e[0], r * 0.8 - 21.0, e[0] * 2.0), e[1])
+			c.draw_set_transform(o, _angle)
+			for e: float in [r, r - 20.0]: c.draw_texture_rect_region(RoundBtn.atlas(), Rect2(-e, -e, e * 2.0, e * 2.0), RoundBtn.RING, gold)
+			RoundBtn.strut(c, Rect2(-10, -r + 3.0, 20, 16), UiKit.CLAY)      # فوق
+			RoundBtn.disc(c, Vector2.ZERO, r * 0.29, UiKit.DARK, gold, 4.0)
+			RoundBtn.icon(c, "camel", Vector2.ZERO, r * 0.40, gold)
+			c.draw_set_transform(Vector2.ZERO)
 		"tilt":
 			var o := _hub() + Vector2(0, _pads[2] * 0.2)
 			var s := steer()
-			c.draw_line(o - Vector2(110, 0), o + Vector2(110, 0), Color(0.07, 0.045, 0.03, 0.45), 14, true)
-			c.draw_line(o, o + Vector2(110 * s, 0), Color(UiKit.GOLD, 0.8), 9, true)
-			c.draw_circle(o + Vector2(110 * s, 0), 15, Color(ink, 0.9), true, -1.0, true)
+			RoundBtn.pill(c, Rect2(o - Vector2(127, 13), Vector2(254, 26)), UiKit.DEEP)
+			RoundBtn.pill(c, Rect2(o - Vector2(124, 10), Vector2(248, 20)), UiKit.RIM)
+			RoundBtn.pill(c, Rect2(o - Vector2(121, 7), Vector2(242, 14)), UiKit.DARK)
+			RoundBtn.bar(c, Rect2(o.x + minf(0.0, 110 * s), o.y - 5, absf(110 * s), 10), UiKit.FILL)
+			RoundBtn.disc(c, o + Vector2(110 * s, 0), 17, Color("c9b48a"), Color("f3e3bc"))
 
-## عدّاد نص دايرة: القوس بيتملى مع السرعة، والرقم والغيار في النص
+## عدّاد نص دايرة: القوس بيتملى مع السرعة، والرقم والغيار في النص. الوش كلو رسمة واحدة، وهنا الكلام بس
 const DIAL_TOP := 135.0 * Pace.K
 func _draw_dial() -> void:
 	if _m == null: return
-	var o := Vector2(dial.size.x * 0.5, 88)
-	var r := 78.0
-	var k := clampf(_kmh / DIAL_TOP, 0.0, 1.0)
-	var col := UiKit.GOLD if _high else UiKit.GREEN
-	dial.draw_circle(o, r + 7, Color(0.07, 0.045, 0.03, 0.42), true, -1.0, true)
-	dial.draw_arc(o, r, PI * 0.92, PI * 2.08, 48, Color(1, 0.96, 0.86, 0.22), 7, true)
-	if k > 0.005: dial.draw_arc(o, r, PI * 0.92, PI * (0.92 + 1.16 * k), 48, col, 7, true)
-	var ticks := PackedVector2Array()
-	for i in 14:
-		var v := Vector2.from_angle(PI * (0.92 + 1.16 * i / 13.0))
-		ticks.append(o + v * (r - 9)); ticks.append(o + v * (r - (17 if i % 2 == 0 else 13)))
-	dial.draw_multiline(ticks, Color(1, 0.96, 0.86, 0.6), 1.5, true)
-	dial.draw_string(hud.font, Vector2(o.x - 60, 84), str(_kmh), HORIZONTAL_ALIGNMENT_CENTER, 120, 42, Color(1, 0.97, 0.9))
-	dial.draw_string(hud.font, Vector2(o.x - 60, 104), "غيار %d" % (_gear + 1) if _m.v >= -0.1 else "لورا", HORIZONTAL_ALIGNMENT_CENTER, 120, 15, col)
+	var m: ShaderMaterial = _face.material
+	m.set_shader_parameter("k", clampf(_kmh / DIAL_TOP, 0.0, 1.0))
+	m.set_shader_parameter("hot", UiKit.FILL if _high else UiKit.GREEN)
+	dial.draw_string(UiKit.font(800), Vector2(35, 73), str(_kmh), HORIZONTAL_ALIGNMENT_CENTER, 120, 42, Color.WHITE)
+	dial.draw_string(UiKit.font(700), Vector2(35, 95), "غيار %d" % (_gear + 1) if _m.v >= -0.1 else "لورا", HORIZONTAL_ALIGNMENT_CENTER, 120, 16, UiKit.GOLD if _high else UiKit.GREEN)

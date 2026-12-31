@@ -25,14 +25,17 @@ func _ready() -> void:
 	for k: String in ["cruiser", "buffalo"]:
 		if DebugShot.args.has("veh") and str(DebugShot.args["veh"]) != k: continue
 		res[k] = {}
-		if part in ["all", "go"]: _go(k)
-		if part in ["all", "turn"]: _turn(k)
-		if part in ["all", "road"]: _road(k)
-		if part in ["all", "wall"]: _wall(k)
+		if part in ["all", "go"]: await _go(k)
+		if part in ["all", "turn"]: await _turn(k)
+		if part in ["all", "road"]: await _road(k)
+		if part in ["all", "wall"]: await _wall(k)
 	if res.size() == 2 and part in ["all", "go"]:
 		for q: String in ["0-100", "stop", "top road", "top sand"]: ok("the two cars differ: " + q, absf(res["cruiser"][q] - res["buffalo"][q]) > 0.02 * res["cruiser"][q], "%.1f / %.1f" % [res["cruiser"][q], res["buffalo"][q]])
 	print("PHYSTEST DONE  fails=%d" % fails)
 	get_tree().quit(1 if fails else 0)
+
+## فريم بين كل تجربة والتانية: آلاف الخطوات في فريم واحد كانت بتخلّي اللعبة ترتّب الأماكن دقايق بعد ما الفحص يخلص
+func rest() -> void: await get_tree().process_frame
 
 func start(k: String, spot: int, model := 0) -> void:
 	y.kind = k; y.model = model; y.go(spot); y.meter.clear()
@@ -52,6 +55,7 @@ func pinned(t: float, sp: float, gas: float, turn: float, pull := 0.0) -> void:
 # ------------------------------------------------------------------ لقدام ولورا
 func _go(k: String) -> void:
 	for g: String in GROUND:
+		await rest()
 		start(k, GROUND[g])
 		var t := 0.0; var t100 := -1.0; var top := 0.0; var most := 0.0
 		while t < (24.0 if g == "road" else 14.0):
@@ -95,6 +99,7 @@ func _turn(k: String) -> void:
 	for g: String in GROUND:
 		for sp: float in [10.0, 30.0, 60.0, 100.0, 150.0]:
 			if g == "sand" and sp > 60.0: continue
+			await rest()
 			start(k, GROUND[g]); m.limit = 60.0
 			var v := sp / 3.6
 			pinned(0.5, v, 0.3, 0.0)
@@ -127,6 +132,7 @@ func _turn(k: String) -> void:
 	ok(k + ": slow turn rolls around the rear axle", side / way < 0.03 and a.distance_to(m.position) > 0.5, "%.3f" % (side / way))
 	# غاز ودركسون على الآخر 6 ثواني في كل أرض: ما بتلفّ حوالين نفسها
 	for g: String in GROUND:
+		await rest()
 		start(k, GROUND[g]); m.limit = 60.0; pinned(1.5, 0.0, 1.0, 0.0)
 		var worst := 0.0
 		for i in 360: pinned(DT, 0.0, 1.0, 1.0 if i % 90 < 45 else -1.0); worst = maxf(worst, absf(m.phys.tail))
@@ -154,6 +160,7 @@ func _road(k: String) -> void:
 	ok(k + ": right turn leans the body left", lean < -1.2 and lean > -8.0, "%.1f deg" % lean)
 	pinned(1.2, 16.0, 0.3, 0.0); ok(k + ": level again", absf(rad_to_deg(m.phys._q)) < 0.3)
 	for sp: float in [30.0, 60.0, 100.0]:
+		await rest()
 		start(k, 5); m.v = sp / 3.6; m.limit = 60.0
 		var lo := 9.0; var hi := -9.0; var fly := 0; var nose := 0.0; var gapped := 0.0
 		while m.position.z < 845.0:
@@ -167,6 +174,7 @@ func _road(k: String) -> void:
 		run(1.5, 0.0, 1.0 if sp > 0.0 else 0.0)
 	# الطلعات: بيطلع 30% من واقف، وبيقيف فيها وما بيتدحرج
 	for i in 3:
+		await rest()
 		start(k, 6); var e: Array = y.HILLS[i]
 		m.place(Vector2(430, float(e[0]) + 15.0), 0.0); pl.pos = m.position
 		run(1.0, 0.0); var z0 := m.position.z
@@ -176,6 +184,7 @@ func _road(k: String) -> void:
 	# نفس المشوار في 60 و 30 و 20 فريم
 	var ends := []
 	for dt: float in [1.0 / 60.0, 1.0 / 30.0, 1.0 / 20.0]:
+		await rest()
 		start(k, 0); var t := 0.0
 		while t < 9.0 - 1e-6:
 			m.drive(dt, 1.0 if t < 5.0 else 0.0, 1.0 if t > 7.0 else 0.0, (0.25 if t > 3.0 and t < 4.0 else 0.0) - (0.25 if t > 4.0 and t < 5.0 else 0.0)); t += dt
@@ -184,6 +193,7 @@ func _road(k: String) -> void:
 	# التكلفة: نفس المشوار بالحالي وبالجديد
 	var us := []
 	for md: int in [1, 0, 1, 0]:
+		await rest()
 		start(k, 0, md); var t0 := Time.get_ticks_usec()
 		for i in 900: m.drive(DT, 1.0 if i % 300 < 220 else 0.0, 1.0 if i % 300 > 250 else 0.0, sin(i * 0.02) * 0.3)
 		us.append((Time.get_ticks_usec() - t0) / 900.0)
@@ -196,6 +206,7 @@ func _wall(k: String) -> void:
 	for w in 4:
 		var out := []
 		for dt: float in [1.0 / 60.0, 1.0 / 30.0, 1.0 / 24.0]:
+			await rest()
 			start(k, 7 + w); m.v = 58.0 / 3.6
 			for i in roundi(8.0 / dt):
 				if y.meter._crash.is_empty(): m.v = 58.0 / 3.6

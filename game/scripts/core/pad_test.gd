@@ -31,12 +31,63 @@ func fits(vs: Vector2, sx: float, sy: float) -> String:
 		for i in ks.size():
 			var c: Vector2 = at[ks[i]][0]
 			var r: float = at[ks[i]][1] * 0.5
-			if c.x - r < sx - 0.6 or c.x + r > vs.x - sx + 0.6 or c.y + r > vs.y - sy + 0.6 or c.y - r < sy + PadLayout.TOP_R - 0.6: return "%s %s out %s" % [m, ks[i], c]
+			if c.x - r < sx - 0.6 or c.x + r > vs.x - sx + 0.6 or c.y + r > vs.y - sy + 0.6 or c.y - r < sy + (PadLayout.TOP_L if PadLayout.left else PadLayout.TOP_R) - 0.6: return "%s %s out %s" % [m, ks[i], c]
 			var from_joy := vs.x - c.x if PadLayout.left else c.x
 			if from_joy - r < vs.x * 0.42: return "%s %s in the joystick half" % [m, ks[i]]
 			for j in range(i + 1, ks.size()):
 				if c.distance_to(at[ks[j]][0]) < r + at[ks[j]][1] * 0.5 + 9.0: return "%s %s on %s" % [m, ks[i], ks[j]]
+				if PadLayout.apart(ks[i], c, r, ks[j], at[ks[j]][0], at[ks[j]][1] * 0.5) < 5.0: return "%s the drawn %s touches %s" % [m, ks[i], ks[j]]
 	return ""
+
+func tap(p: Vector2) -> void: down(0, p); await wait(0.05); up(0, p); await wait(0.1)
+
+## الركن الفوق: الصورة والشريط والأرقام وسطر المشوار
+func corner() -> void:
+	var t := hud.top
+	var vs := hud.root.get_viewport_rect().size
+	await tap(mid(t.box)); ok("a tap on the numbers closes them", not t.box.visible)
+	await tap(Vector2(hud.SAFE_X + 44, hud.SAFE_Y + 46)); ok("a tap on the face opens them", t.box.visible and not hud.life_panel.visible)
+	await tap(mid(hud.needs)); ok("and a tap on the icons closes them", not t.box.visible)
+	hud.guide.set_dest(Vector2(WorldData.market["x"], WorldData.market["z"]), "سوق أبو جبيهة"); await wait(0.3)
+	var y0 := t.job.position.y
+	hud.guide.turn = 0; t.tick()
+	ok("the way shows as one thin line", t.job.visible and t.job.size.y <= 40.0 and t.job.size.x <= HudTop.JOB_MAX and str(t._keys[t.job][0]).ends_with(UiKit.dist(hud.guide.left_m)), str(t._keys[t.job]))
+	hud.guide.turn = 1; hud.guide.turn_m = 40.0; t.tick()
+	ok("near a turn it says which way", t._keys[t.job] == ["لف يمين • 40 م", true, 1], str(t._keys[t.job]))
+	t.toggle(); await wait(0.1)
+	ok("open: the way moves under the numbers", t.job.position.y >= t.box.position.y + t.box.size.y and t.job.position.y > y0)
+	var all: Array[Control] = [t.who, t.box, t.job, t.clock, hud.minimap, hud.set_btn, hud.time_btn, hud.phone_btn, hud.act_btn, hud.run_btn, hud.jump_btn, hud.mount_btn]
+	var bad := ""
+	for i in all.size():
+		var a := all[i].get_global_rect()
+		if not all[i].is_visible_in_tree(): continue
+		if not Rect2(Vector2.ZERO, vs).encloses(a): bad += " out %d" % i
+		for k in range(i + 1, all.size()): if all[k].is_visible_in_tree() and a.intersects(all[k].get_global_rect()) and not (all[i] is RoundBtn and all[k] is RoundBtn): bad += " %d on %d" % [i, k]
+	ok("nothing on top of anything", bad == "", bad)
+	life.d()["water"] = 10.0; t.tick(); await shot("needs")
+	ok("a low one lights up", t._keys[t.needs][0] == [false, true, false], str(t._keys[t.needs]))
+	var seen := {}
+	for i in 24: t.tick(); seen[t._keys[t.needs][1]] = true; await wait(0.05)
+	ok("and goes on and off", seen.size() == 2)
+	life.d()["water"] = 80.0; t._left = 0.05; await wait(0.2)
+	ok("the numbers close by themselves", not t.box.visible)
+	t.toggle(); hud.open_map(); await wait(0.1); ok("the map hides the corner", not t.is_visible_in_tree())
+	hud.close_map(); await wait(0.1); ok("and it comes back closed", t.is_visible_in_tree() and not t.box.visible)
+	life.add(1234567, "شغل"); t.tick(); await wait(0.1); await shot("rich"); life.add(-1234567, "شغل")
+	hud.guide.clear(); await wait(0.1); ok("no way: no line", not t.job.visible)
+
+func camel() -> void:
+	var c: Camel = life.book.mine()[1]
+	c.position = pl.pos + Vector3(2.4, 0, 0); c.placed = true; c.wait = 60.0; c.target = null
+	await wait(0.3)
+	var foot := hud.run_btn.size.x
+	var down_at := mid(hud.mount_btn)
+	pl.mount_t = 0.0; pl.near_camel = c; pl.near_moto = false; pl.toggle_mount(); await wait(0.2)
+	ok("on the camel the run button grows", pl.ride != null and hud.run_btn.size.x > foot + 10.0, "%.0f -> %.0f" % [foot, hud.run_btn.size.x])
+	ok("the same place gets you off", mid(hud.mount_btn).distance_to(down_at) < 1.0)
+	await tap(mid(hud.run_btn)); ok("a touch still gallops", hud.run_on); await tap(mid(hud.run_btn))
+	pl.mount_t = 0.0; pl.toggle_mount(); pl.mount_t = 0.0; await wait(0.2)
+	ok("off again: as before", pl.ride == null and is_equal_approx(hud.run_btn.size.x, foot))
 
 func _ready() -> void:
 	get_tree().create_timer(110.0).timeout.connect(func() -> void: print("PADTEST TIMEOUT"); get_tree().quit(2))
@@ -70,7 +121,13 @@ func _ready() -> void:
 	GraphicsSettings.moto_ctl = ctl
 	PadLayout.reset()
 	var d := PadLayout.place("foot", Vector2(1280, 720), 44, 18)
-	ok("the default places did not change", d["run"][0] == Vector2(1172, 624) and d["jump"][0] == Vector2(1032, 638) and d["act"][0] == Vector2(1050, 502) and d["mount"][0] == Vector2(1182, 470))
+	ok("the default places are the drawing's", d["run"] == [Vector2(976, 632), 108.0] and d["jump"] == [Vector2(1186, 640), 96.0] and d["act"] == [Vector2(1104, 540), 128.0] and d["mount"] == [Vector2(1182, 420), 108.0], str(d))
+	d = PadLayout.place("ride", Vector2(1280, 720), 44, 18)
+	ok("on a camel: run is the big one, and the way off stays put", d["run"] == [Vector2(1104, 560), 128.0] and d["act"] == [Vector2(976, 632), 108.0] and d["mount"] == [Vector2(1182, 420), 108.0], str(d))
+	d = PadLayout.place("moto", Vector2(1600, 720), 44, 18)
+	ok("driving: the pedals and the rest are where the drawing has them", d["gas"] == [Vector2(1492, 622), 128.0] and d["brake"] == [Vector2(1354, 634), 112.0] and d["hand"] == [Vector2(1372, 506), 92.0] and d["mode"] == [Vector2(1240, 530), 88.0] and d["horn"] == [Vector2(1242, 646), 78.0] and d["mount"] == [Vector2(1502, 470), 108.0], str(d))
+	PadLayout.moved = {"foot/run": Vector2(400, 300)}
+	ok("a place you chose on foot is kept on the camel", PadLayout.place("ride", Vector2(1280, 720), 44, 18)["run"][0] == PadLayout.place("foot", Vector2(1280, 720), 44, 18)["run"][0])
 	PadLayout.read("huge", 5, {"foot/run": "x", "foot/nope": Vector2.ONE, "moto/gas": Vector2(NAN, 1), "moto/horn": Vector2(300, 200)})
 	ok("a broken settings file is repaired", PadLayout.size == "medium" and not PadLayout.left and PadLayout.moved.keys() == ["moto/horn"])
 	PadLayout.reset()
@@ -99,7 +156,7 @@ func _ready() -> void:
 	var scr := Rect2(Vector2.ZERO, vs)
 	ok("the editor's own buttons fit", hud.pad._opts.values().all(func(b: Button) -> bool: return scr.encloses(b.get_global_rect())))
 	hud.go_back(); await wait(0.1)
-	ok("the back button saves and closes", not hud.pad.visible and hud.skin.visible and hud.run_btn.size.x > 150.0 and mid(hud.run_btn).x < vs.x * 0.5, str(hud.run_btn.get_global_rect()))
+	ok("the back button saves and closes", not hud.pad.visible and hud.skin.visible and hud.run_btn.size.x > 125.0 and mid(hud.run_btn).x < vs.x * 0.5, str(hud.run_btn.get_global_rect()))
 	if DebugShot.args.has("cfg"):
 		PadLayout.reset(); GraphicsSettings._load()
 		ok("the file remembers it", PadLayout.left and PadLayout.size == "large" and PadLayout.moved.has("foot/run"))
@@ -126,6 +183,12 @@ func _ready() -> void:
 	life.look(); await wait(0.1)
 	var m0: int = life.money()
 	ok("the parcel button shows on the bike, clear of the others", hud.act_btn.visible and hud.moto_hud.buttons.all(func(b: RoundBtn) -> bool: return mid(b).distance_to(mid(hud.act_btn)) > (b.size.x + hud.act_btn.size.x) * 0.5 + 8.0))
+	var mh: MotoHud = hud.moto_hud
+	ok("gas and brake are drawn as pedals, inside their touch areas", mh.gas.bars == 4 and mh.brake.bars == 3 and [mh.gas, mh.brake].all(func(b: RoundBtn) -> bool: return b.slab.x * b.size.x / b.base <= b.size.x + 12.0 and b.slab.y * b.size.x / b.base <= b.size.y + 12.0))
+	for b: RoundBtn in [mh.gas, mh.brake]:             # ركن الدواسة بيشتغل زي نصها
+		var q := mid(b) + b.slab * b.size.x / b.base * 0.5 - Vector2(12, 12)
+		down(0, q); await wait(0.06); var on := mh.gas.held if b == mh.gas else mh.brake.held
+		up(0, q); await wait(0.06); ok("the corner of a pedal works, and lets go", on and not b.held)
 	await shot("moto")
 	down(0, mid(hud.act_btn)); await wait(0.05); up(0, mid(hud.act_btn)); await wait(0.1)
 	ok("and a touch delivers it", life.money() == m0 + 30 and pl.on_moto)
@@ -146,7 +209,7 @@ func _ready() -> void:
 	ok("with one light buzz", Haptic.count == hz + 1)
 	ok("the list is inside the screen", hud.quick._rects.all(func(r: Rect2) -> bool: return scr.encloses(r)))
 	var asida: Vector2 = hud.quick._rects[1].get_center()
-	ok("every line has room for its words", hud.quick.items.all(func(i: Dictionary) -> bool: return hud.font.get_string_size(i["label"], HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x < QuickPick.ROW.x - 152.0))
+	ok("every line has room for its words", hud.quick.items.all(func(i: Dictionary) -> bool: return QuickPick.big(i["label"], i["side"]) >= 19) and QuickPick.big("نادي السحاب الأبيض", "3.4 كم") >= 19)
 	drag(0, asida); await wait(0.05)
 	await shot("quick")
 	up(0, asida); await wait(0.1)
@@ -168,7 +231,8 @@ func _ready() -> void:
 	life.pick("buy:asida")
 	ok("not from far away", hud.place_lbl.text == "بعدت من المكان")
 	down(0, nd); await wait(0.55); up(0, nd); await wait(0.1)
-	ok("nothing to pick: the wallet opens as before", hud.life_panel.visible and not hud.quick.visible)
-	hud.life_panel.close()
+	ok("nothing to pick: the numbers open", hud.top.box.visible and not hud.quick.visible and not hud.life_panel.visible)
+	await corner()
+	await camel()
 	print("PADTEST DONE  fails=%d" % _fails)
 	get_tree().quit(1 if _fails else 0)

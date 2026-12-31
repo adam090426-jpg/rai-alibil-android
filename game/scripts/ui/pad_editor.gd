@@ -20,22 +20,23 @@ func _init(h: Hud) -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
-	_skin = BtnSkin.new(h.font)
+	_skin = BtnSkin.new(UiKit.font(700))
 	add_child(_skin)
 	for a: Array in [["run", "جري", "run"], ["jump", "قفز", "jump"], ["act", "المكان", "shop"], ["mount", "ركوب", "camel"], ["gas", "بنزين", "gas"], ["brake", "فرامل", "brake"], ["mode", "عالي", "fast"], ["horn", "بوري", "horn"], ["hand", "يد", "hbrake"]]:
 		var b := RoundBtn.new(a[1], a[2], PadLayout.D[a[0]])
 		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(b); _skin.add(b)
+		b.kind = {"act": "act", "gas": "go", "brake": "stop"}.get(a[0], "")
+		if PadLayout.SLAB.has(a[0]): b.slab = PadLayout.SLAB[a[0]]; b.bars = 4 if a[0] == "gas" else 3
 		ghosts[a[0]] = b
-	_hint = UiKit.label("اسحب أي زرار للمكان البيريّحك", 24, UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER)
-	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint.add_theme_color_override("font_outline_color", UiKit.INK)
-	_hint.add_theme_constant_override("outline_size", 8)
+	_hint = UiKit.label("اسحب أي زرار للمكان البيريّحك", 21, UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER)
+	_hint.add_theme_stylebox_override("normal", UiKit.strip(12))
 	add_child(_hint)
-	_card.add_theme_stylebox_override("panel", UiKit.box(Color(0.11, 0.06, 0.03, 0.97), UiKit.GOLD, 22))
+	UiKit.dress(_card)
 	add_child(_card)
 	for a: Array in [["large", "كبيرة"], ["medium", "وسط"], ["small", "صغيرة"], ["right", "يد يمين"], ["left", "يد شمال"], ["foot", "على رجليك"], ["moto", "فوق الموتر"], ["reset", "رجّع الأول"], ["done", "تمام"]]:
-		var b := UiKit.button(a[1], a[0] == "done", 22)
+		var b := UiKit.tight(UiKit.button(a[1], false, 21, "go" if a[0] == "done" else ""))
+		if a[0] == "done": UiKit.icon(b, "check", 22)
 		b.pressed.connect(_choose.bind(a[0]))
 		_card.add_child(b)
 		_opts[a[0]] = b
@@ -67,23 +68,23 @@ func _choose(id: String) -> void:
 
 func arrange() -> void:
 	var vs := size
-	var w := minf(660.0, vs.x - 2.0 * hud.SAFE_X)
-	_card.size = Vector2(w, 158)
+	var w := minf(clampf(vs.x - 2.0 * (hud.SAFE_X + 286.0), 660.0, 940.0), vs.x - 2.0 * hud.SAFE_X)
+	_card.size = Vector2(w, 134)
 	_card.position = Vector2((vs.x - w) * 0.5, hud.SAFE_Y)
 	# الصف الأول: الحجم واليد. التاني: على رجليك أو الموتر، ورجوع، وتمام
 	var r1 := ["large", "medium", "small", "right", "left"]
 	var r2 := ["foot", "moto", "reset", "done"]
-	for row: Array in [[r1, 12.0], [r2, 84.0]]:
-		var bw: float = (w - 32.0 - (row[0].size() - 1) * 10.0) / row[0].size()
+	for row: Array in [[r1, 14.0], [r2, 72.0]]:
+		var bw: float = (w - 36.0 - (row[0].size() - 1) * 14.0) / row[0].size()
 		for i in row[0].size():
 			var b: Button = _opts[row[0][i]]
-			b.position = Vector2(w - 16.0 - bw - i * (bw + 10.0), row[1]); b.size = Vector2(bw, 62)
+			b.position = Vector2(w - 18.0 - bw - i * (bw + 14.0), row[1]); b.size = Vector2(bw, 46)
 	for id: String in ["large", "medium", "small"]: UiKit.style(_opts[id], PadLayout.size == id)
 	UiKit.style(_opts["right"], not PadLayout.left); UiKit.style(_opts["left"], PadLayout.left)
 	UiKit.style(_opts["foot"], mode == "foot"); UiKit.style(_opts["moto"], mode == "moto")
-	var hw := vs.x * 0.42 - hud.SAFE_X - 30.0
-	_hint.size = Vector2(hw, 80)
-	_hint.position = Vector2(vs.x - hud.SAFE_X - hw if PadLayout.left else hud.SAFE_X, vs.y * 0.46)
+	var r := _frame()                      # الكلام على حد الإطار من فوق
+	_hint.size = Vector2(_hint.get_minimum_size().x + 12.0, 44)
+	_hint.position = Vector2(r.get_center().x - _hint.size.x * 0.5, maxf(r.position.y - _hint.size.y * 0.5, _card.position.y + _card.size.y + 10.0)).round()
 	_seat()
 	queue_redraw()
 
@@ -92,7 +93,7 @@ func _seat() -> void:
 	for n: String in ghosts:
 		var b: RoundBtn = ghosts[n]
 		b.visible = at.has(n)
-		if n == "mount": b.icon_name = "down" if mode == "moto" else "camel"; b.text = "انزل" if mode == "moto" else "اركب"
+		if n == "mount": b.icon_name = "down" if mode == "moto" else "camel"; b.text = "انزل" if mode == "moto" else "اركب"; b.kind = "brown" if mode == "moto" else "go"
 		if n == "act": b.icon_name = "sack" if mode == "moto" else "shop"; b.text = "سلّم" if mode == "moto" else "المكان"
 		if at.has(n) and n != _drag: hud.put_round(b, at[n])
 
@@ -113,12 +114,14 @@ func _gui_input(e: InputEvent) -> void:
 		var b: RoundBtn = ghosts[_drag]
 		b.position = ((e as InputEventMouseMotion).position + _grab).clamp(b.size * 0.5, size - b.size * 0.5) - b.size * 0.5
 
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.02, 0.01, 0.62))
+## المكان المسموح للأزرار
+func _frame() -> Rect2:
 	var a := PadLayout.area(size, hud.SAFE_X, hud.SAFE_Y, 0.0)
-	var p := PadLayout.to_screen(a.position, size, hud.SAFE_X, hud.SAFE_Y)
-	var q := PadLayout.to_screen(a.end, size, hud.SAFE_X, hud.SAFE_Y)
-	draw_style_box(UiKit.box(Color(1, 0.9, 0.7, 0.05), Color(UiKit.GOLD, 0.45), 26), Rect2(p, Vector2.ZERO).expand(q))
-	var j: Vector2 = hud._joy_rest()
-	RoundBtn.disc(self, j, Hud.JOY_R, Color(1, 0.96, 0.86, 0.08), Color(1, 0.96, 0.86, 0.35))
-	RoundBtn.disc(self, j, 33.0, Color(1, 0.96, 0.86, 0.3), Color(1, 0.96, 0.86, 0.3))
+	return Rect2(PadLayout.to_screen(a.position, size, hud.SAFE_X, hud.SAFE_Y), Vector2.ZERO).expand(PadLayout.to_screen(a.end, size, hud.SAFE_X, hud.SAFE_Y))
+
+func _draw() -> void:
+	var r := _frame()
+	var at := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	draw_rect(r, UiKit.DEEP, false, 5.0)
+	for i in 4: draw_dashed_line(at[i], at[(i + 1) % 4], UiKit.GOLD, 3.0, 14.0)
+	Hud.draw_stick(self, hud._joy_rest(), hud._joy_rest())

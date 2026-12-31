@@ -159,7 +159,7 @@ func _with(dt: float) -> void:
 	var p := pl()
 	var me := life._here()
 	if p.ride: _last = p.ride.uid
-	if life.d().get("hint_buddy") != true and up == "": life.d()["hint_buddy"] = true; life.main.hud._say("عشان تكلم بشير: قرّب منو، أو ضغطة طويلة")
+	if life.d().get("hint_buddy") != true and up == "": life.d()["hint_buddy"] = true; life.main.hud._say("عشان تكلم بشير: قرّب منو، أو ضغطة طويلة", "", "talk")
 	if _fresh or (_me != Vector2.INF and me.distance_to(_me) > 40.0): _arrive(me)
 	_fresh = false
 	_me = me
@@ -287,7 +287,7 @@ func _to_vehicle(dt: float, me: Vector2) -> void:
 	else: _follow(dt, me)
 
 func _wait(say: String) -> void:
-	_stay(); life.main.hud._say(say)
+	_stay(); life.main.hud._say(say, "", "talk")
 
 func _sit(m: Motorbike) -> void:
 	_start_hop()

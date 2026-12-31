@@ -177,7 +177,7 @@ func _search() -> void:
 	var money := life.money()
 	se.accept(o); hud.life_panel.close()
 	ok("taken: the guide points at the first track", se.active() and hud.guide.has_dest and hud.guide.dest.distance_to(Vector2(o["gx"], o["gz"])) < 2.0, said())
-	hud.open_life({}); await shot("wallet", 20); hud.life_panel.close()
+	hud.open_phone(); await shot("wallet", 20); hud.phone.close()
 	var c := se.camel()
 	ok("one stranger's camel stands there, not to be ridden yet", c != null and not c.rideable and xz(c).distance_to(Vector2(o["x"], o["z"])) < 1.0 and bk.mine().size() == herd.player_camels())
 	ok("no second offer meanwhile", se.offer(home).is_empty())
@@ -260,9 +260,9 @@ func fits(n: String) -> void:
 	var vs := hud.root.get_viewport_rect()
 	var r := hud.coach.get_global_rect()
 	var bad := []
-	for c: Control in [hud.minimap, hud.needs, hud.stats, hud.set_btn, hud.time_btn, hud.wallet_btn, hud.mount_btn, hud.act_btn, hud.jump_btn, hud.run_btn, hud.place_lbl, hud.guide_bar]:
+	for c: Control in [hud.minimap, hud.needs, hud.stats, hud.set_btn, hud.time_btn, hud.phone_btn, hud.mount_btn, hud.act_btn, hud.jump_btn, hud.run_btn, hud.place_lbl, hud.guide_bar]:
 		var q := c.get_global_rect()
-		if c == hud.place_lbl: q.size.y = hud.place_lbl.get_line_count() * 46.0
+		if c == hud.place_lbl and not hud.place_lbl.on: continue
 		if c.is_visible_in_tree() and q.intersects(r): bad.append(c.text if "text" in c else str(c.get_global_rect()))
 	var tx := hud.coach._text
 	ok("the card is clear of everything: " + n, vs.encloses(r) and bad.is_empty() and tx.position.y + tx.get_minimum_size().y <= hud.coach.size.y, "%s lines %d %s" % [r, tx.get_line_count(), str(bad) + " text ends %.0f" % (tx.position.y + tx.get_minimum_size().y)])
@@ -272,7 +272,7 @@ func _coach() -> void:
 	await frames(20)
 	ok("tests and old saves do not start it", not hud.coach.on() and not hud.coach.visible)
 	hud.coach.start(); tick_coach(); await frames(3)
-	ok("step one: walk", hud.coach.visible and hud.coach._title.text.begins_with("1 من 5"), hud.coach._title.text)
+	ok("step one: walk", hud.coach.visible and hud.coach.count == "1 من 5", hud.coach._title.text)
 	ok("the ring is on the stick", hud.coach._ring.visible and hud.coach._ring.position.distance_to(hud._joy_rest()) < 1.0)
 	hud._place_hide = 0.0; fits("walk"); await shot("walk", 15)
 	pl.set_process(false)
@@ -284,7 +284,7 @@ func _coach() -> void:
 	await frames(4); tick_coach()
 	ok("the ring moves to the mount button", hud.mount_btn.visible and aimed(hud.mount_btn), hud.coach._text.text); await shot("ride", 15)
 	pl.mount_t = 0.0; pl.toggle_mount(); await frames(2); tick_coach()
-	ok("riding does it, naming is next", hud.coach._title.text.contains("سمّي") and aimed(hud.wallet_btn), hud.coach._title.text)
+	ok("riding does it, naming is next", hud.coach._title.text.contains("سمّي") and aimed(hud.phone_btn), hud.coach._title.text)
 	fits("name"); await shot("name", 15)
 	bk.set_name_of(cam.uid, "برق"); tick_coach()
 	ok("then calling, but off the camel first", hud.coach._title.text.contains("نادي") and aimed(hud.mount_btn), hud.coach._text.text); fits("call")
@@ -293,7 +293,7 @@ func _coach() -> void:
 	pl.moto.position = pl.pos + Vector3(60, 0, 0); bk.tick(); await frames(3); tick_coach()
 	ok("the call button is shown", hud.coach._text.text.contains("صفّر") and aimed(hud.mount_btn), hud.mount_btn.text)
 	bk.call_camel(cam); tick_coach()
-	ok("last: a parcel", hud.coach._title.text.begins_with("5 من 5"), hud.coach._title.text); fits("job")
+	ok("last: a parcel", hud.coach.count == "5 من 5", hud.coach._title.text); fits("job")
 	herd.stop_calls()
 	life.accept({"what": "شوال سكر", "to": "x", "id": "x", "x": 0.0, "z": 0.0, "m": 100.0, "pay": 20}); tick_coach()
 	ok("all done: a goodbye and it never returns", not hud.coach.on() and hud.coach.visible and not hud.coach.skip.visible and GraphicsSettings.coached, hud.coach._title.text); await shot("bye", 15)
@@ -322,7 +322,7 @@ func _coach() -> void:
 	var home: Dictionary = WorldData.start_places().filter(func(p: Dictionary) -> bool: return p["id"] == "home")[0]
 	DebugShot.args["coach"] = "1"; GraphicsSettings.set_coached(false)
 	main._begin(home); await frames(3); tick_coach()
-	ok("a first journey starts it", hud.coach.on() and hud.coach.visible and hud.coach._title.text.begins_with("1 من 5"))
+	ok("a first journey starts it", hud.coach.on() and hud.coach.visible and hud.coach.count == "1 من 5")
 	hud.coach.stop(); GraphicsSettings.coached = false; GraphicsSettings._load()
 	ok("remembered on the phone", GraphicsSettings.coached)
 	main._begin(home); await frames(3); tick_coach()

@@ -103,7 +103,7 @@ func accept(o: Dictionary) -> void:
 	_offer_key = ""
 	sync()
 	guide_me()
-	life.main.hud._say("%s %s من %s. ابدا من أول الأثر" % [title(), "ضاعت" if female() else "ضاع", s["name"]])
+	life.main.hud._say("%s %s من %s. ابدا من أول الأثر" % [title(), "ضاعت" if female() else "ضاع", s["name"]], "warn", "camel")
 	life.changed.emit()
 
 func guide_me() -> void:
@@ -155,7 +155,7 @@ func tick() -> void:
 		c.rideable = true
 		if tracks: tracks.clear()
 		var o := "ها" if female() else "و"
-		hud._say("لقيت%s! اركب%s، أو سوق%s لناس %s" % ["ها" if female() else "هو", o, o, s["name"]])
+		hud._say("لقيت%s! اركب%s، أو سوق%s لناس %s" % ["ها" if female() else "هو", o, o, s["name"]], "good", "camel")
 		guide_me()
 		life.changed.emit()
 		return
@@ -187,7 +187,7 @@ func hand_over() -> void:
 	var pay: int = d()["pay"]
 	Haptic.done()
 	life.add(pay, ("أجر ناقة " if female() else "أجر جمل ") + d()["name"])
-	life.main.hud._say(("سلّمت الناقة لأهلها. ادّوك %d جنيه" if female() else "سلّمت الجمل لأهلو. ادّوك %d جنيه") % pay)
+	life.main.hud._say(("سلّمت الناقة لأهلها. ادّوك %d جنيه" if female() else "سلّمت الجمل لأهلو. ادّوك %d جنيه") % pay, "good")
 	_end()
 
 ## "" = تم. ما في غرامة

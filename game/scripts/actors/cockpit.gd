@@ -32,7 +32,8 @@ func _init(c: Car) -> void:
 	eye = (c.q["seat"] as Vector3) + Vector3(0, 0.63, 0.13)
 	_hero = c._bodies[0].mesh
 	_shell = load(DIR + "shell_%s.res" % c.kind)
-	var mat := c._bodies[0].material_override
+	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/cockpit_trim.gdshader")      # جلد أسود وخشب ودهب، لكل العربيات
+	mat.set_shader_parameter("trim", load(DIR + "trim.png"))
 	var dash := MeshInstance3D.new()
 	dash.mesh = load(DIR + "dash.res"); dash.material_override = mat
 	_wheel.mesh = load(DIR + "wheel.res"); _wheel.material_override = mat

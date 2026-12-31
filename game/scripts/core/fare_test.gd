@@ -79,7 +79,7 @@ func _ready() -> void:
 		for o: Dictionary in list:
 			dear = maxi(dear, o["pay"])
 			if o["n"] > 3 or o["n"] < 1 or o["pay"] != Fares.pay_for(o["n"], o["m"]): ok("offer numbers", false, str(o))
-			if hud.font.get_string_size(Fares.about(o), HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x > LifePanel.W - 80 - 172: texts += Fares.about(o) + " | "
+			if hud.font.get_string_size(Fares.about(o), HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x > 668.0: texts += Fares.about(o) + " | "
 	ok("the text fits its row", texts == "", texts)
 	print("dearest trip %d pounds" % dear)
 	hour(10.0); to(mk)

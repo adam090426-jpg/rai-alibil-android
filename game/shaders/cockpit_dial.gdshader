@@ -10,10 +10,10 @@ uniform ivec3 num = ivec3(-1, -1, 0);    // مئات وعشرات وآحاد (�
 uniform int gear = 1;                    // 1..5، و10 = لورا
 uniform vec2 lamp = vec2(0.0);           // نور العربية، فرامل اليد
 
-float digit(vec2 p, vec2 o, vec2 s, int n) {
+float digit(vec2 p, vec2 o, vec2 s, int n, float lod) {
 	vec2 q = (p - o) / s + 0.5;
 	if (n < 0 || q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0) return 0.0;
-	return textureLod(face, vec2((float(n) + 0.12 + q.x * 0.76) * 93.0 / 1024.0, (484.0 + q.y * 130.0) / 640.0), 0.0).r;
+	return textureLod(face, vec2((float(n) + 0.12 + q.x * 0.76) * 93.0 / 1024.0, (484.0 + q.y * 130.0) / 640.0), lod).r;
 }
 
 void fragment() {
@@ -22,8 +22,9 @@ void fragment() {
 	bool left = px.x < 512.0;
 	vec2 p = px - vec2(left ? 256.0 : 768.0, 216.0);
 	float ink = 0.0;
-	if (left) { for (int i = 0; i < 3; i++) ink = max(ink, digit(p, vec2(-43.0 + 43.0 * float(i), 136.0), vec2(43.0, 68.0), num[i])); }
-	else ink = digit(p, vec2(0.0, 136.0), vec2(43.0, 68.0), gear);
+	float lod = max(log2(fwidth(px.y) * 1.2), 0.0);          // الصورة المصغّرة المناسبة للمسافة: الأرقام بتطلع ناعمة
+	if (left) { for (int i = 0; i < 3; i++) ink = max(ink, digit(p, vec2(-43.0 + 43.0 * float(i), 136.0), vec2(43.0, 68.0), num[i], lod)); }
+	else ink = digit(p, vec2(0.0, 136.0), vec2(43.0, 68.0), gear, lod);
 	c = mix(c, vec3(1.0, 0.80, 0.42), ink);
 	// العقرب
 	float a = left ? at.x : at.y;

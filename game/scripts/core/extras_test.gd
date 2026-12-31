@@ -97,16 +97,39 @@ func settings() -> void:
 	var st: SettingsPanel = hud.settings
 	hud.open_settings()
 	ok("page one first", st._pages[0].visible and not st._pages[1].visible)
-	st.pointer_tap(st._tabs[1].get_global_rect().get_center())
-	ok("the second page opens with a finger", st._pages[1].visible and not st._pages[0].visible)
-	var lost := 0
-	for e: Control in st._all:
-		if e.is_visible_in_tree() and not Rect2(Vector2.ZERO, st._card.size).grow(1.0).encloses(Rect2(e.position, e.size)): lost += 1
-	ok("everything fits on the card", lost == 0, str(lost))
-	var clash := 0
-	var seen: Array = st._all.filter(func(c: Control) -> bool: return c.is_visible_in_tree())
-	for i in seen.size(): for j in i: if (seen[i] as Control).get_global_rect().grow(-1.0).intersects((seen[j] as Control).get_global_rect().grow(-1.0)): clash += 1
-	ok("no button sits on another", clash == 0, "%d buttons" % seen.size())
+	var press := func(c: Control) -> void: st.pointer_tap(c.get_global_rect().get_center())
+	for pg: int in [0, 2, 3, 4, 1]:                      # آخر واحدة صفحة الصوت: باقي الفحوص فيها
+		press.call(st._tabs[pg])
+		ok("page %d opens with a finger, alone" % pg, range(5).all(func(i: int) -> bool: return st._pages[i].visible == (i == pg)))
+		var lost := 0
+		for e: Control in st._all:
+			if e.is_visible_in_tree() and not st._sheet.r.grow(1.0).encloses(e.get_global_rect()): lost += 1
+		ok("everything fits in the frame", lost == 0, str(lost))
+		var clash := 0
+		var seen: Array = st._all.filter(func(c: Control) -> bool: return c.is_visible_in_tree())
+		for i in seen.size(): for j in i: if (seen[i] as Control).get_global_rect().grow(-1.0).intersects((seen[j] as Control).get_global_rect().grow(-1.0)): clash += 1
+		ok("no button sits on another", clash == 0, "%d buttons" % seen.size())
+	# صفحة التحكم: الكروت، والأسطر بالسهمين
+	press.call(st._tabs[2])
+	var ctl0: String = G.moto_ctl
+	var got := []
+	for i in 5: press.call(st._moto_btns[i]); got.append(G.moto_ctl)
+	ok("five cards, five ways to steer", got == G.CTLS, str(got))
+	G.set_moto_ctl(ctl0)
+	got = []
+	var steer: Dictionary = st.rows["steer"]
+	var side_row: Dictionary = st.rows["side"]
+	var size_row: Dictionary = st.rows["size"]
+	for i in 3: press.call(steer["next"]); got.append([G.steer, steer["show"].call()])
+	ok("the arrow walks through the steering speeds and comes round", got == [[2, "سريع"], [0, "هادي"], [1, "عادي"]], str(got))
+	press.call(steer["prev"]); ok("the other arrow goes back", G.steer == 0); G.set_steer(1)
+	var side := func() -> bool: return hud.run_btn.get_global_rect().get_center().x < hud.root.size.x * 0.5
+	var wide: float = hud.run_btn.size.x
+	press.call(side_row["next"]); ok("the stick moves to the right hand, the buttons to the left", PadLayout.left and side.call() and side_row["show"].call() == "يمين")
+	press.call(side_row["next"]); ok("and back", not PadLayout.left and not side.call())
+	press.call(size_row["next"]); ok("larger buttons at once", PadLayout.size == "large" and hud.run_btn.size.x > wide * 1.1 and size_row["show"].call() == "كبيرة")
+	press.call(size_row["prev"]); ok("and the normal size again", PadLayout.size == "medium" and is_equal_approx(hud.run_btn.size.x, wide))
+	press.call(st._tabs[1])
 	var places := AudioServer.get_bus_index(Sounds.PLACES)
 	var cars := AudioServer.get_bus_index(Sounds.VEHICLES)
 	ok("two sound groups", places > 0 and cars > 0 and main.places.bray.bus == Sounds.PLACES and pl.moto.sound._p["horn"].bus == Sounds.VEHICLES)
@@ -115,8 +138,25 @@ func settings() -> void:
 	ok("people louder and quieter, cars stay", loud > low + 6.0 and absf(AudioServer.get_bus_volume_db(cars)) < 0.1, "%.1f to %.1f dB" % [low, loud])
 	G.set_vehicle_vol(0); ok("cars off", AudioServer.is_bus_mute(cars) and not AudioServer.is_bus_mute(places))
 	G.set_vehicle_vol(2); G.set_people_vol(2)
-	st.pointer_tap(st.mute_btn.get_global_rect().get_center()); ok("mute everything", G.mute and AudioServer.is_bus_mute(0))
-	st.pointer_tap(st.mute_btn.get_global_rect().get_center()); ok("and back", not G.mute and not AudioServer.is_bus_mute(0))
+	press.call(st.rows["sound"]["sw"]); ok("the switch mutes everything", G.mute and AudioServer.is_bus_mute(0))
+	press.call(st.rows["sound"]["sw"]); ok("and back", not G.mute and not AudioServer.is_bus_mute(0))
+	# الكاميرا
+	press.call(st._tabs[3])
+	press.call(st.rows["inside"]["next"]); ok("the driver's seat is chosen here too", G.inside); press.call(st.rows["inside"]["next"])
+	press.call(st.rows["north"]["next"]); ok("north on top", G.north_up)
+	# إعادة التعيين: بتسأل، و«لا» ما بتغيّر حاجة
+	press.call(st._tabs[2]); press.call(size_row["next"]); G.set_crowd(2); G.set_steer(2); G.set_people_vol(0); G.set_bright_night(true)
+	var seen0 := G.coached
+	press.call(st._tabs[4]); press.call(st.reset_btns[-1]); ok("reset asks first", st.ask.visible and G.north_up)
+	press.call(st._tabs[0]); ok("nothing behind the question can be pressed", st._pages[4].visible)
+	press.call(st.ask.no_btn); ok("no: nothing changes", not st.ask.visible and G.north_up and PadLayout.size == "large")
+	press.call(st.reset_btns[-1]); press.call(st.ask.yes_btn)
+	ok("yes: everything as the first day", not st.ask.visible and not G.north_up and not G.bright_night and G.crowd == 1 and G.steer == 1 and G.people_vol == 2 and G.mode == "auto" and G.fps == 0 and G.moto_ctl == "arrows" and PadLayout.size == "medium" and is_equal_approx(hud.run_btn.size.x, wide))
+	ok("the guide does not come back by itself", G.coached == seen0)
+	# حول اللعبة وسط الرحلة
+	st._open_about(); ok("about the game opens over the settings", st.about != null and st.about.is_visible_in_tree() and not st._sheet.visible)
+	hud.go_back(); ok("back returns to the settings", st.about == null and st._sheet.visible and st.visible)
+	press.call(st._tabs[1])
 	# الليل المنوّر
 	WorldClock.set_t(24.0 * 5 + 23.0)
 	var e0 := _light(); G.set_bright_night(true); var e1 := _light()
@@ -133,7 +173,7 @@ func settings() -> void:
 	ok("never more people than the drawing holds", n[2][1] <= 48)
 	# القياس
 	var pm: PhoneMeter = main.meter_1m
-	hud.open_settings(); st.show_page(1); pm.start()
+	hud.open_settings(); st.show_page(4); pm.start()
 	ok("measuring closes the page", pm.on and not st.visible)
 	WorldClock.running = true
 	for i in 1800: pm.feed(1.0 / 30.0 if i % 600 != 599 else 0.25)
@@ -143,7 +183,7 @@ func settings() -> void:
 	var r := PhoneMeter.stats(PackedFloat32Array([0.02, 0.02, 0.02, 0.14]))
 	ok("one minute, one line", not pm.on and pm.line.contains("فريم") and pm.line.contains("الوقفات 2"), pm.line)
 	ok("average, slowest and stops", absf(r["avg"] - 20.0) < 0.1 and r["hitches"] == 1 and absf(r["low"] - 7.14) < 0.1, str(r))
-	hud.open_settings(); st.show_page(1); ok("the line stays on the page", st.result.text == pm.line)
+	hud.open_settings(); st.show_page(4); ok("the line stays on the page", st.result.text == pm.line)
 	# شاشة البداية: ضغطتين
 	var left := [0]
 	st.leave.disconnect(main._to_start); st.leave.connect(func() -> void: left[0] += 1)
@@ -251,6 +291,7 @@ func people() -> void:
 		var f := Vector2(sin(got.h), cos(got.h))
 		var at := got.pos + f * 3.2
 		pl.place_at(at.x, at.y); pl.speed = 0.0; wk._greet_free = 0.0
+		for w in wk.list: if w != got: w.greeted = wk._clock      # الباقين سلّموا خلاص: الدور عليهو هو (كان ممكن زول تاني قريب يسبقو)
 		main.traffic.bikes.filter(func(b: TrafficBike) -> bool: b.position.y = -500.0; b.position.x = 1e5; return true)      # الشارع فاضي
 		var top := 0.0
 		var face := 9.0
@@ -425,7 +466,7 @@ func stuck() -> void:
 	hud.gas_on = false; down(); hud.set_moto(false, null)
 
 func _alone(b: Control) -> bool:
-	for c: Control in hud.moto_hud.buttons + [hud.mount_btn, hud.act_btn, hud.set_btn, hud.time_btn, hud.wallet_btn, hud.minimap, hud.moto_hud.dial]:
+	for c: Control in hud.moto_hud.buttons + [hud.mount_btn, hud.act_btn, hud.set_btn, hud.time_btn, hud.phone_btn, hud.minimap, hud.moto_hud.dial]:
 		if c.is_visible_in_tree() and c.get_global_rect().intersects(b.get_global_rect()): print("   touches ", c.name, " ", c.get_global_rect(), " mine ", b.get_global_rect(), " idx ", hud.moto_hud.buttons.find(c)); return false
 	return true
 

@@ -1,6 +1,6 @@
 class_name Living
 extends Node
-## معيشة اللاعب: المحفظة، والشغل، والأكل والموية والراحة. الشاشة بتاعتها: ui/life_panel.gd
+## معيشة اللاعب: المحفظة، والشغل، والأكل والموية والراحة. الشاشات بتاعتها: ui/phone_panel.gd (التلفون) وui/life_panel.gd (المكان الواقف فيهو)
 ## الحالة كلها في SaveGame.session["life"]، فبتتحفظ وبترجع براها، ورحلة جديدة بتبدا من START_MONEY.
 ## القواعد (docs/GAME_DESIGN.md): ما في موت، والجوع والتعب بيمنعو اليومية بس. ما بيلمسو سرعة المشي ولا التحكم.
 ## أي مبلغ بيدخل أو يطلع لازم يعدّي من add() عشان ينكتب في الدفتر. الأسعار «حق اللعبة»، ما أسعار حقيقية.
@@ -13,7 +13,7 @@ const LOG_MAX := 30
 ## النقص في ساعة اللعب: [صاحي، نايم، شغال، نايم على سريرو]. الراحة بتزيد في النوم
 const DRAIN := {"food": [4.0, 2.0, 5.0, 2.0], "water": [6.0, 3.0, 8.0, 3.0], "rest": [4.0, -12.5, 10.0, -Homes.REST]}
 const NEEDS := {"food": "الأكل", "water": "الموية", "rest": "الراحة"}
-const WARN_TEXT := {"food": "جعت. كُل من دكان، أو عند أهلك", "water": "عطشت. اشرب من زير أو من دكان", "rest": "تعبت. ارتاح شوية من زرار الساعة"}
+const WARN_TEXT := {"food": "جعت. كُل من دكان، أو عند أهلك", "water": "عطشت. اشرب من زير أو من دكان", "rest": "تعبت. ارتاح شوية من زرار القمر"}
 ## البيتباع والبيتاكل. bag = بيتشال معاك، وأكتر عدد
 const GOODS := {
 	"ful": {"name": "فول وعيش", "price": 6, "food": 45.0},
@@ -143,7 +143,7 @@ func pass_time(h: float, mode := 0) -> void:
 	for k: String in NEEDS:
 		var was: float = s[k]
 		s[k] = clampf(was - DRAIN[k][mode] * h, 0.0, 100.0)
-		if mode != 1 and mode != 3 and was > LOW and s[k] <= LOW and main: main.hud._say(WARN_TEXT[k])
+		if mode != 1 and mode != 3 and was > LOW and s[k] <= LOW and main: main.hud._say(WARN_TEXT[k], "warn", {"food": "food", "water": "drop", "rest": "moon"}[k])
 	if h > 0.2: changed.emit()
 
 ## بعد قفزة في الساعة (نوم أو يومية)
@@ -171,7 +171,7 @@ func _process(dt: float) -> void:
 	if d()["coach"]["on"]: pass                      # الدليل بيقول الكلام ده
 	elif d().get("hint") != true:                       # مرة واحدة في الرحلة، بعد ما اسم المكان يختفي
 		_hint_t -= 0.25
-		if _hint_t <= 0.0: d()["hint"] = true; _hint_t = 8.0; main.hud._say("معاك %d جنيه. الشغل بتلقاهو في الدكاكين والقرى" % money())
+		if _hint_t <= 0.0: d()["hint"] = true; _hint_t = 8.0; main.hud._say("معاك %s جنيه. الشغل بتلقاهو في الدكاكين والقرى" % UiKit.num(money()), "", "coin")
 
 	elif d().get("hint_quick") != true and main.hud.touch and _act == "open" and main.hud._place_hide <= 0.0 and not quick().is_empty():
 		d()["hint_quick"] = true; main.hud._say("ضغطة طويلة على الزرار: تاكل وتشرب طوالي")
@@ -281,7 +281,7 @@ func quick() -> Array:
 	return out
 
 func pick(id: String) -> void:
-	if not quick().any(func(i: Dictionary) -> bool: return i["id"] == id): main.hud._say("بعدت من المكان"); return
+	if not quick().any(func(i: Dictionary) -> bool: return i["id"] == id): main.hud._say("بعدت من المكان", "warn"); return
 	var why := ""
 	if id == "stay": book.stop_drive(); return
 	if id == "buddy": main.hud.open_talk(Buddy.ID); return
@@ -289,11 +289,11 @@ func pick(id: String) -> void:
 		var c := book.find(int(id.substr(5)))
 		if c: book.call_camel(c)
 		return
-	if id == "sell": main.hud._say("بعت اللبن بـ %d جنيه" % sell_milk()); return
+	if id == "sell": main.hud._say("بعت اللبن بـ %d جنيه" % sell_milk(), "good"); return
 	elif id == "eat": why = groves.eat()
 	elif id.begins_with("use:"): why = use(id.substr(4))
 	else: why = buy(id.substr(4))
-	main.hud._say(why if why != "" else "بالعافية")
+	main.hud._say(why if why != "" else "بالعافية", "warn" if why != "" else "", "" if why != "" else "food")
 
 func act() -> void:
 	look()                                 # الزرار ممكن يكون قديم بربع ثانية
@@ -312,7 +312,7 @@ func act() -> void:
 			look()
 		"eat":
 			var t := groves.eat()
-			main.hud._say(t if t != "" else "بالعافية")
+			main.hud._say(t if t != "" else "بالعافية", "", "" if t != "" else "food")
 			look()
 		"pick": main.hud.open_life(fares.here())
 		"open": main.hud.open_life(here)
@@ -388,7 +388,7 @@ func milk() -> void:
 	var n := mini(MILK_WET if book.fresh(c.uid) else 1, GOODS["milk"]["bag"] - s["bag"]["milk"])      # الشاربة لبنها أكتر
 	s["bag"]["milk"] += n
 	c.target = null; c.wait = maxf(c.wait, 5.0)
-	main.hud._say(("حلبت الناقة. " if n < 2 else "الناقة شاربة ولبنها كتير. ") + "معاك %d من اللبن، بيعو في دكان" % bag("milk"))
+	main.hud._say(("حلبت الناقة. " if n < 2 else "الناقة شاربة ولبنها كتير. ") + "معاك %d من اللبن، بيعو في دكان" % bag("milk"), "", "milk")
 	changed.emit()
 	look()
 
@@ -447,7 +447,7 @@ func accept(o: Dictionary) -> void:
 	d()["job"] = o.duplicate()
 	main.hud.coach.did("job")
 	guide_me()
-	main.hud._say("شلت %s. وصّلها: %s" % [o["what"], o["to"]])
+	main.hud._say("شلت %s. وصّلها: %s" % [o["what"], o["to"]], "", "sack")
 	changed.emit()
 
 func guide_me() -> void:
@@ -471,7 +471,7 @@ func deliver() -> void:
 	d()["jobs"] += 1
 	Haptic.done()
 	add(int(j["pay"]), "توصيل " + j["what"])
-	main.hud._say("سلّمت الأمانة. استلمت %d جنيه" % int(j["pay"]))
+	main.hud._say("سلّمت الأمانة. استلمت %s جنيه" % UiKit.num(int(j["pay"])), "good")
 	look()
 
 ## رجّعت الأمانة: ما في غرامة

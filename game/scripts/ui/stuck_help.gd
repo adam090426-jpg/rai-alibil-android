@@ -13,7 +13,7 @@ var _t := 0.0
 func _init(h) -> void:
 	hud = h
 	btn = hud._button("للشارع" if hud.touch else "للشارع R", "car", 84)
-	btn.visible = false
+	btn.visible = false; btn.kind = "act"
 	btn.pressed.connect(go)
 
 func layout() -> void:
@@ -33,13 +33,13 @@ func _show(v: bool) -> void:
 	if not v: _t = 0.0
 	if on == v: return
 	on = v; btn.visible = v
-	if v: layout(); hud._say("انزنقت؟ في زرار بيرجّعك للشارع")
+	if v: layout(); hud._say("انزنقت؟ في زرار بيرجّعك للشارع", "", "car")
 
 func go() -> void:
 	if not on or hud.rest.busy: return
 	var m: Motorbike = hud.player.veh
 	var s := spot(m)
-	if s.is_empty(): hud._say("ما لقينا شارع فاضي قريب"); return
+	if s.is_empty(): hud._say("ما لقينا شارع فاضي قريب", "warn"); return
 	_show(false)
 	hud.drop_controls()
 	hud.rest.fade(func() -> void:

@@ -84,7 +84,7 @@ func _ready() -> void:
 	hud.open_life(st); await shot("home")
 	hud.life_panel.close(); life.accept(o)
 	ok("the job sets the guide", hud.guide.has_dest and hud.guide.dest_name == o["to"] and not life.at_goal())
-	hud.open_life({}); await shot("job"); hud.life_panel.close()
+	hud.open_phone("job"); await shot("job"); hud.phone.close()
 	life.deliver(); ok("no pay before arriving", life.money() == 0)
 	var j: Dictionary = JSON.parse_string(JSON.stringify(SaveGame.capture(pl, hud.guide)))
 	SaveGame.new_game(); ok("new journey forgets it", life.job().is_empty() and life.money() == Living.START_MONEY)
@@ -133,10 +133,10 @@ func _ready() -> void:
 	hud.life_panel.show_tab("buy"); await shot("buy")
 	hud.life_panel._purchase("zad"); hud.life_panel._purchase("ful")
 	ok("buying from the screen", life.bag("zad") == 1 and life.need("food") > 90.0)
-	hud.life_panel.show_tab("wallet"); await shot("wallet")
+	hud.open_phone("wallet"); await shot("wallet"); hud.phone.close(); life.act()
 	var scr := Rect2(Vector2.ZERO, hud.root.get_viewport_rect().size)
 	var out := 0
-	for t: String in ["work", "buy", "gear", "wallet", "herd"]:
+	for t: String in ["work", "buy", "gear", "own"]:
 		hud.life_panel.show_tab(t)
 		for b: Button in hud.life_panel.find_children("*", "Button", true, false):
 			if b.is_visible_in_tree() and not scr.encloses(b.get_global_rect()): out += 1; print("  look: outside ", t, " ", b.text, b.get_global_rect(), scr)

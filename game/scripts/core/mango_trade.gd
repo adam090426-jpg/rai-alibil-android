@@ -201,7 +201,7 @@ func _pay(id: String, g: Dictionary) -> void:
 	var o: Dictionary = g["deal"]
 	g["deal"] = {}; g["got"] += o["sum"]
 	life.add(o["sum"], "تاجر %s: %d كرتونة" % [city(o), o["n"]])
-	life.main.hud._say("عربية تاجر %s شالت %s. استلمت %s جنيه" % [city(o), Groves.cartons(o["n"]), UiKit.num(o["sum"])])
+	life.main.hud._say("عربية تاجر %s شالت %s. استلمت %s جنيه" % [city(o), Groves.cartons(o["n"]), UiKit.num(o["sum"])], "good")
 	G._after()
 
 ## العربية اتملت قدامك، أو انت بعيد وزمنها جا

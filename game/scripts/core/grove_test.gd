@@ -187,7 +187,7 @@ func trading(cost: int) -> void:
 	for i in 6: G._t = 0.0; G.tick(); at(WorldClock.t + 0.5); WorldClock.rain = 0.0
 	ok("a merchant calls", MangoTrade.calls() == [[id, "offer"]] and hud._ring != null, str(Groves.mine()[id]["offer"]))
 	hud._info_t = 0.0; hud._process(0.01)
-	ok("the call button shows", hud.call_btn.visible)
+	ok("the phone rings", hud.phone_btn.kind == "go" and hud.phone_btn.caption)
 	hud.open_call(); await shot("_call")
 	var o: Dictionary = Groves.mine()[id]["offer"]; var p0: float = o["p"]; var q := tr.offer_sum(id)
 	ok("he pays more than the broker", p0 >= 13.0 and p0 <= 18.0 and q[1] > G.value(id) * q[0] / G.book(id)["stock"], "%s %.1f, %s, broker %d" % [MangoTrade.city(o), p0, str(q), G.value(id)])
@@ -279,7 +279,8 @@ func land_sale() -> void:
 		at(floorf(WorldClock.t / 24.0) * 24.0 + 34.0); tr._bids(id, g)
 		if not g["bid"].is_empty(): n += 1; break
 	ok("someone wants the land", n == 1 and g["bid"]["p"] >= Groves.price(id) * 0.84 and g["bid"]["p"] <= Groves.price(id) * 1.26, str(g["bid"]))
-	hud.open_call(); await shot("_bid"); hud.life_panel.close()
+	hud.open_call(); await shot("_bid")
+	ok("the call opens in the phone", hud.phone.visible and hud.phone.app == "call" and hud.phone._call == [id, "bid"], str(hud.phone._call)); hud.phone.close()
 	var keep := g.duplicate(true)
 	var m := life.money(); var p: int = g["bid"]["p"]
 	ok("sold to him", tr.sell_land(id, false) == "" and life.money() >= m + p and not Groves.owned(id), "%d of %d" % [p, Groves.price(id)])

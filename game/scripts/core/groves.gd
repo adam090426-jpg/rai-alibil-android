@@ -407,20 +407,20 @@ func _seasons() -> void:
 			var got: int = int(g["got"]) + n[1] - int(g["spent"])
 			if n[0] > 0:
 				life.add(n[1], "السمسار باع %d كرتونة" % n[0])
-				life.main.hud._say("الموسم انتهى. السمسار باع ليك %s بـ %s جنيه" % [cartons(n[0]), UiKit.num(n[1])])
+				life.main.hud._say("الموسم انتهى. السمسار باع ليك %s بـ %s جنيه" % [cartons(n[0]), UiKit.num(n[1])], "good")
 			if g["kind"] == "crop":                        # الأرض رجعت لصاحبها
 				got -= int(g["paid"])
 				life.d()["groves"].erase(id)
-				life.main.hud._say("موسم %s خلص. %s %s جنيه" % [plot(id)["name"], "ربحت" if got >= 0 else "خسرت", UiKit.num(absi(got))])
+				life.main.hud._say("موسم %s خلص. %s %s جنيه" % [plot(id)["name"], "ربحت" if got >= 0 else "خسرت", UiKit.num(absi(got))], "good" if got >= 0 else "warn")
 				_after()
 				continue
 			g.merge(blank(), true)
 		if s["on"]: _page(id)
 		if s["on"] and not g["ripe"]:
 			g["ripe"] = true
-			life.main.hud._say("المانجو نضجت! جيب عمال من «ضل العمال»")
+			life.main.hud._say("المانجو نضجت! جيب عمال من «ضل العمال»", "", "mango")
 		if g["hire"] >= 0.0 and g.get("told") != true and not book(id)["busy"]:
-			g["told"] = true; life.main.hud._say("العمال خلّصو جنينتك: %s جاهزة للبيع" % cartons(book(id)["stock"]))
+			g["told"] = true; life.main.hud._say("العمال خلّصو جنينتك: %s جاهزة للبيع" % cartons(book(id)["stock"]), "", "mango")
 
 ## الموسم الفات: كم كرتونة فضلت، وبكم السمسار باعها
 func _left_over(id: String, g: Dictionary) -> Array:

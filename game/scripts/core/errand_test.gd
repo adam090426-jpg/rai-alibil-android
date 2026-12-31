@@ -99,7 +99,7 @@ func _ready() -> void:
 			hour(10.0, day + 1)
 			var q := er.offer(from[k])
 			if not q.is_empty(): offered += 1
-			if not q.is_empty() and hud.font.get_string_size(er.about(q), HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x > LifePanel.W - 80 - 172: bad_text += er.about(q) + " | "
+			if not q.is_empty() and hud.font.get_string_size(er.about(q), HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x > 668.0: bad_text += er.about(q) + " | "
 	ok("offers in most places", offered >= from.size() * 2, "%d of %d" % [offered, from.size() * 3])
 	ok("the text fits its row", bad_text == "", bad_text)
 	for f: Dictionary in WorldData.facilities:

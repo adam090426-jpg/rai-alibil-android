@@ -60,7 +60,7 @@ func go(dest: Vector2) -> void:
 	var tw: Tween = hud.rest.fade(func() -> void: _arrive(dest, h))
 	await tw.finished
 	busy = false
-	hud._say("وصلت %s • %s" % [place_near(dest).get("name", ""), WorldClock.clock_text()])
+	hud._say("وصلت %s • %s" % [place_near(dest).get("name", ""), WorldClock.clock_text()], "place")
 
 func _arrive(dest: Vector2, h: float) -> void:
 	var pl: Player = life.main.player

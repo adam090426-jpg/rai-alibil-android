@@ -241,14 +241,20 @@ func _ready() -> void:
 	hud.close_map()
 	hud._say("معاك 99999 جنيه. الشغل بتلقاهو في الدكاكين والقرى"); await frames(3)
 	var pr := hud.place_lbl.get_global_rect()
+	ok("the message has a box of its own, inside the screen", hud.place_lbl.on and hud.place_lbl.kind == "" and Rect2(Vector2.ZERO, hud.root.get_viewport_rect().size).encloses(pr))
+	hud._say("حاجة آمنة: جيب لي كرتونة دوا من الصيدلية جنب المستشفى، ووصّلها لناس القرية البعيدة قبل المغرب الله يرضى عليك"); await frames(3)
+	var two := hud.place_lbl.get_global_rect()
+	ok("a very long one takes two lines", hud.place_lbl.get_line_count() == 2 and two.size.x <= 760.0 and not two.intersects(hud.stats.get_global_rect()) and not two.intersects(Rect2(hud.minimap.global_position, Vector2.ONE * Hud.MAP_S)), str(two))
+	hud._say("عطشت", "warn"); hud._place_hide = 0.0; hud._process(0.0); ok("and it leaves", not hud.place_lbl.on)
+	hud._say("معاك 99999 جنيه. الشغل بتلقاهو في الدكاكين والقرى"); await frames(3)
 	ok("a long message stays off the money and the map", not pr.intersects(hud.stats.get_global_rect()) and not pr.intersects(Rect2(hud.minimap.global_position, Vector2.ONE * Hud.MAP_S)), str(pr))
 	await shot("say", 60)
 	var st := {"kind": "shop", "name": "دكان • السوق", "pos": mk}
 	hud.open_life(st); hud.life_panel.show_tab("gear"); await shot("gear"); hud.life_panel.close()
 	var scr := Rect2(Vector2.ZERO, hud.root.get_viewport_rect().size)
 	var out := 0
-	for kind: String in ["shop", "home", "camp", "cattle", ""]:
-		hud.open_life({} if kind == "" else {"kind": kind, "name": "x", "pos": mk})
+	for kind: String in ["shop", "home", "camp", "cattle"]:
+		hud.open_life({"kind": kind, "name": "x", "pos": mk})
 		for t: String in hud.life_panel.shown():
 			hud.life_panel.show_tab(t)
 			for step in 2:
@@ -260,5 +266,19 @@ func _ready() -> void:
 					if b.is_visible_in_tree() and not card.encloses(b.get_global_rect()): out += 1; print("  outside: ", kind, " ", t, " ", b.text, b.get_global_rect())
 		hud.life_panel.close()
 	ok("every button is inside the window, in every place", out == 0)
+	hud.open_phone()
+	for a: String in PhonePanel.APPS:
+		if a == "map": continue
+		hud.phone.home(); hud.phone.go(a)
+		for seg in 3:
+			hud.phone._seg = seg; hud.phone.refresh()
+			for b: Button in hud.phone._body.find_children("*", "Button", true, false):
+				var r := b.get_rect()
+				if r.position.x < -1.0 or r.end.x > PhonePanel.LW + 1.0 or r.end.y > hud.phone._body.custom_minimum_size.y + 1.0: out += 1; print("  phone: ", a, " ", b.get_meta("says", b.text), r)
+		var had: int = hud.phone._trail.size()
+		hud.phone.back(); ok("back from " + a, had == 1 and hud.phone.app == "" and hud.phone.visible)
+	hud.phone.go("herd"); hud.phone._open_one(bk.mine()[0].uid); hud.phone.back(); ok("back from one camel to the herd", hud.phone.app == "herd" and hud.phone.pick == -1)
+	ok("every phone button is inside its screen", out == 0 and scr.encloses(hud.phone._shell.get_global_rect()), str(hud.phone._shell.get_global_rect()))
+	hud.phone.home(); hud.phone.back(); ok("back from the first screen closes it, and the buttons come back", not hud.phone.visible and hud.minimap.visible and hud.skin.visible and hud.joy_draw.visible)
 	print("HERDTEST DONE  fails=%d" % _fails)
 	get_tree().quit(1 if _fails else 0)

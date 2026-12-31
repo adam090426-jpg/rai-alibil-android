@@ -1,6 +1,6 @@
 class_name QuickPick
 extends Control
-## الاختيار السريع: ضغطة طويلة على زرار المكان (أو على خطوط الأكل والموية)، اسحب الإصبع على الحاجة وارفعو.
+## الاختيار السريع: ضغطة طويلة على زرار المكان (أو على الركن الفوق: الصورة والأكل والموية)، اسحب الإصبع على الحاجة وارفعو.
 ## ولو رفعت الإصبع من غير ما تسحب، القائمة بتفضل فاتحة وتضغط براحتك. الاختيارات من Living.quick().
 
 const ROW := Vector2(326, 58)
@@ -18,19 +18,28 @@ func _init(h: Hud) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 
-## r = الزرار المضغوط، up = القائمة فوقو ولا تحتو
-func open(list: Array, r: Rect2, up: bool, finger: Vector2) -> void:
+static func tall(list: Array) -> float: return list.size() * (ROW.y + GAP) - GAP
+
+## at = ركن القائمة الفوق شمال، r = الزرار المضغوط: القائمة ما بتقعد فوقو (الإصبع لسه عليهو)
+func open(list: Array, at_: Vector2, r: Rect2, finger: Vector2) -> void:
 	items = list; _on = -1; _moved = false; _from = finger
-	var h := list.size() * (ROW.y + GAP) - GAP
-	var vs := size
-	var x := r.end.x - ROW.x if r.get_center().x > vs.x * 0.5 else r.position.x
-	var y := r.position.y - 12.0 - h if up else r.end.y + 12.0
-	x = clampf(x, hud.SAFE_X, vs.x - hud.SAFE_X - ROW.x)
-	y = clampf(y, hud.SAFE_Y, vs.y - hud.SAFE_Y - h)
+	var safe := Vector2(hud.SAFE_X, hud.SAFE_Y)
+	var sz := Vector2(ROW.x, tall(list))
+	var o := at_.clamp(safe, size - safe - sz)
+	if Rect2(o, sz).grow(4.0).intersects(r):
+		o.y = r.position.y - 12.0 - sz.y
+		if o.y < safe.y: o.y = minf(r.end.y + 12.0, size.y - safe.y - sz.y)
 	_rects.clear()
-	for i in list.size(): _rects.append(Rect2(Vector2(x, y + i * (ROW.y + GAP)), ROW))
+	for i in list.size(): _rects.append(Rect2(o + Vector2(0, i * (ROW.y + GAP)), ROW))
 	visible = true
 	queue_redraw()
+
+## حجم خط الكلمة: اسم طويل بيصغر شوية عشان ما يدخل في السعر
+static func big(label: String, side: String) -> int:
+	var room := ROW.x - 94.0 - UiKit.font(700).get_string_size(side, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var fs := 21
+	while fs > 12 and UiKit.font(700).get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room: fs -= 1
+	return fs
 
 func close() -> void: visible = false; items = []; _rects.clear()
 
@@ -61,11 +70,12 @@ func _draw() -> void:
 		var it: Dictionary = items[i]
 		var r := _rects[i]
 		var on := i == _on
-		RoundBtn.pill(self, r, Color(UiKit.GOLD, 0.97) if on else Color(0.09, 0.055, 0.035, 0.88))
-		RoundBtn.icon(self, it["icon"], Vector2(r.end.x - 34, r.get_center().y), 32.0, UiKit.INK if on else Color(UiKit.GOLD, 1.0 if it["ok"] else 0.45))
+		draw_style_box(UiKit.plates("gold" if on else "")[0 if on or it["ok"] else 3], r)
+	for i in items.size():
+		RoundBtn.icon(self, items[i]["icon"], Vector2(_rects[i].end.x - 34, _rects[i].get_center().y), 32.0, UiKit.INK if i == _on else (UiKit.GOLD if items[i]["ok"] else UiKit.MUTE))
 	for i in items.size():
 		var it: Dictionary = items[i]
 		var r := _rects[i]
-		var col := UiKit.INK if i == _on else Color(UiKit.SAND, 1.0 if it["ok"] else 0.45)
-		draw_string(hud.font, Vector2(r.position.x + 92, r.position.y + 37), it["label"], HORIZONTAL_ALIGNMENT_RIGHT, ROW.x - 92 - 60, 21, col)
-		draw_string(hud.font, Vector2(r.position.x + 22, r.position.y + 36), it["side"], HORIZONTAL_ALIGNMENT_LEFT, 74, 16, col)
+		var col := UiKit.INK if i == _on else (UiKit.SAND if it["ok"] else UiKit.MUTE)
+		draw_string(UiKit.font(700), Vector2(r.position.x, r.position.y + 37), it["label"], HORIZONTAL_ALIGNMENT_RIGHT, ROW.x - 60, big(it["label"], it["side"]), col)
+		draw_string(UiKit.font(700), Vector2(r.position.x + 22, r.position.y + 36), it["side"], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiKit.GOLD if i != _on and it["ok"] else col)

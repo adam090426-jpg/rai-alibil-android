@@ -46,6 +46,7 @@ func _ready() -> void:
 	add_child(stage_box)
 	stage = SubViewport.new()
 	stage.handle_input_locally = true
+	stage.disable_3d = true            # شاشة التحميل صورة: الدنيا بتترسم أول مرة في _warm_up
 	stage_box.add_child(stage)
 	get_viewport().size_changed.connect(_layout)
 	_setup_environment()
@@ -60,21 +61,25 @@ func _ready() -> void:
 	# نخلي شاشة التحميل تظهر قبل الشغل التقيل
 	await get_tree().process_frame
 	await get_tree().process_frame
+	# الأرقام = نصيب كل خطوة من الزمن المقيوس (بيانات 0.6 ث، خريطة 0.3، عالم 3.8، إبل 0.7، مرور 0.7، والباقي)
 	var t0 := Time.get_ticks_msec()
 	WorldData.build()
-	await hud.loading(0.35, "بنرسم الدروب والخيران...")
+	await hud.loading_step(0.09, "بنرسم الدروب والخيران...")
+	hud.build_map()                    # من بيانات الخريطة بس
+	await hud.loading_step(0.13)
 	var t1 := Time.get_ticks_msec()
 	Collision.clear()                  # رجع من رحلة: الحيطان القديمة لسه في الذاكرة
 	world = WorldBuilder.new()
 	world.name = "World"
 	stage.add_child(world)
 	var start: Vector2 = WorldData.start_pos()
-	world.build(start)
+	await world.build(start, func(k: float) -> void: await hud.loading_step(0.13 + 0.50 * k))
 	var t2 := Time.get_ticks_msec()
-	await hud.loading(0.85, "بنلمّ الإبل...")
+	await hud.loading_step(0.63, "بنلمّ الإبل...")
 	herd = Herd.new()
 	stage.add_child(herd)
 	herd.spawn()
+	await hud.loading_step(0.72)
 	player = Player.new()
 	stage.add_child(player)
 	player.setup(cam, herd, hud)
@@ -90,6 +95,8 @@ func _ready() -> void:
 	hud.settings.leave.connect(_to_start)
 	player.place_at(start.x, start.y)
 	world.focus = player
+	player.set_process(false); world.set_process(false)       # لسه الباقي ما اتوصّل بيهم
+	await hud.loading_step(0.75)
 	for n: Node3D in [day_sky, weather, night_lights]:
 		stage.add_child(n)
 		n.setup(self)
@@ -111,8 +118,9 @@ func _ready() -> void:
 	places.setup(self)
 	player.traffic = traffic; player.moto.traffic = traffic
 	_apply_blobs()
-	hud.build_map()
+	world.set_process(true)
 	print("data %d ms, world %d ms, total %d ms" % [t1 - t0, t2 - t1, Time.get_ticks_msec() - t0])
+	await hud.loading_step(0.92)
 	await _warm_up()
 	hud.world_ready()
 	DebugShot.on_world_ready(self)
@@ -122,6 +130,7 @@ func _ready() -> void:
 var warmed := false
 func _warm_up() -> void:
 	var t := Time.get_ticks_msec()
+	stage.disable_3d = false
 	WorldClock.set_process(false)
 	for n: Node3D in [weather, night_lights]: n.set_process(false); n.warm(true)
 	traffic.warm(true); walkers.warm(true); crew.warm(true); parked.warm(true)
@@ -140,7 +149,11 @@ func _warm_up() -> void:
 		show[i].visible = true
 		show[i].global_position = ct.origin - ct.basis.z * 7.0 + ct.basis.x * (i - 2) * 1.5
 	for f in player.fleet: if f is Car: (f as Car).set_inside(true)       # المقصورة كمان، عشان أول ضغطة على «جوه» ما تعلّق
-	for i in 4: await get_tree().process_frame
+	hud.moto_hud.visible = true                                            # وعدّاد السرعة، تحت شاشة التحميل
+	await get_tree().process_frame                                         # الفريم التقيل
+	hud.menu.progress(1.0, "")
+	for i in 3: await get_tree().process_frame
+	hud.moto_hud.visible = false
 	for f in player.fleet: if f is Car: (f as Car).set_inside(false)
 	for i in show.size(): show[i].global_transform = was[i][0]; show[i].visible = was[i][1]
 	player.set_process(true)
@@ -172,7 +185,7 @@ func _open_yard() -> void:
 func _to_start() -> void:
 	if not hud.started: return
 	var ok: bool = saver.save()
-	if not ok and not SaveGame._blocked(): hud.settings.close(); hud._say("الحفظ ما نفع، جرّب تاني"); return
+	if not ok and not SaveGame._blocked(): hud.settings.close(); hud._say("الحفظ ما نفع، جرّب تاني", "warn"); return
 	hud.started = false
 	world.set_process(false)
 	while world.building: await get_tree().process_frame
@@ -237,7 +250,7 @@ func _settle() -> void:
 	_res_t = minf(_res_t, -4.0); _res_n = 0
 
 func _process(dt: float) -> void:
-	WorldClock.running = hud != null and hud.started and hud.map_mode == 0 and not hud.settings.visible and not hud.rest.visible and not hud.life_panel.visible and not hud.talk_panel.visible
+	WorldClock.running = hud != null and hud.started and hud.map_mode == 0 and not hud.settings.visible and not hud.rest.visible and not hud.life_panel.visible and not hud.phone.visible and not hud.talk_panel.visible
 	_rest()
 	if not Quality.mobile() or player == null or (not DebugShot.args.is_empty() and not DebugShot.args.has("adapt")): return
 	if not hud.started or hud.map_mode > 0: return       # القوائم والخريطة ما بتقيس اللعب
@@ -269,12 +282,14 @@ func _process(dt: float) -> void:
 			if GraphicsSettings.step_down(_play_t < 180.0):
 				print("graphics step down: tier %d, %d fps (was %.0f/%d)" % [Quality.tier, GraphicsSettings.target_fps(), fps, target])
 
-## الخريطة الكبيرة مغطية الشاشة: ما في داعي نرسم العالم وراها. والقوائم في التلفون بـ 30 فريم
+## الخريطة الكبيرة أو صفحة من القائمة مغطية الشاشة: ما في داعي نرسم العالم وراها. والقوائم في التلفون بـ 30 فريم
 var _slow := false
 func _rest() -> void:
 	if hud == null or not warmed: return
+	_freeze(hud.phone.visible)
 	var map := hud.map_mode == 1
-	if stage.disable_3d != map: stage.disable_3d = map
+	var flat := map or hud.menu.covers() or hud.life_panel.covers() or hud.settings.visible or hud.rest.covers() or _shot != null
+	if stage.disable_3d != flat: stage.disable_3d = flat
 	if not Quality.mobile() or (not DebugShot.args.is_empty() and not DebugShot.args.has("adapt")): return
 	_still_map(map)
 	if _slow == WorldClock.running:
@@ -282,6 +297,25 @@ func _rest() -> void:
 		var f := GraphicsSettings.target_fps()
 		Engine.max_fps = mini(f, 30) if _slow and f > 0 else f
 		_settle_short()
+
+## التلفون فاتح: الدنيا وراهو بتبقى صورة واقفة (آخر فريم)، وكرت الشاشة بيرتاح. لما يتقفل بترجع تتحرك
+var _shot: TextureRect
+var _shot_t := 0
+func _freeze(on: bool) -> void:
+	if not on:
+		_shot_t = 0
+		if _shot: _shot.queue_free(); _shot = null
+		return
+	if _shot and Vector2i(_shot.texture.get_size()) != stage.size: _shot.queue_free(); _shot = null; _shot_t = 0       # الشاشة اتغيّر مقاسها
+	if _shot or DisplayServer.get_name() == "headless": return
+	_shot_t += 1
+	if _shot_t < 3: return                       # التلفون ذاتو لازم يكون اترسم والأزرار اختفت
+	_shot = TextureRect.new()
+	_shot.texture = ImageTexture.create_from_image(stage.get_texture().get_image())
+	_shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_shot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shot.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud.root.add_child(_shot); hud.root.move_child(_shot, 0)
 
 ## الخريطة الكبيرة فيها آلاف الخطوط (أتقل من العالم نفسو)، وهي غالباً واقفة: بتترسم مع اللمس والتحريك، وغير كدا 4 مرات في الثانية
 var _still := false

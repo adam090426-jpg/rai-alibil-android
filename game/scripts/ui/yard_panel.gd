@@ -24,14 +24,14 @@ func _init(y) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _ready() -> void:
-	_add("رجوع", yard.leave)
+	UiKit.style(_add("رجوع", yard.leave), false, "stop")
 	_add("المكان", func() -> void: list.visible = not list.visible)
 	car_btn = _add("", func() -> void: yard.next_car())
 	ref_btn = _add("", func() -> void: yard.next_model())
 	_add("من الأول", func() -> void: yard.meter.clear(); yard.go(yard.spot))
 	hide_btn = _add("", func() -> void: full = not full)
 	list = Panel.new()
-	list.add_theme_stylebox_override("panel", UiKit.box(Color(0.11, 0.06, 0.03, 0.95), UiKit.GOLD, 20))
+	list.add_theme_stylebox_override("panel", UiKit.panel())
 	list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	list.visible = false
 	add_child(list)
@@ -39,7 +39,7 @@ func _ready() -> void:
 		var b := _button(str(yard.SPOTS[i][0]), func() -> void: list.visible = false; yard.go(i))
 		UiKit.put(list, b, Rect2(14 + (i + 1) % 2 * 206.0, 14 + i / 2 * 64.0, 198, 56))
 		spot_btns.append(b)
-	yard.hud.settings.teach_btn.visible = false                # دليل اللعب للمشي والإبل، ما للساحة
+	yard.hud.settings.guide_ok = false                # دليل اللعب للمشي والإبل، ما للساحة
 	refresh()
 
 func _button(t: String, f: Callable) -> Button:
@@ -112,14 +112,14 @@ func _input(e: InputEvent) -> void:
 func _row(i: int, name_s: String, val: String, col := Color.WHITE) -> void:
 	var o := Vector2(yard.hud.SAFE_X, yard.hud.SAFE_Y)
 	var y := o.y + 26.0 + i * ROW
-	draw_string(yard.hud.font, Vector2(o.x + 130, y), name_s, HORIZONTAL_ALIGNMENT_RIGHT, BOX_W - 142, 16, Color(UiKit.SAND, 0.9))
+	draw_string(yard.hud.font, Vector2(o.x + 130, y), name_s, HORIZONTAL_ALIGNMENT_RIGHT, BOX_W - 142, 16, UiKit.DUST)
 	draw_string(yard.hud.font, Vector2(o.x + 12, y), val, HORIZONTAL_ALIGNMENT_LEFT, 170, 17, col)
 
 ## شريط: من النص لو two، ومن الشمال لو لا
 func _bar(i: int, name_s: String, v: float, two := false, col := UiKit.GOLD) -> void:
 	_row(i, name_s, "")
 	var r := Rect2(yard.hud.SAFE_X + 12, yard.hud.SAFE_Y + 15.0 + i * ROW, 150, 11)
-	draw_rect(r, Color(1, 1, 1, 0.16))
+	draw_rect(r, Color("3a4a66"))
 	if two:
 		var c := r.position.x + r.size.x * 0.5
 		var w := r.size.x * 0.5 * clampf(v, -1.0, 1.0)
@@ -127,12 +127,13 @@ func _bar(i: int, name_s: String, v: float, two := false, col := UiKit.GOLD) -> 
 		draw_rect(Rect2(c - 1, r.position.y - 2, 2, r.size.y + 4), Color.WHITE)
 	else: draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(v, 0.0, 1.0), r.size.y)), col)
 
+var _box := UiKit.strip(12)
 func _draw() -> void:
 	if not yard.ready_now: return
 	var m: DriveMeter = yard.meter
 	var v: Motorbike = yard.player.veh
 	var rows := 17 if full else 3
-	draw_style_box(UiKit.box(Color(0.07, 0.045, 0.03, 0.72), Color(1, 0.96, 0.86, 0.25), 12, 1), Rect2(yard.hud.SAFE_X, yard.hud.SAFE_Y, BOX_W, rows * ROW + 16))
+	draw_style_box(_box, Rect2(yard.hud.SAFE_X, yard.hud.SAFE_Y, BOX_W, rows * ROW + 16))
 	var red := Color("ff8a6a")
 	_row(0, "السرعة", "%d km/h" % roundi(m.kmh), UiKit.GOLD)
 	_row(1, "الحالة", m.state, red if m.state in ["لامس حاجة", "بيزحلق"] else UiKit.GREEN)

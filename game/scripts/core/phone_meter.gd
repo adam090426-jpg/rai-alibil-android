@@ -20,7 +20,7 @@ func start() -> void:
 	on = true; t = 0.0; _dts.clear()
 	_heat0 = heat()
 	main.hud.settings.close()
-	main.hud._say("القياس بدا: العب دقيقة عادي")
+	main.hud._say("القياس بدا: العب دقيقة عادي", "", "clock")
 
 func _process(dt: float) -> void: feed(dt)
 

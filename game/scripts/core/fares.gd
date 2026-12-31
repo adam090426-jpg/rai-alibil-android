@@ -114,7 +114,7 @@ func accept(st: Dictionary, o: Dictionary) -> void:
 ## 4 مرات في الثانية
 func tick() -> void:
 	if car() and idle() and life.d().get("hint_fare") != true and not life.d()["coach"]["on"] and life.d().get("hint") == true:
-		life.d()["hint_fare"] = true; life.main.hud._say("بعربيتك ممكن تشيل ركاب: قيف في السوق أو في أي قرية")
+		life.d()["hint_fare"] = true; life.main.hud._say("بعربيتك ممكن تشيل ركاب: قيف في السوق أو في أي قرية", "", "car")
 	if _left > 0.0:
 		_left -= 0.25
 		if _left > 0.0 and Vector2(_group.position.x, _group.position.z).distance_to(life._here()) < 70.0: return
