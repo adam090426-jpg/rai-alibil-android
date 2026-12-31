@@ -9,6 +9,7 @@ const PAD := 22.0
 
 var path: Array[Vector2] = []
 var whole := true                       # وصل للهدف، ما أقرب مكان ليهو
+var rad := RAD                          # عرض الماشي: خط الدليل بيستعمل أوسع للعربية
 var _task := -1
 var _job := {}
 
@@ -30,7 +31,7 @@ func plan(a: Vector2, b: Vector2) -> void:
 			if l != null: lists.append((l as Array).duplicate())
 	var pools := []
 	for h: Dictionary in WorldData.hafirs: pools.append(Vector3(h["x"], h["z"], float(h["r"]) + 0.8))
-	_job = {"o": o, "n": Vector2i(((e - o) / CELL).ceil()), "lists": lists, "pools": pools, "a": a, "b": b}
+	_job = {"o": o, "n": Vector2i(((e - o) / CELL).ceil()), "lists": lists, "pools": pools, "a": a, "b": b, "rad": rad}
 	_task = WorkerThreadPool.add_task(_solve.bind(_job), true, "foot")
 
 ## خلص؟ بتختّ الدرب في path
@@ -45,6 +46,7 @@ func take() -> bool:
 static func _solve(j: Dictionary) -> void:
 	var o: Vector2 = j["o"]
 	var n: Vector2i = j["n"]
+	var R: float = j["rad"]
 	var g := AStarGrid2D.new()
 	g.region = Rect2i(Vector2i.ZERO, n)
 	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -54,14 +56,14 @@ static func _solve(j: Dictionary) -> void:
 	var cols := {}
 	for l: Array in j["lists"]: for c: Collision.Col in l: if not c.roof: cols[c] = true
 	for c: Collision.Col in cols:
-		var ex := (absf(c.hx * c.c) + absf(c.hz * c.s) if c.box else c.r) + RAD
-		var ez := (absf(c.hx * c.s) + absf(c.hz * c.c) if c.box else c.r) + RAD
+		var ex := (absf(c.hx * c.c) + absf(c.hz * c.s) if c.box else c.r) + R
+		var ez := (absf(c.hx * c.s) + absf(c.hz * c.c) if c.box else c.r) + R
 		for x in range(maxi(0, ceili((c.x - ex - o.x) / CELL)), mini(n.x, floori((c.x + ex - o.x) / CELL) + 1)):
 			for y in range(maxi(0, ceili((c.z - ez - o.y) / CELL)), mini(n.y, floori((c.z + ez - o.y) / CELL) + 1)):
 				var dx := o.x + x * CELL - c.x
 				var dz := o.y + y * CELL - c.z
-				var hit := dx * dx + dz * dz < (c.r + RAD) * (c.r + RAD)
-				if c.box: hit = absf(dx * c.c - dz * c.s) < c.hx + RAD and absf(dx * c.s + dz * c.c) < c.hz + RAD
+				var hit := dx * dx + dz * dz < (c.r + R) * (c.r + R)
+				if c.box: hit = absf(dx * c.c - dz * c.s) < c.hx + R and absf(dx * c.s + dz * c.c) < c.hz + R
 				if hit: g.set_point_solid(Vector2i(x, y))
 	for h: Vector3 in j["pools"]:
 		for x in range(maxi(0, ceili((h.x - h.z - o.x) / CELL)), mini(n.x, floori((h.x + h.z - o.x) / CELL) + 1)):

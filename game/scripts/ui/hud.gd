@@ -744,6 +744,7 @@ func _build_plot_mesh() -> void:
 	plot_rect = Rect2(W.plots[0], W.plots[1], 0, 0)
 	for j in n:
 		var o := j * 6
+		if W.plots[o + 5] < -1.5: continue            # حوش اتشال عشان السوق
 		var px: float = W.plots[o]
 		var pz: float = W.plots[o + 1]
 		var co := cos(W.plots[o + 4])
@@ -950,17 +951,19 @@ func _map_names(on: Control, view: Rect2, ppm: float) -> void:
 		var fm := 16 if big_one else 14
 		if big_one and not W.market.is_empty() and ppm >= 0.15: lab.call(W.market["name"], W.market["x"], float(W.market["z"]) + (36.0 / ppm if ppm < 0.3 else 0.0), 17)
 		for s in W.settle: lab.call(s["name"], s["x"], float(s["z"]) - (25.0 / ppm if big_one else 22 / maxf(ppm, 0.05) * 0.4), fs_big)
+		if big_one and ppm >= 0.3:
+			for q: Dictionary in W.market_parts: if q["id"] == "market_hall": lab.call(q["name"], q["x"], q["z"], fm)
 		if big_one: for s in W.stations: if ppm >= (0.15 if s["use"] == "bus" else 0.3): lab.call(s["name"], s["x"], float(s["z"]) + (-24.0 if s["use"] == "near" else 34.0) / ppm, fm)
 		if ppm >= 0.15: lab.call(MangoTrade.SHADE_NAME, MangoTrade.SHADE.x, MangoTrade.SHADE.y + (34.0 if big_one else 26.0) / ppm, fm)
 		if ppm >= 0.15:
 			for f in W.sports_fields: lab.call(f["name"], f["x"], f["z"], fm)
 			for f in W.facilities:
-				if ppm >= 0.3 or f["kind"] in ["health", "livestock", "hq", "police", "prison", "base"]: lab.call(f["name"], f["x"], f["z"], fm - 1)
+				if ppm >= (0.5 if f["source"] == "map_seen" and float(f["w"]) * float(f["d"]) < 1200.0 else 0.3) or (f["source"] != "map_seen" and f["kind"] in ["health", "livestock", "hq", "police", "prison", "base"]): lab.call(f["name"], f["x"], f["z"], fm - 1)
 		if not big_one and not W.market.is_empty() and ppm >= 0.15: lab.call(W.market["name"], W.market["x"], W.market["z"], 14)
 	else:
 		for s in W.settle: lab.call(s["name"], s["x"], float(s["z"]) - 6 / maxf(ppm, 0.01), 13)
 
-## الدرب على الخريطة: القدامك دهبي، والورا باهت
+## الدرب على الخريطة: القدامك أصفر، والورا باهت
 func _draw_route() -> void:
 	if not guide.has_dest or guide.route.size() < 2: return
 	var sz := map_route.size
@@ -977,7 +980,7 @@ func _draw_route() -> void:
 	if done.size() > 1: map_route.draw_polyline(done, Color("a08a62"), w * 0.6)
 	if todo.size() > 1:
 		map_route.draw_polyline(todo, UiKit.INK, w + 4.0)
-		map_route.draw_polyline(todo, Color("ffb52e") if guide.state == NavGuide.OK else Color("ff8a4a"), w)
+		map_route.draw_polyline(todo, Color("ffd21a") if guide.state == NavGuide.OK else Color("ff8a4a"), w)
 
 func _draw_map_arrow() -> void:
 	if map_mode == 1:                      # زي «موقعك» في الدليل

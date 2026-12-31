@@ -15,6 +15,7 @@ static func build(D: DistrictBuilder, r: Dictionary, L: Dictionary, col_on: bool
 		"shops": _shops(D, L, r["w"], r["part"] == "market_crops", col_on)
 		"meat", "veg": _stalls(D, L, r["w"], r["kind"], col_on)
 		"grain": _grain(D, L, r["w"], col_on)
+		_: MarketBlocks.build(D, L, r, col_on)
 	D.R.state = keep[0]; D.P.state = keep[1]
 
 ## دكاكين ضهر لضهر بمظلات زنك من الجهتين (نفس كتلة السوق القديم)

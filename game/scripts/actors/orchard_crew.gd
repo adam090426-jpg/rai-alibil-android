@@ -52,6 +52,7 @@ class Crew:
 
 var main: Node
 var crews: Array[Crew] = []
+var guests: Array[Crew] = []             # عتّالة المخزن (store_haul.gd): شيّالين بس، وما بيخصّو _plan
 var _mm := {}
 var _t := 0.0
 var _last := Vector2.INF
@@ -346,9 +347,9 @@ func tick(dt: float) -> void:
 	if main == null or not main.warmed or main.world.orchard == null: return
 	_t -= dt
 	if _t <= 0.0: _t = 0.5; _plan()      # _plan ممكن يقصّر _t
-	if crews.is_empty() and not _dirty: return
+	if crews.is_empty() and guests.is_empty() and not _dirty: return
 	var pl := Vector2(main.player.pos.x, main.player.pos.z)
-	for w in crews:
+	for w: Crew in crews + guests:
 		for n in w.hands:
 			if n.key == "porter": _step_porter(w, n, dt, pl)
 			else: _step(n, dt, pl)
@@ -465,6 +466,7 @@ func _step_porter(w: Crew, n: Hand, dt: float, pl: Vector2) -> void:
 
 ## اللاعب ما بيدخل في زول ولا في الكوم (Walkers.push بينادي)
 func push(p: Vector3, r: float) -> Vector3:
+	for w in guests: for n in w.hands: p = _out(p, n.p, r + 0.24)
 	for w in crews:
 		if absf(p.x - w.c.x) > 22.0 or absf(p.z - w.c.y) > 22.0: continue
 		if w.state != WATCH: p = _out(_out(p, w.c, r + 0.75), w.stack, r + 0.45)
@@ -486,7 +488,7 @@ func _draw_all() -> void:
 
 func _draw_moving(key: String) -> void:
 	var i := 0
-	for w in crews:
+	for w: Crew in crews + guests:
 		for n in w.hands:
 			if n.key != key or i >= WOMEN: continue
 			var c := cos(n.h) * n.size

@@ -17,6 +17,7 @@ var main: Node
 var graph: RoadGraph
 var buses: BusLine                     # باصات الموقف، بتطلع برّه الخريطة وبترجع
 var haul: MangoHaul                    # شحن المانجو في الموسم
+var convoy: StoreHaul                  # عربات مندوب التاجر للمخازن (core/stores.gd)
 var walkers: Walkers                   # الناس الماشين: العربات بتعمل حسابهم
 var bikes: Array[TrafficBike] = []
 var amb: TrafficCar                    # الإسعاف (واحدة بس)
@@ -142,7 +143,7 @@ static func truck_time(h: float, rain: float) -> float:
 
 ## المطلوب هسه من كل نوع
 func wanted() -> Dictionary:
-	var room := int(DebugShot.args.get("traffic", roundi(MAX[Quality.tier] * GraphicsSettings.crowd_k()))) - (1 if amb else 0) - (buses.moving() if buses else 0)
+	var room := int(DebugShot.args.get("traffic", roundi(MAX[Quality.tier] * GraphicsSettings.crowd_k()))) - (1 if amb else 0) - (buses.moving() if buses else 0) - (convoy.count() if convoy else 0)
 	var n := mini(room, ceili((_ring.size() + _close.size()) / NODES_FOR_ONE * GraphicsSettings.crowd_k() - 0.15))
 	var h: float = WorldClock.hour
 	var rain: float = WorldClock.rain
@@ -158,7 +159,7 @@ func wanted() -> Dictionary:
 ## كم واحد موجود من كل نوع
 func _have() -> Dictionary:
 	var all := {}
-	for b in bikes: if b != amb and b.cls != "bus": all[b.cls] = all.get(b.cls, 0) + 1
+	for b in bikes: if b != amb and not b.cls in ["bus", "convoy"]: all[b.cls] = all.get(b.cls, 0) + 1
 	return all
 
 func reach() -> float: return 190.0
@@ -549,7 +550,7 @@ func _manage(c: Vector2, dt: float) -> void:
 	var extra := _have()
 	for k: String in extra: extra[k] -= want.get(k, 0)
 	for b: TrafficBike in bikes.duplicate():
-		if b == amb or b.cls == "bus": continue
+		if b == amb or b.cls in ["bus", "convoy"]: continue
 		var d := b.flat().distance_to(c)
 		if d > Quality.fog_end() or (d > reach() + 40.0 and not seen(b.position)): _drop(b); continue
 		if extra[b.cls] > 0: b.leaving = true
@@ -560,6 +561,7 @@ func _manage(c: Vector2, dt: float) -> void:
 		b.unseen = 0.0 if d < 40.0 or seen(b.position) else b.unseen + dt
 		if b.unseen > (6.0 if gone else 1.5): _drop(b)
 	if buses: buses.manage(c, dt, _first)
+	if convoy: convoy.manage(c)
 	if _first:
 		_first = false                          # البداية ورا التحميل: كلهم مرة واحدة
 		for k: String in want:
@@ -760,7 +762,7 @@ func _look(b: TrafficBike, things: Array) -> void:
 	if aside and absf(goal) < 0.01:
 		goal = maxf(0.0, b.half_here() - b.wide - 0.13 - lane)
 		b.cap = minf(b.cap, 2.5)
-	if b.left() < 26.0 and b.stop_at == INF and not b.cls in ["ambulance", "bus"]: meet = maxf(meet, edge)      # آخر مشوارو: يقيف على الجنب، ما في نص الشارع
+	if b.left() < 26.0 and b.stop_at == INF and not b.cls in ["ambulance", "bus", "convoy"]: meet = maxf(meet, edge)      # آخر مشوارو: يقيف على الجنب، ما في نص الشارع
 	if meet > 0.0 and goal > -0.05: goal = maxf(goal, meet)
 	# عمود أو شجرة في طرف الشارع
 	if absf(goal) < 0.01:

@@ -544,6 +544,26 @@ static func shop_pair() -> ArrayMesh:
 			k.verts.append(v); k.cols.append(w)
 	return k.commit()
 
+## أقمشة وهدوم معلّقة فوق قدام المحل (العارضة على 2.95 م، وأوطى حتة على 1.95: ما بتلمس راس زول)
+static func drape() -> ArrayMesh:
+	var k := MeshKit.new(49)
+	var cols := ["b0453a", "e8d9a8", "3f6f9a", "d59a2e", "8a4a7a", "3f8a66", "e6e0d2", "c46a86", "2f4f7a"]
+	_panel(k, 0, 2.93, 0.0, 3.5, 0.045, c("5b4630"))
+	for i in 8:
+		var x := -1.54 + i * 0.44
+		var h := 0.62 + 0.36 * absf(sin(i * 2.1))
+		_q(k, Vector3(x - 0.19, 2.95 - h, 0.05), Vector3(x - 0.17, 2.95, 0.0), Vector3(x + 0.17, 2.95, 0.0), Vector3(x + 0.19, 2.95 - h, -0.03), c(cols[(i * 4) % 9]))
+	return k.commit()
+
+## أواني وبلاستيك مرصوصة: حلل ألمونيوم فوق بعض، وجرادل وصحون
+static func pots() -> ArrayMesh:
+	var k := MeshKit.new(50)
+	var tin := c("b9bfc2")
+	for i in 3: k.cyl(0.27 - i * 0.05, 0.25 - i * 0.05, 0.22, 7, tin.darkened(0.06 * i), MeshKit.T(Vector3(-0.42, 0.11 + i * 0.23, 0.0)), 0.0, true)
+	for i in 3: k.cyl(0.2, 0.15, 0.2, 7, c(["3a7fb0", "c23b2a", "3f9a5a"][i]), MeshKit.T(Vector3(0.08, 0.1 + i * 0.19, -0.05)), 0.0, true)
+	for i in 2: k.cyl(0.21, 0.13, 0.12, 7, c(["e0b030", "d8d4c8"][i]), MeshKit.T(Vector3(0.5, 0.06 + i * 0.12, 0.08)), 0.0, true)
+	return k.commit()
+
 ## كشك زنك مدهون 2.2 × 2 م، شباكو +z ومظلة قدامو
 static func kiosk() -> ArrayMesh:
 	var k := MeshKit.new(39)

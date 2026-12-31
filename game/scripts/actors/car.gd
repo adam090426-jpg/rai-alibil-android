@@ -134,13 +134,15 @@ func _tyres() -> Array[Vector3]:
 func set_cargo(what: String) -> void:
 	if what == _cargo_kind: return
 	var crew := what.begins_with("riders")
-	super(what if not what in ["kids", "patient"] and not crew else "")
+	var hands := what.begins_with("hands")
+	super(what if not what in ["kids", "patient"] and not crew and not hands else "")
 	_cargo_kind = what
 	var bed := kind == "buffalo"
 	if what in ["kids", "patient"]:
 		var at: Array = [Vector3(-0.42, 0.80, -1.15), Vector3(0.42, 0.80, -1.35), Vector3(-0.40, 0.80, -2.0)] if bed else [Vector3(-0.36, 0.78, -0.12), Vector3(0.34, 0.78, -1.0), Vector3(-0.36, 0.78, -1.0)]
 		_cargo = Loads.riders(what, at if what == "kids" else at.slice(0, 2))
 		add_child(_cargo)
+	elif hands: _workers(int(what.trim_prefix("hands")))
 	elif crew:                               # المقعد القدامي بيفضل لبشير
 		var seats: Array = [Vector3(-0.42, 0.80, -1.15), Vector3(0.42, 0.80, -1.30), Vector3(0.40, 0.80, -2.0), Vector3(-0.42, 0.80, -1.95)] if bed else [Vector3(-0.46, 0.78, -1.0), Vector3(0.46, 0.78, -1.0), Vector3(0.0, 0.78, -1.06)]
 		var n := mini(int(what.right(1)), seats.size())
@@ -152,6 +154,22 @@ func set_cargo(what: String) -> void:
 	elif what == "mango":
 		_cargo.position = Vector3(0, 0.86, -1.72); _cargo.scale = Vector3.ONE
 	if _cargo: _cargo.visible = true
+
+## عمال الجنينة في البوفالة (كلام آدم: 10 في الضهرية و2 قدام جنب السواق). مقعد بشير آخر واحد بيتملي
+const BED_MEN := 10
+const CAB_MEN := 2
+func _workers(n: int) -> void:
+	var keys := []; var at := []
+	for i in mini(n, BED_MEN + CAB_MEN):
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var p := Vector3(side * 0.56, 0.80, -0.98 - 0.41 * (i / 2)); var ry := -side * PI * 0.5
+		if i >= 8: p = Vector3(side * 0.02, 0.80, -1.22 if i == 8 else -2.12); ry = 0.12 * side
+		if i >= BED_MEN: p = Vector3(0.0 if i == BED_MEN else -0.42, 0.88, -0.16); ry = 0.0
+		keys.append("shirtSit" if i % 3 != 1 else "manSit")
+		at.append(Transform3D(Basis(Vector3.UP, ry + 0.12 * sin(i * 2.3)).scaled(Vector3.ONE * (0.84 if i < BED_MEN else 0.78)), p))
+	_cargo = Loads.crew(keys, at)
+	for m: MultiMeshInstance3D in _cargo.get_children(): m.layers = Cockpit.OWN          # المرايات بتوري الشارع وراهم
+	add_child(_cargo)
 
 func apply_quality() -> void:
 	var ends := [24.0 if Quality.tier <= Quality.MEDIUM else 40.0, 75.0, Quality.fog_end()]

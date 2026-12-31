@@ -234,18 +234,26 @@ func jobs_now() -> Array:
 		var e := er.d()
 		var st: Dictionary = er.step()
 		var o := {"ic": "sack", "a": "%s: %s" % [st["act"], st["to"]], "bad": er.late(), "go_t": "ورّيني الدرب", "go": func() -> void: er.guide_me(); close(),
-			"no_t": {"fare": "نزّلهم هنا", "mango": "رجّع الكراتين", "lorry": "خلّيت اللوري"}.get(e["id"], "خلّيت الشغلة"), "no": func() -> void: er.cancel(); refresh()}
+			"no_t": {"fare": "نزّلهم هنا", "mango": "رجّع الكراتين", "stock": "رجّع الكراتين", "lorry": "خلّيت اللوري"}.get(e["id"], "خلّيت الشغلة"), "no": func() -> void: er.cancel(); refresh()}
 		var pay := "الأجر %s جنيه" % UiKit.num(e["pay"])
 		var left: String = far.call(Vector2(st["x"], st["z"]))
 		var tt := er.time_text()
 		if er.is_fare(): o["ic"] = "car"; o["a"] = "%s إلى %s" % [Fares.who(e["n"]), st["to"]]; o["b"] = "%s • %s لما ينزلو" % [left, pay]
-		elif Errands.SPECIAL.has(e["id"]): o["ic"] = "mango"; o["b"] = "%s • %s • %s" % [left, "%s في البوفالة" % Groves.cartons(e["n"]) if e["id"] == "mango" else "لوري %s" % MangoRun.whose(e["who"]), pay]
+		elif Errands.SPECIAL.has(e["id"]): o["ic"] = "mango"; o["b"] = "%s • %s • %s" % [left, "لوري %s" % MangoRun.whose(e["who"]) if e["id"] == "lorry" else "%s في البوفالة" % Groves.cartons(e["n"]), "بتتخزّن عندك" if e["id"] == "stock" else pay]
 		else: o["b"] = "%s • خطوة %d من %d • %s%s" % [Errands.DEFS[e["id"]]["name"], e["i"] + 1, e["steps"].size(), pay, " • " + tt if tt != "" else ""]
 		out.append(o)
 	elif not life.job().is_empty():
 		var j := life.job()
 		out.append({"ic": "sack", "a": "وصّل %s إلى %s" % [j["what"], j["to"]], "b": "%s • الأجر %s جنيه لما تسلّمها" % [far.call(Vector2(j["x"], j["z"])), UiKit.num(j["pay"])], "bad": false,
 			"go_t": "ورّيني الدرب", "go": func() -> void: life.guide_me(); close(), "no_t": "رجّع الأمانة", "no": func() -> void: life.cancel(); refresh(); _say("رجّعت الأمانة", true)})
+	var deal := Stores.deal()
+	if not deal.is_empty():                       # مندوب التاجر (core/stores.gd)
+		var tx := life.stores.text()
+		var on_way := life.stores.goal().is_empty()
+		out.append({"ic": "box", "a": tx[0], "b": tx[1], "bad": false, "go_t": "ورّيني المخزن" if on_way else "ورّيني الدرب", "go": _to_store.bind(deal["store"]) if on_way else func() -> void: life.stores.guide_me(); close(),
+			"no_t": "خلّيت البيعة", "no": func() -> void:
+				if Stores.deal().get("leg") == Stores.LOADING: _say("العربات بتتشحن خلاص"); return
+				life.stores.cancel(); refresh(); _say("خلّيت البيعة. كراتينك في المخزن", true)})
 	var se := life.search
 	if se.active():
 		var s := se.d()
@@ -274,7 +282,20 @@ func owned_rows() -> Array:
 		var c := life.groves.book(id)
 		var land := Groves.kind(id) == "land"
 		out.append(["mango", Groves.title(id), ("الأرض حقك • " if land else "المحصول حقك • ") + ("جاهزة: %s" % Groves.cartons(c["stock"]) if c["stock"] > 0 else ("العمال شغالين" if c["busy"] else when_ripe())), "افتح", _look_at.bind(id), "grove"])
+	for id: String in Stores.mine(): out.append(["box", Stores.of(id)["name"], store_line(id), "افتح", _look_store.bind(id), "store"])
 	return out
+
+func store_line(id: String) -> String:
+	var g: Dictionary = Stores.mine()[id]
+	return ("حقك • " if g["kind"] == "own" else "مؤجّر، باقي %s • " % days(Stores.days_left(id))) + ("فيهو %s" % Groves.cartons(g["n"]) if g["n"] > 0 else "فاضي")
+static func days(d: float) -> String: return "أقل من يوم" if d < 1.0 else HerdBook.count(ceili(d - 0.05), "يوم", "يومين", "أيام", "يوم")
+
+## المعروضة، الأقرب أول
+func store_sale_rows(n: int) -> Array:
+	var l := Stores.list().filter(func(f: Dictionary) -> bool: return not Stores.owned(f["id"]))
+	var p := life._here()
+	l.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return Stores.gate(a).distance_to(p) < Stores.gate(b).distance_to(p))
+	return l.slice(0, n).map(func(f: Dictionary) -> Array: return ["box", f["name"], "%s • بيشيل %s كرتونة • بعيد %s" % [Stores.SIZES[f["size"]]["what"], UiKit.num(Stores.cap(f["id"])), UiKit.dist(Stores.gate(f).distance_to(p))], "%s أو %s في اليوم" % [UiKit.num(Stores.SIZES[f["size"]]["buy"]), Stores.SIZES[f["size"]]["day"]], _to_store.bind(f["id"]), "store"])
 
 ## المعروض للبيع. البوفالة من الدكان بس
 func sale_rows() -> Array:
@@ -301,6 +322,8 @@ func _to_car(c: Motorbike) -> void:
 	hud.guide.set_dest(Vector2(c.position.x, c.position.z), c.label, true); close()
 func _to_grove(id: String) -> void:
 	hud.guide.set_dest(Groves.board_at(id), Groves.title(id) if Groves.owned(id) else str(Groves.plot(id)["name"])); close()
+func _look_store(id: String) -> void: _seen = id; page = 5; _sure = -1; _say(""); refresh()
+func _to_store(id: String) -> void: hud.guide.set_dest(Stores.gate(Stores.of(id)), Stores.of(id)["name"]); close()
 func _to_shade() -> void: hud.guide.set_dest(MangoTrade.SHADE, MangoTrade.SHADE_NAME); close()
 func _buy_buffalo() -> void:
 	var why := life.homes.buy_buffalo()
@@ -341,9 +364,93 @@ func grove_rows(id: String, inside: bool) -> Array:
 	if inside and c["stock"] > 0:                # للسمسار كلها، أو يشحن براهو
 		var bed: Array = gr.run.load_sum(id)
 		out.append(["sack", "اشحن السوق براك: %s" % Groves.cartons(bed[0]), "", "%s جنيه" % UiKit.num(bed[1]), _load_up.bind(id), true])
+	if c["stock"] > 0 and not Stores.hauling_any(id): out.append(["box", "انقلها لمخزنك" if not Stores.mine().is_empty() else "ما داير تبيع هسه؟ أجّر مخزن", "", "شوف", _pick_store.bind(true), true])
+	elif Stores.hauling_any(id): out.append(["car", "دفار الترحيل للمخزن في الدرب", "", "", refresh, false])
 	out.append(["mango", "بيع للسمسار: %s" % Groves.cartons(c["stock"]) if c["stock"] > 0 else "السمسار: ما في كراتين جاهزة", "", "%s جنيه" % UiKit.num(gr.value(id)) if c["stock"] > 0 else "", _sell_mango.bind(id), c["stock"] > 0])
 	if g["kind"] == "land": out.append(["coin", "متأكد؟ اضغط تاني عشان تبيع الأرض" if _sure == 1 else "بيع الأرض للسمسار", "", "%s جنيه" % UiKit.num(gr.trade.land_broker(id)), _sell_land.bind(id, true), true])
 	return out
+
+# ------------------------------------------------------------------ المخزن
+var _moving := false                     # صفحة الجنينة بتوري: لأي مخزن؟
+func _pick_store(on: bool) -> void: _moving = on; _say(""); refresh()
+
+## من الجنينة: لأي مخزن، وبشنو
+func move_rows(gid: String, inside: bool) -> Array:
+	var out := []
+	for sid: String in Stores.mine():
+		var q := life.stores.hire_sum(gid, sid)
+		var nm: String = Stores.of(sid)["name"]
+		if q[0] <= 0: out.append(["box", "%s مليان" % nm, "", "", refresh, false]); continue
+		out.append(["car", "%s: دفار بالأجرة" % nm, "بيشيل %s وبيوصّلها براهو" % Groves.cartons(q[0]), "%s جنيه" % UiKit.num(q[1]), _hire_haul.bind(gid, sid), true])
+		if inside: out.append(["box", "%s: في بوفالتك" % nm, "%s في المشوار، من غير أجرة" % Groves.cartons(mini(MangoRun.BED, q[0])), "اشحن", _haul_self.bind(gid, sid), true])
+	return out if not out.is_empty() else store_sale_rows(3).map(func(e: Array) -> Array: return e.slice(0, 5) + [true])
+
+func _hire_haul(gid: String, sid: String) -> void:
+	var why := life.stores.hire(gid, sid)
+	_moving = false
+	refresh()
+	_say(why if why != "" else "الدفار جاي الجنينة، وبيوصّل الكراتين المخزن", why == "")
+func _haul_self(gid: String, sid: String) -> void:
+	var why := life.stores.load_up(gid, sid)
+	if why == "": _moving = false; close()
+	else: _say(why)
+
+func store_head(id: String) -> Array:
+	var f := Stores.of(id)
+	if not Stores.owned(id): return ["%s • بيشيل %s كرتونة" % [Stores.SIZES[f["size"]]["what"], UiKit.num(Stores.cap(id))], "خزّن فيهو مانجوك وبيعها لما السعر يعجبك"]
+	var g: Dictionary = Stores.mine()[id]
+	var on_way := life.stores.coming(id)
+	return [("المخزن حقك" if g["kind"] == "own" else "مؤجّر، باقي %s" % days(Stores.days_left(id))) + " • %s من %s كرتونة" % [UiKit.num(g["n"]), UiKit.num(Stores.cap(id))],
+		("المانجو %s" % Stores.look_of(id) if g["n"] > 0 else "فاضي. انقل ليهو من صفحة جنينتك") + (" • جاية %s" % Groves.cartons(on_way) if on_way > 0 else "")]
+
+## [أيقونة، عنوان، تحتو، الجنبو، فعل، بينضغط]. inside = واقف في المخزن
+func store_rows(id: String, inside: bool) -> Array:
+	var st := life.stores
+	var out := []
+	var z := Stores.size_of(id)
+	if not Stores.owned(id):
+		out.append(["coin", "اشتريهو، بيبقى حقك", "", "%s جنيه" % UiKit.num(z["buy"]), _store_do.bind("buy", id, 0), true])
+		for n: int in Stores.RENT: out.append(["clock", "أجّرو %s" % ("سنة كاملة (12 يوم)" if n == 12 else days(n)), "", "%s جنيه" % UiKit.num(Stores.rent_price(id, n)), _store_do.bind("rent", id, n), true])
+		return out
+	var g: Dictionary = Stores.mine()[id]
+	var d := Stores.deal()
+	var o: Dictionary = Stores.st()["offer"]
+	var n := Stores.stock(id)
+	if d.get("store", "") == id:
+		var tx := st.text()
+		out.append(["call", tx[0], tx[1], "" if st.goal().is_empty() else "ورّيني", func() -> void: st.guide_me(); close(), not st.goal().is_empty()])
+	elif o.get("store", "") == id: out.append(["call", "تاجر من %s مستني ردك" % Stores.city(o), "", "ردّ", _answer.bind(id), true])
+	else: out.append(["call", "التجار بيتصلو لما يكون عندك 40 كرتونة وفوق" if n < 40 else "التجار عرفو بكراتينك. بيتصلو قريب", "", "", refresh, false])
+	if n > 0:
+		if inside:
+			var q := st.bed_sum(id)
+			out.append(["sack", "اشحن السوق براك: %s" % Groves.cartons(q[0]), "", "%s جنيه" % UiKit.num(q[1]), _store_do.bind("market", id, 0), true])
+		out.append(["mango", "بيع للسمسار: %s" % Groves.cartons(n), "", "%s جنيه" % UiKit.num(int(n * Stores.broker_price(id))), _store_do.bind("sell", id, 0), true])
+	if g["kind"] == "rent":
+		out.append(["clock", "زيد الإيجار 3 أيام", "", "%s جنيه" % UiKit.num(Stores.rent_price(id, 3)), _store_do.bind("rent", id, 3), true])
+		if inside: out.append(["coin", "اشتريهو، بيبقى حقك", "", "%s جنيه" % UiKit.num(z["buy"]), _store_do.bind("buy", id, 0), true])
+	if g["n"] <= 0: out.append(["x", ("متأكد؟ اضغط تاني" if _sure == 1 else ("بيع المخزن" if g["kind"] == "own" else "سلّم المخزن لصاحبو")), "", "%s جنيه" % UiKit.num(st.resale(id)) if g["kind"] == "own" else "", _store_do.bind("leave", id, 0), true])
+	return out
+
+func _store_do(what: String, id: String, n: int) -> void:
+	var st := life.stores
+	if what == "leave" and _sure != 1: _sure = 1; refresh(); return
+	_sure = -1
+	var had := Stores.owned(id)
+	var why := ""
+	match what:
+		"buy": why = st.buy(id)
+		"rent": why = st.rent(id, n)
+		"sell": why = st.sell(id)
+		"leave": why = st.leave(id)
+		"market":
+			why = st.to_market(id)
+			if why == "": close(); return
+	if why == "" and station.get("kind") == "store": station["own"] = Stores.owned(id)
+	if what == "leave" and why == "": _left_store()
+	refresh()
+	_say(why if why != "" else {"buy": "مبروك المخزن!", "rent": "زدت الإيجار" if had else "اتفقتو. المخزن معاك", "sell": "السمسار شال الكراتين", "leave": "المخزن رجع لصاحبو" if what == "leave" else ""}[what], why == "")
+func _left_store() -> void: if page == 5: page = 0
 
 func _answer(id: String) -> void: hud.open_call(id)
 

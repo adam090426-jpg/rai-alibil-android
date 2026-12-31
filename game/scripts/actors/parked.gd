@@ -164,7 +164,7 @@ func _shop_spots(k: Vector2i) -> Array:
 	var out: Array = []
 	for e: Walkers.End in Walkers.shops.get(k, []):
 		var sd := People.seed_of(e.p.x, e.p.y)
-		if fposmod(sd * 17.3, 1.0) > 0.45: continue
+		if fposmod(sd * 17.3, 1.0) > 0.45 or MarketHall.inside(e.p): continue
 		var r := Vector2(-e.out.y, e.out.x)
 		for m: float in [2.0, -2.0, 2.8, -2.8]:
 			var p := e.p + r * m - e.out * 0.35

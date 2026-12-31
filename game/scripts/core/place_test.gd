@@ -18,6 +18,12 @@ func out(r: Dictionary, d: float) -> Vector2:
 	var a := float(r["ry"])
 	return Vector2(r["x"], r["z"]) + Vector2(sin(a), cos(a)) * (float(r["d"]) * 0.5 + d)
 
+## نقطة غرب السوق بُعدها d من طرفو كلو (القديم والمسقوف والمربوعات). الشرق فيهو المواقف وناسها
+func clear_of_market(m: Dictionary, d: float) -> Vector2:
+	var k := d
+	while s._off(out(m, -k), s._markets) < d: k += 2.0
+	return out(m, -k)
+
 ## فيديو بالصوت: godot --path game --write-movie x.avi --fixed-fps 24 res://scripts/core/place_test.tscn -- --placetest --film
 func film(m: Dictionary, mid: Vector2) -> void:
 	hour(10.0)
@@ -61,10 +67,10 @@ func _ready() -> void:
 	var up := true
 	var log_ := []
 	for d: float in [150.0, 100.0, 50.0, 20.0, 0.0]:
-		at(out(m, d)); sim(3.0)
+		at(clear_of_market(m, d)); sim(3.0)              # سوق الصاغة لاصق من الشرق: نقرّب من جهة ما فيها سوق تاني
 		up = up and db("market_crowd") > was; was = db("market_crowd"); log_.append("%d m: %.0f" % [d, was])
 	ok("the crowd grows as you come closer", up, "  ".join(log_))
-	at(out(m, 100.0)); sim(4.0); ok("words are only heard near", db("market_talk") < -70.0 and db("market_crowd") > -40.0)
+	at(clear_of_market(m, 100.0)); sim(4.0); ok("words are only heard near", db("market_talk") < -70.0 and db("market_crowd") > -40.0, "talk %.0f crowd %.0f, %.0f m from the market, %.0f m from a station" % [db("market_talk"), db("market_crowd"), s._off(clear_of_market(m, 100.0), s._markets), s._off(clear_of_market(m, 100.0), s._yards)])
 	at(mid); sim(4.0)
 	ok("in the middle both layers are full", db("market_talk") > -12.0 and db("market_crowd") > -14.0, "talk %.1f crowd %.1f" % [db("market_talk"), db("market_crowd")])
 	var morning := db("market_crowd")

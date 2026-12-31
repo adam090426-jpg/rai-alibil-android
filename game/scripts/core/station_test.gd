@@ -168,7 +168,7 @@ func _buses() -> void:
 func _watch(what: String, h: float) -> void:
 	var tr: Traffic = main.traffic; var wk: Walkers = main.walkers; var B := tr.buses
 	hour(h - 0.84, 6); to(at(Stations.yard("bus"), 0, 0)); tr.clear(); wk.clear(); B.off = 0; B.on = 0
-	var t := 0.0; var jump := 0.0; var touch := 0; var near := 1e9; var seen := {}; var most := 0; var got := 0; var last := {}; var done := false; var far := 0.0; var walked := 0; var mv := 0
+	var t := 0.0; var jump := 0.0; var touch := 0; var near := 1e9; var seen := {}; var most := 0; var got := 0; var last := {}; var done := false; var far := 0.0; var walked := 0; var mv := 0; var who := {}
 	while t < 240.0 and not done:
 		t += DT; WorldClock.t += DT / 60.0 * WorldClock.rate(WorldClock.hour); WorldClock.refresh(); life._last = WorldClock.t
 		tr.tick(DT); wk.tick(DT)
@@ -180,7 +180,7 @@ func _watch(what: String, h: float) -> void:
 			last[id] = r.b.flat()
 			seen[r.b.state] = true
 			near = minf(near, TrafficBike.apart(r.b.flat(), r.b.forward(), r.b.half_len, r.b.wide, TrafficBike.man[0], r.b.forward(), 0.35, 0.35))
-			for o in tr.bikes: if o != r.b and TrafficBike.apart(r.b.flat(), r.b.forward(), r.b.half_len, r.b.wide, o.flat(), o.forward(), o.half_len, o.wide) < 0.0: touch += 1
+			for o in tr.bikes: if o != r.b and TrafficBike.apart(r.b.flat(), r.b.forward(), r.b.half_len, r.b.wide, o.flat(), o.forward(), o.half_len, o.wide) < 0.0: touch += 1; who["%s %s+%s %s half %.1f thru %.0f/%.0f wedged %.0f/%.0f jam %s/%s side %.1f/%.1f" % [r.b.flat().round(), r.b.state, o.kind, o.flat().round(), r.b.half_here(), r.b.thru, o.thru, r.b.wedged, o.wedged, r.b.jam.kind if is_instance_valid(r.b.jam) else "-", o.jam.kind if is_instance_valid(o.jam) else "-", r.b.side, o.side]] = true
 			if what == "out" and r.b.state == "out" and r.i < 9: far = maxf(far, r.b.s)
 		if int(t / DT) % 60 == 0: await get_tree().process_frame
 		if what == "out": done = far > 90.0
@@ -188,4 +188,4 @@ func _watch(what: String, h: float) -> void:
 	var n := "%s %.1f" % [what, h]
 	if what == "out": ok(n + ": the bus leaves for the road", far > 90.0 and B.on > 0, "%.0f s, %.0f m, called %d, most walking %d" % [t, far, B.on, walked])
 	else: ok(n + ": the bus comes back and people get off", seen.has("in") and B.off > 0 and walked > 0, "%.0f s, off %d, most walking %d" % [t, B.off, walked])
-	ok(n + ": no jumps, no touching, never on the player", jump < 2.8 and touch == 0 and near > 0.0, "jump %.2f m, touch %d, nearest %.1f m, buses %d (%d moving)" % [jump, touch, near, most, mv])
+	ok(n + ": no jumps, no touching, never on the player", jump < 2.8 and touch == 0 and near > 0.0, "jump %.2f m, touch %d, nearest %.1f m, buses %d (%d moving) %s" % [jump, touch, near, most, mv, " ".join(who.keys().slice(0, 3))])

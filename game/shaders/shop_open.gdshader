@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode diffuse_lambert, specular_disabled, cull_disabled;
 global uniform float w_hour;
 global uniform float w_lamps;
+uniform bool closed_door = false;      // خامة الباب المقفول (HallShops): بتبان لما المحل يكون قافل بس
 varying flat vec3 col;
 varying flat float glow;
 
@@ -18,8 +19,8 @@ bool open(float s) {
 void vertex() {
 	float s = fract(dot(MODEL_MATRIX[3].xz, vec2(0.137, 0.219)));
 	col = pow(UV2.y > 0.5 ? COLOR.rgb : vec3(UV, UV2.x), vec3(2.2));
-	glow = UV2.y > 0.5 ? 0.0 : w_lamps;
-	if (!open(s)) VERTEX = vec3(0.0);
+	glow = UV2.y > 0.5 || closed_door ? 0.0 : w_lamps;
+	if (open(s) == closed_door) VERTEX = vec3(0.0);
 }
 
 void fragment() {

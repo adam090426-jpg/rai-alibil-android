@@ -19,6 +19,8 @@ const STYLE := {
 	"police": {"wall": "dfe0d8", "blocks": ["e4e2d6", "d8dcdc"], "shut": "2f4f80", "zinc": "9fa09b", "gate": "2f4f80", "bars": false, "post": "2f4f80", "belt": "4a6a9a"},
 	"prison": {"wall": "b8ab90", "blocks": ["b8ab90", "a89a80"], "shut": "4f5558", "zinc": "9fa09b", "gate": "4f5558", "bars": false, "post": "a0937a", "h": 4.4},
 	"base": {"wall": "b8a878", "blocks": ["c4b484", "b8a878"], "shut": "5f6838", "zinc": "8f927c", "gate": "5f6838", "bars": false, "post": "5f6838", "belt": "7a8050"},
+	"fuel": {"wall": "d8d4c8", "blocks": ["dfe0d8", "d8d4c8"], "shut": "3f7fa8", "zinc": "c9cdca", "gate": "3f7fa8", "bars": false, "post": "3f7fa8"},
+	"store": {"wall": "c8b48c", "blocks": ["cdbb94", "b9a47c", "d8cba4"], "shut": "5a7f9a", "zinc": "a9aeac", "gate": "5a7f9a", "bars": false, "post": "b39a72"},
 	"livestock": {"wall": "b39a72", "blocks": ["a3906c"], "shut": "70777a", "zinc": "9fa09b", "gate": "70777a", "bars": false, "post": "a8916a"},
 }
 
@@ -66,16 +68,17 @@ func build(f: Dictionary, L: Dictionary, col_on: bool, node: Node3D) -> void:
 	_gin = str(f["id"]) == "gin"
 	# نور الحارس على الباب. المستشفى طول الليل (طاقة شمسية)
 	var gl := _w(gx + GATE_W * 0.5 + 0.3, _hd + 0.45)
-	if kind in ["health", "mosque", "public", "hq", "police", "prison", "base"] or _gin:
+	if kind in ["health", "mosque", "public", "hq", "police", "prison", "base", "store"] or _gin:
 		B.district.lamp(gl.x, _y + 2.7, gl.y, _ry, NightLights.HOSPITAL if kind == "health" else (NightLights.MOSQUE if kind == "mosque" else NightLights.GATE), 0.05)
 	for b: Array in _blocks: _block(L, kind, st, b, col_on)
 	match kind:
-		"school": _flag(L, col_on)
+		"school": if str(f["id"]) != "quran_school": _flag(L, col_on)      # الخلوة ما مدرسة حكومية
 		"mosque": _mosque(L, col_on)
 		"market": _small_market(L, col_on)
 		"livestock": _livestock(L, col_on)
 	if str(f["id"]) == "gin": _cotton(L, col_on)
 	life.build(self, f, L, col_on, node)
+	if f.has("lorries"): _lorries(f, col_on, node)
 	_trees(L, kind, col_on)
 
 # ------------------------------------------------------------------ السور
@@ -125,6 +128,10 @@ func _block(L: Dictionary, kind: String, st: Dictionary, b: Array, col_on: bool)
 	var shut := Color(str(st["shut"]))
 	var zc := Color(str(st["zinc"])) * rr(0.94, 1.05)
 	var y := _y - 0.1
+	if kind == "store": StoreBuilder.room(self, L, st, b, col, zc, col_on); return
+	if b.size() > 5 and int(b[5]) == 2:                 # طابقين
+		TwoStorey.draw(B.district, L, p, y, ry, w, d, col, shut, col_on, 2.3 if d >= 7.0 and w >= 12.0 else 0.0, NightLights.HOSPITAL if kind == "health" else NightLights.HOUSE)
+		return
 	if kind == "mosque" and w > 9.0:                    # صالة بسقف مسطح وشبابيك
 		var h := 5.0 if w > 20.0 else 4.2
 		L["wall"].add(p.x, y, p.y, ry, w, h, col, 0, 0, d)
@@ -412,16 +419,31 @@ func _livestock(L: Dictionary, col_on: bool) -> void:
 		var g := _w(p.x, p.y)
 		L["rakuba"].add(g.x, _y, g.y, _ry)
 
+## لواري واقفة في طرف الميدان، قصاد الباب (زي صورة ميدان الحرية): شكل بس، رسمة واحدة لكل نوع
+func _lorries(f: Dictionary, col_on: bool, node: Node3D) -> void:
+	var D: DistrictBuilder = B.district
+	D._frame(_o.x, _o.y, _ry)
+	var n := int(f["lorries"])
+	var list: Array = []
+	for i in n:
+		var x := lerpf(-_hw + 9.0, _hw - 9.0, (i + 0.5) / n) + rr(-0.8, 0.8)
+		if absf(x) < 5.0: continue                          # درب في النص
+		var z := -_hd + 6.5 + rr(-0.6, 0.6)
+		list.append(["lorry" if i % 3 != 1 else "daffar", x, z, rr(-0.06, 0.06)])
+		_busy.append(Vector3(x, z, 4.2))
+	StationYard._park(D, list, node, col_on)
+
 func _trees(L: Dictionary, kind: String, col_on: bool) -> void:
 	var area := _hw * _hd * 4.0
-	var per: float = {"health": 400.0, "school": 420.0, "mosque": 300.0, "public": 330.0, "hq": 420.0, "police": 480.0, "prison": 1500.0, "base": 1100.0}.get(kind, 900.0)
+	var per: float = {"health": 400.0, "school": 420.0, "mosque": 300.0, "public": 330.0, "hq": 420.0, "police": 480.0, "prison": 1500.0, "base": 1100.0, "square": 1300.0, "fuel": 400.0, "store": 1e9}.get(kind, 900.0)
 	var want := clampi(int(area / per), 2, 70)
+	if kind == "store": want = 1                        # الحوش فاضي للعربات
 	for t in want * 8:
 		if want <= 0: break
 		# أغلبها جنب السور
 		var x := rr(-_hw + 2.5, _hw - 2.5)
 		var z := rr(-_hd + 2.5, _hd - 2.5)
-		if R.randf() < 0.65:
+		if R.randf() < 0.65 or kind == "square":            # الميدان مفتوح: شجرو في الأطراف بس
 			if R.randf() < _hd / (_hw + _hd): x = signf(x) * (_hw - rr(2.5, 4.5))
 			else: z = signf(z) * (_hd - rr(2.5, 4.5))
 		if not _free(x, z, 2.2): continue

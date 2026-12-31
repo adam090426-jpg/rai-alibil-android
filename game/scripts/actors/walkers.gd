@@ -244,7 +244,7 @@ func setup(m: Node) -> void:
 		var mk := Area.new(WorldData.market); mk.kind = "market"; areas.append(mk)
 		for p: Dictionary in WorldData.market_parts: areas.append(Area.new(p))      # التوسعة: ممرات بين الصفوف
 	for f: Dictionary in WorldData.facilities:
-		if not f["kind"] in ["school", "public", "mosque", "health", "market", "hq", "police", "prison", "base"]: continue
+		if not f["kind"] in ["school", "public", "mosque", "health", "market", "hq", "police", "prison", "base"] or f["id"] == "quran_school": continue      # الخلوة: حيرانها جوه، ما بزي المدارس
 		var a := Area.new(f)
 		areas.append(a)
 		if f["kind"] != "market" and f.get("wall", true): _facility_ends(a)
@@ -1006,4 +1006,5 @@ func push(p: Vector3, r: float) -> Vector3:
 		if d2 >= m * m: continue
 		var d := maxf(sqrt(d2), 0.01)
 		p.x = w.pos.x + dx / d * m; p.z = w.pos.y + dz / d * m
+	if main and main.get("life"): p = main.life.stores.push(p, r)      # رصّات الكراتين في مخزنك
 	return main.crew.push(p, r) if main and main.get("crew") else p      # وعمال الجناين

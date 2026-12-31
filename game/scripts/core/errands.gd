@@ -39,7 +39,11 @@ const FARE := {"name": "أجرة ركاب", "from": [], "car": true, "steps": [[
 ## المانجو (core/mango_run.gd): بنفس طريقة الركاب. n = كراتين، on = العربية، plot = الجنينة، who = التاجر
 const MANGO := {"name": "مانجو للسوق", "from": [], "car": true, "steps": [["from", "اشحن المانجو", "", "مانجو"], ["to", "بيع المانجو", "بعت المانجو في السوق", ""]]}
 const LORRY := {"name": "سواقة لوري مانجو", "from": [], "car": true, "steps": [["from", "استلم اللوري", "", ""], ["to", "سلّم اللوري", "سلّمت اللوري لصاحبو", ""]]}
-const SPECIAL := {"fare": FARE, "mango": MANGO, "lorry": LORRY}
+## من جنينتك لمخزنك (core/stores.gd): بالبوفالة، ومن غير أجر
+const STOCK := {"name": "مانجو للمخزن", "from": [], "car": true, "steps": [["from", "اشحن المانجو", "", "مانجو"], ["to", "نزّل الكراتين", "الكراتين في المخزن", ""]]}
+## عمال الجنينة معاك في البوفالة (core/mango_trade.gd: ride). n = عددهم، fee = أجرتهم المدفوعة، plot = الجنينة
+const CREW := {"name": "عمال للجنينة", "from": [], "car": true, "steps": [["from", "ركّب العمال", "", "عمال"], ["to", "نزّل العمال", "العمال نزلو وبدو الشغل", ""]]}
+const SPECIAL := {"fare": FARE, "mango": MANGO, "lorry": LORRY, "stock": STOCK, "crew": CREW}
 
 var life: Living
 var _key := ""
@@ -75,6 +79,8 @@ static func fix(v: Variant) -> Dictionary:
 		if not SaveGame._is_num(r.get("n")): return {}
 		out["on"] = "lorry" if r["id"] == "lorry" else "buffalo"; out["i"] = 1
 		out["n"] = int(clampf(float(r["n"]), 1.0, 700.0))
+		if r["id"] == "crew":
+			out["n"] = mini(out["n"], MangoTrade.SEATS); out["fee"] = int(clampf(SaveGame._num(r.get("fee"), 0.0), 0.0, 20000.0)); out["steps"][0]["cargo"] = "عمال %d" % out["n"]
 		out["plot"] = SaveGame._str(r.get("plot")); out["who"] = int(clampf(SaveGame._num(r.get("who"), 0.0), 0.0, MangoTrade.CITIES.size()))
 	return out
 
@@ -184,6 +190,7 @@ func start(id: String, from: Array, to: Array, more: Dictionary) -> void:
 	var a: Array = def(id)["steps"]
 	var e := {"id": id, "i": 1, "by": 0.0, "steps": [_step(a[0], from[0], from[1], from[2], from[3]), _step(a[1], to[0], to[1], to[2], to[3])]}
 	e.merge(more)
+	if id == "crew": e["steps"][0]["cargo"] = "عمال %d" % int(e["n"])
 	life.d()["errand"] = e
 	_key = ""
 	guide_me()
@@ -211,7 +218,7 @@ func block() -> String:
 	var s := step()
 	var pl: Player = life.main.player
 	if def(d()["id"]).has("car") and not (pl.on_moto and pl.veh is Car): return "تعال بالعربية"
-	if d().has("on") and pl.veh.kind != d()["on"]: return "%s في %s" % ["الركاب" if is_fare() else "المانجو", Car.SPECS[d()["on"]]["name"]]
+	if d().has("on") and pl.veh.kind != d()["on"]: return "%s في %s" % ["الركاب" if is_fare() else ("العمال" if d()["id"] == "crew" else "المانجو"), Car.SPECS[d()["on"]]["name"]]
 	if s.has("open") and (WorldClock.hour < s["open"][0] or WorldClock.hour > s["open"][1]): return "قافل هسه. بيفتح %s" % WorldClock.text_at(s["open"][0])
 	return ""
 
@@ -239,15 +246,21 @@ func act() -> void:
 		if fare: life.fares.drop(e["n"])
 		elif e["id"] == "mango": life.groves.run.sold(e, pay)
 		elif e["id"] == "lorry": life.groves.run.arrived()
-		hud._say("%s. استلمت %s جنيه%s" % [s["say"], UiKit.num(pay), "، نص الأجر عشان اتأخرت" if was_late else ""], "good")
+		elif e["id"] == "stock": life.stores.put(s["fid"], e["n"])
+		if e["id"] == "crew":
+			life.fares.drop(mini(e["n"], 4))
+			hud._say(s["say"] if life.groves.trade.landed(e) else "الموسم خلص. العمال رجعو وأخدت قروشك", "good")
+		elif e["id"] == "stock": hud._say("%s: %s" % [s["say"], Groves.cartons(e["n"])], "good")
+		else: hud._say("%s. استلمت %s جنيه%s" % [s["say"], UiKit.num(pay), "، نص الأجر عشان اتأخرت" if was_late else ""], "good")
 	life.gear.tick()
 	life.changed.emit()
 
 func cancel() -> void:
 	var e := d()
 	_end()
-	if e.get("id") == "mango": life.groves.run.give_back(e)
+	if e.get("id") in ["mango", "stock"]: life.groves.run.give_back(e)
 	elif e.get("id") == "lorry": life.groves.run._drop()
+	elif e.get("id") == "crew": life.groves.trade.send_back(e)
 	life.gear.tick(); life.changed.emit()
 
 func _end() -> void:

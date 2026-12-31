@@ -12,11 +12,12 @@ extends RefCounted
 const KEYS := ["wall", "pillar", "fence", "gate", "body", "zinc", "thatch", "tukul", "rakuba", "frontM", "frontS", "post",
 	"neem", "mango", "heglig", "acaciaA", "doumA", "deleib", "zir", "angareb", "bench", "shops", "shopPair", "shopDoor", "shopOpen", "kiosk", "clothes",
 	"goodsA", "goodsB", "meat", "veg", "heap", "sacks", "stallRoof", "stallPosts", "tank", "well", "mosque", "pole",
+	"soukPair", "soukDoor", "souk0", "souk1", "souk2", "souk3", "souk4", "drape", "pots",      # باقي السوق (MarketBlocks)
 	"hall", "gateBars", "window", "flag", "minaret", "dome", "trough", "stick", "bales", "cottonHeap", "yardGoat",
 	"manStand", "manSit", "womanStand", "womanSit", "boyStand", "boySit", "girlStand", "girlSit", "shirtStand", "shirtSit", "capStand", "coatStand"]
-const NO_SHADOW := ["pillar", "gateBars", "window", "flag", "pole", "shopDoor", "shopOpen", "gate", "zir", "angareb", "bench", "stallPosts", "frontM", "frontS", "goodsA", "goodsB", "meat", "veg", "post"]
-const SMALL := ["zir", "angareb", "bench", "goodsA", "goodsB", "meat", "veg", "heap", "yardGoat"]          # تفاصيل ما بتتشاف من بعيد
-const DETAIL := ["shopDoor", "shopOpen", "frontM", "frontS", "post", "gate", "pillar", "gateBars", "window"]    # أبواب وشبابيك وعيدان: أبعد شوية
+const NO_SHADOW := ["pillar", "gateBars", "window", "flag", "pole", "shopDoor", "shopOpen", "gate", "zir", "angareb", "bench", "stallPosts", "frontM", "frontS", "goodsA", "goodsB", "meat", "veg", "post", "soukPair"]
+const SMALL := ["souk0", "souk1", "souk2", "souk3", "souk4", "drape", "pots", "zir", "angareb", "bench", "goodsA", "goodsB", "meat", "veg", "heap", "yardGoat"]          # تفاصيل ما بتتشاف من بعيد
+const DETAIL := ["soukDoor", "shopDoor", "shopOpen", "frontM", "frontS", "post", "gate", "pillar", "gateBars", "window"]    # أبواب وشبابيك وعيدان: أبعد شوية
 const HEAVY := ["neem", "mango", "tukul", "thatch", "fence", "wall"]
 const STALL_COLS := ["8f9aa0", "a8a08c", "c4b088", "7fa3b8", "b8aa8c", "9a8f78", "6f93a8", "e0d6c0", "b0704a"]
 # الألوان من المرجع (2.2 و 2.3 و 2.4)
@@ -125,7 +126,14 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 	for f: Dictionary in fac:
 		facility.build(f, L, col_on, node)
 		facility.sign_board(f, node)
-	for r: Dictionary in rows: MarketRows.build(self, r, L, col_on)
+	for r: Dictionary in rows:
+		if r["kind"] == "hall":
+			await MarketHall.build(self, r, L, col_on, node, sync)
+			_lamps = lamps; t0 = Time.get_ticks_usec()
+		else: MarketRows.build(self, r, L, col_on)
+		if not sync and Time.get_ticks_usec() - t0 > B.budget_us:
+			await B.get_tree().process_frame
+			_lamps = lamps; t0 = Time.get_ticks_usec()
 	for s: Dictionary in yards: StationYard.build(self, s, L, col_on, node)
 	_poles(k, L, col_on)
 	for key: String in L:
@@ -223,6 +231,7 @@ func _plot(j: int, L: Dictionary, col_on: bool, node: Node3D) -> void:
 	if gx < 1e8 and LifeClock.h01(j, 6) < 0.32:
 		var gl := _w(gx + GATE_W * 0.5 + 0.16, hd + 0.3)
 		lamp(gl.x, gh(gl.x, gl.y) + maxf(H, 1.95) + 0.2, gl.y, ry, NightLights.GATE, _lamp_seed)
+	_tall = W.tall_plots.has(j)
 	_rooms(L, hw, hd, zone, wc, col_on)
 	_yard(L, hw, hd, gx, zone, col_on)
 	if not _rm.is_empty(): _family(L, j, hw, hd, gx, col_on)
@@ -296,13 +305,19 @@ func _room_lamp(v: Vector2, y: float, ry: float) -> void:
 	lamp(p.x, y + 2.3, p.y, ry, NightLights.HOUSE, _lamp_seed / NightLights.HOUSE_SHARE)
 	_lamp_seed = 9.0                                   # نور واحد للبيت
 
+var _tall := false                    # حوش فيهو بيت طابقين (sectors.two_storey)
 func _rooms(L: Dictionary, hw: float, hd: float, zone: int, wc: Color, col_on: bool) -> void:
+	var tall := -1
+	if _tall:
+		for i in range(0, _rm.size() - 3, 4):
+			if minf(_rm[i + 2], _rm[i + 3]) >= 4.4 and (tall < 0 or _rm[i + 2] * _rm[i + 3] > _rm[tall + 2] * _rm[tall + 3]): tall = i
 	var yard_zinc := zinc_col()
 	var shut := pick(SHUTTERS)
 	for i in range(0, _rm.size() - 3, 4):
 		var lx := _rm[i]
 		var lz := _rm[i + 1]
 		var q := _facing(i, hw, hd)
+		if i == tall and _rm[i + 2] >= _rm[i + 3] and hd - lz - _rm[i + 3] * 0.5 > 1.8: q = 0      # بيت الطابقين وشو على الشارع
 		var fw := _rm[i + 2] if q % 2 == 0 else _rm[i + 3]      # عرض الوش
 		var fd := _rm[i + 3] if q % 2 == 0 else _rm[i + 2]      # العمق
 		var a := q * PI * 0.5
@@ -317,6 +332,9 @@ func _rooms(L: Dictionary, hw: float, hd: float, zone: int, wc: Color, col_on: b
 		var big := maxf(fw, fd)
 		var small := minf(fw, fd)
 		var roof := R.randf()
+		if i == tall:
+			TwoStorey.draw(self, L, p, y, ry, fw, fd, col.lerp(Color("d2c4a0"), 0.45), shut, col_on)
+			continue
 		var is_straw: bool = roof >= ROOF_SHARE[zone][0] and roof < ROOF_SHARE[zone][1] and big < 6.9 and small > 2.6
 		if is_straw:
 			if big / small < 1.4 and R.randf() < (0.6 if zone == 2 else 0.35):        # قطية

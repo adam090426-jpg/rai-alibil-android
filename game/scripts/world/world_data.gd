@@ -163,6 +163,10 @@ func load_data() -> void:
 		r["h0"] = base_height(r["x"], r["z"])
 		r["c"] = cos(float(r["ry"])); r["s"] = sin(float(r["ry"]))
 	_hash_rects()
+	for fc in facilities:                                    # مؤسسات الأحياء (2026-12-31): على مستوى أرض الحي حوالينها، والجيران ما بيميلوا
+		if not fc["source"] in ["map_seen", "game_design"]: continue
+		var dm := district_mask(fc["x"], fc["z"])
+		fc["h0"] = lerpf(fc["h0"], dm.y, dm.x); fc["soft"] = true
 	_load_plots()
 
 ## المدينة فيها حوالي 100 مربع: بدل ما نلفّ عليهم كلهم لكل نقطة، كل خلية (100 م) عندها قائمة القريبين بس
@@ -281,6 +285,7 @@ static func rect_sd(x: float, z: float, r: Dictionary) -> float:
 	var s := sin(float(r["ry"]))
 	return maxf(absf(dx * c - dz * s) - float(r["w"]) * 0.5, absf(dx * s + dz * c) - float(r["d"]) * 0.5)
 
+var tall_plots := {}                  # رقم الحوش ← فيهو بيت طابقين
 func _load_plots() -> void:
 	var n := 0
 	# infill_plots = البيوت في مكان السوق القديم: بتتحمّل بعد كل الأحياء عشان أرقام (وشكل) الحيشان القديمة ما تتغيّر
@@ -303,6 +308,20 @@ func _load_plots() -> void:
 		for p in l:
 			for k in 6: plots[i * 6 + k] = float(p[k])
 			i += 1
+	# حيشان اتشالت عشان السوق الحقيقي (market.more.cleared): رقمها محفوظ ونوعها −2، وما بتتبني ولا بتبان
+	for cl: Dictionary in market.get("more", {}).get("cleared", []):
+		var first := 0
+		for d in districts:
+			if d["id"] == cl["district"]: break
+			first += d["plots"].size()
+		for e in cl["plots"]: plots[(first + int(e)) * 6 + 5] = -2.0
+	tall_plots.clear()                                       # بيوت طابقين شوية في أطراف السوق
+	for cl: Dictionary in sectors.get("two_storey", {}).get("yards", []):
+		var first := 0
+		for d in districts:
+			if d["id"] == cl["district"]: break
+			first += d["plots"].size()
+		for e in cl["plots"]: tall_plots[first + int(e)] = true
 	if has_m:
 		var m := [market["x"], market["z"], market["w"], market["d"], market["ry"], -1]
 		for k in 6: plots[i * 6 + k] = float(m[k])
@@ -325,6 +344,7 @@ func _load_plots() -> void:
 		if j > n:                                          # دكاكين الموقف على نفس مستوى أرضو
 			var st := station_at(x, z)
 			if not st.is_empty(): plot_h0[j] = lerpf(base_height(st["x"], st["z"]), district_mask(st["x"], st["z"]).y, district_mask(st["x"], st["z"]).x)
+		if plots[j * 6 + 5] < -1.5: continue
 		var rad := Vector2(plots[j * 6 + 2], plots[j * 6 + 3]).length() * 0.5 + 4.0
 		for cj in range(floori((z - rad) / PH), floori((z + rad) / PH) + 1):
 			for ci in range(floori((x - rad) / PH), floori((x + rad) / PH) + 1):
@@ -373,7 +393,7 @@ func in_town(x: float, z: float, pad := 0.0) -> bool:
 
 ## جوه جزو من توسعة السوق؟
 func market_part(x: float, z: float, pad := 0.0) -> bool:
-	if market_parts.is_empty() or absf(x - market["x"]) > 260.0 or absf(z - market["z"]) > 260.0: return false
+	if market_parts.is_empty() or absf(x - market["x"]) > 340.0 or absf(z - market["z"]) > 340.0: return false
 	for p: Dictionary in market_parts: if rect_sd(x, z, p) < pad: return true
 	return false
 
@@ -661,7 +681,8 @@ func height_core(x: float, z: float, rd: float, kd: float) -> float:
 		if pa.x > 0.0: h = lerpf(h, pa.y, pa.x)
 	for f in flats_near(x, z):                   # والمدارس والمستشفى والمرافق برضو، الإستاد أرضه مستوية، وبتنزل بالراحة لحدي الشارع
 		var sd := rect_sd(x, z, f)
-		if sd < 45.0: h = lerpf(h, float(f["h0"]), ss(45.0, 6.0, sd))
+		if f.has("soft"): h = lerpf(h, float(f["h0"]), ss(14.0, 2.0, sd)) if sd < 14.0 else h
+		elif sd < 45.0: h = lerpf(h, float(f["h0"]), ss(45.0, 6.0, sd))
 	for hf in hafirs:
 		var hd := Vector2(x - hf["x"], z - hf["z"]).length()
 		var hr: float = hf["r"]

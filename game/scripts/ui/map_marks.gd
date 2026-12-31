@@ -7,7 +7,7 @@ const OPEN_COL := Color("3f6b2a")
 const WORK_COL := Color("b0761a")
 const ME_COL := Color("b3341d")            # سهمك
 const SALE_COL := Color("6e6558")          # معروض للبيع، لسه ما حقك
-const LEGEND := [["shop", "دكان فاتح", OPEN_COL], ["sack", "شغل وتوصيل", WORK_COL], ["home", "أهلك وبيتك", UiKit.CLAY], ["camel", "بيع وشرا الإبل", Color("7a4a20")], ["moto", "موترك وعربيتك", Color("b3341d")], ["mango", "جناين المانجو", UiKit.LEAF], ["hand", "عمال الجناين", Color("6b4a8a")], ["bus", "المواقف", Color("2e5f8f")]]
+const LEGEND := [["shop", "دكان فاتح", OPEN_COL], ["sack", "شغل وتوصيل", WORK_COL], ["home", "أهلك وبيتك", UiKit.CLAY], ["camel", "بيع وشرا الإبل", Color("7a4a20")], ["moto", "موترك وعربيتك", Color("b3341d")], ["mango", "جناين المانجو", UiKit.LEAF], ["hand", "عمال الجناين", Color("6b4a8a")], ["bus", "المواقف", Color("2e5f8f")], ["box", "المخازن", Color("7a5a2a")]]
 
 var hud: Hud
 var _t := 0.0
@@ -61,8 +61,10 @@ func _paint() -> void:
 		var b := Vector2i((view.end / Walkers.CELL).floor())
 		for x in range(a.x, b.x + 1):
 			for y in range(a.y, b.y + 1):
-				for e: Walkers.End in Walkers.shops.get(Vector2i(x, y), []):
-					var k := Vector2i((e.p * ppm / (small * (2.8 if big else 3.6))).round())
+				var l: Array = Walkers.shops.get(Vector2i(x, y), [])
+				var wide := 2.0 if l.size() > 12 else 1.0      # جوه السوق كل حاجة دكان: علامة هنا وهناك بتكفي
+				for e: Walkers.End in l:
+					var k := Vector2i((e.p * ppm / (small * (2.8 if big else 3.6) * wide)).round())
 					if taken.has(k) or not Living.shop_open(e): continue
 					taken[k] = true
 					put.call(e.p, "shop", OPEN_COL, small)
@@ -77,6 +79,9 @@ func _paint() -> void:
 	for id: String in Groves.market():             # الجناين: زي البيوت
 		if Groves.owned(id): put.call(Groves.board_at(id), "mango", LEGEND[5][2], r)
 		elif big and ppm >= 0.12: put.call(Groves.board_at(id), "mango", SALE_COL, small)
+	for q: Dictionary in Stores.list():             # المخازن: زي الجناين
+		if Stores.owned(q["id"]): put.call(Stores.gate(q), "box", LEGEND[8][2], r)
+		elif big and ppm >= 0.12: put.call(Stores.gate(q), "box", SALE_COL, small)
 	for s: Dictionary in WorldData.stations:
 		if ppm >= 0.12 or s["use"] == "bus": put.call(Vector2(s["x"], s["z"]), "bus", LEGEND[7][2], r if ppm >= 0.12 else small)
 	put.call(MangoTrade.SHADE, "hand", LEGEND[6][2], r if ppm >= 0.12 else small)

@@ -1,23 +1,18 @@
-// أثر خُف الجمل على الأرض (خُفين مدوّرين وضفرين). النور بيمشي لقدام عشان يوريك الاتجاه.
-// INSTANCE_CUSTOM: x = ترتيب الأثر، y = 1 لو ماشي صاح و 0 لو غلط
+// خط الدرب الأصفر على الأرض. الأسهم بتمشي لقدام عشان توريك الاتجاه.
+// UV: x من −1 لـ 1 بالعرض، y = المتر على الدرب. COLOR: r = 1 ماشي صاح و 0 غلط، g = نص العرض، a = بيبهت في الآخر
 shader_type spatial;
 render_mode unshaded, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
-uniform vec3 good : source_color = vec3(1.0, 0.80, 0.30);
-uniform vec3 bad : source_color = vec3(1.0, 0.36, 0.16);
+uniform vec3 good : source_color = vec3(1.0, 0.80, 0.04);
+uniform vec3 bad : source_color = vec3(1.0, 0.33, 0.12);
 global uniform float w_day;
-varying flat vec2 info;
-
-void vertex() { info = INSTANCE_CUSTOM.xy; }
-
-float pad(vec2 p, vec2 c, vec2 r) { return 1.0 - smoothstep(0.82, 1.0, length((p - c) / r)); }
 
 void fragment() {
-	vec2 p = UV * 2.0 - 1.0;
-	float a = max(pad(p, vec2(-0.36, 0.12), vec2(0.36, 0.66)), pad(p, vec2(0.36, 0.12), vec2(0.36, 0.66)));
-	a = max(a, max(pad(p, vec2(-0.30, -0.72), vec2(0.12, 0.2)), pad(p, vec2(0.30, -0.72), vec2(0.12, 0.2))));
-	float wave = fract(TIME * 0.9 - info.x * 0.075);
-	float glow = 0.42 + 0.58 * smoothstep(0.6, 1.0, wave);
-	ALBEDO = mix(bad, good, info.y) * mix(0.55, 1.0, w_day);
-	ALPHA = a * glow * (1.0 - smoothstep(0.6, 1.0, info.x / 22.0)) * smoothstep(1.5, 4.0, length(VERTEX));
+	float x = abs(UV.x);
+	float m = fract((UV.y + x * COLOR.g * 1.1) / 4.0 - TIME * 0.7);          // سهم كل 4 متر
+	float arrow = smoothstep(0.0, 0.05, m) * (1.0 - smoothstep(0.26, 0.32, m)) * (1.0 - smoothstep(0.62, 0.74, x));
+	float edge = smoothstep(0.80, 0.90, x);
+	vec3 c = mix(bad, good, COLOR.r);
+	ALBEDO = mix(mix(c, c * 0.62, edge), mix(c, vec3(1.0), 0.72), arrow) * mix(0.62, 1.0, w_day);
+	ALPHA = mix(0.66, 0.95, max(arrow, edge)) * (1.0 - smoothstep(0.94, 1.0, x)) * COLOR.a * smoothstep(1.2, 3.5, length(VERTEX));
 }

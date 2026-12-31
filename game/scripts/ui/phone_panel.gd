@@ -15,7 +15,7 @@ const APPS := {
 	"gear": ["حاجاتي", "robe", UiKit.LEAF, UiKit.SAND], "job": ["مشواري", "sack", UiKit.DUST, UiKit.INK], "map": ["الخريطة", "map", Color("2f6f9e"), UiKit.SAND],
 	"calls": ["الاتصالات", "call", Color("3f7a34"), UiKit.SAND], "news": ["الرسائل", "talk", Color("22406e"), UiKit.SAND],
 }
-const TITLES := {"grove": "جنينتك", "call": "مكالمة"}
+const TITLES := {"grove": "جنينتك", "store": "مخزنك", "call": "مكالمة"}
 
 var app := ""                            # "" = الشاشة الأولى
 var _seg := 0
@@ -102,7 +102,7 @@ func _cover(on: bool) -> void:
 func go(to: String, seen := "", call := []) -> void:
 	if to == "map": close(); hud.open_map(); return
 	_trail.append([app, pick, _seen, _seg, _call])
-	app = to; pick = -1; _seg = 0; _seen = seen; _call = call
+	app = to; pick = -1; _seg = 0; _seen = seen; _call = call; _moving = false
 	_enter()
 
 func home() -> void:
@@ -111,6 +111,7 @@ func home() -> void:
 
 func back() -> void:
 	if _naming: _name_back(); return
+	if _moving: _moving = false; _enter(); return
 	if _trail.is_empty(): 
 		if app == "": close()
 		else: home()
@@ -130,6 +131,8 @@ func _open_one(uid: int) -> void:
 	pick = uid; _naming = false
 	_enter()
 func _look_at(id: String) -> void: go("grove", id)
+func _look_store(id: String) -> void: go("store", id)
+func _left_store() -> void: back()
 func _sold_land(_id: String) -> void: back()
 
 ## مكالمة: id فاضي = الأولى المستنية
@@ -200,12 +203,13 @@ static func _part(col: Color, top: int, low: int) -> StyleBoxFlat:
 		_parts[k] = s
 	return _parts[k]
 
-func _icon() -> String: return "mango" if app == "grove" else str(APPS[app][1])
+func _icon() -> String: return "mango" if app == "grove" else "box" if app == "store" else str(APPS[app][1])
 func _title() -> String:
 	if app == "herd":
 		var c := life.book.find(pick) if pick >= 0 else null
 		return life.book.called(c) if c else "إبلي • %d راس" % life.book.mine().size()
 	if app == "grove" and Groves.owned(_seen): return Groves.title(_seen)
+	if app == "store" and _seen != "": return Stores.of(_seen)["name"]
 	return TITLES[app] if TITLES.has(app) else str(APPS[app][0])
 
 # ------------------------------------------------------------------ الصفحات
@@ -225,6 +229,7 @@ func refresh() -> void:
 		"calls": _calls()
 		"news": _news()
 		"grove": _grove()
+		"store": _store()
 		"call": _ring()
 	for c: Control in _body.find_children("*", "Button", true, false): if c.mouse_filter == Control.MOUSE_FILTER_STOP: c.mouse_filter = Control.MOUSE_FILTER_PASS      # السحب فوق الزراير بيحرّك القايمة
 	_body.custom_minimum_size = Vector2(LW, _end + (12.0 if _titled() else 0.0))
@@ -238,7 +243,7 @@ func item(y: float, ic: String, a: String, b: String, side: String, f: Callable,
 	return n
 func _rows(y: float, list: Array) -> float:
 	for e: Array in list:
-		var col: Array = {"home": [UiKit.CLAY, UiKit.SAND], "ride": [BLUE, UiKit.SAND], "grove": [UiKit.LEAF, UiKit.SAND]}.get(e[5], [UiKit.FILL, UiKit.INK])
+		var col: Array = {"home": [UiKit.CLAY, UiKit.SAND], "ride": [BLUE, UiKit.SAND], "grove": [UiKit.LEAF, UiKit.SAND], "store": [UiKit.BROWN, UiKit.SAND]}.get(e[5], [UiKit.FILL, UiKit.INK])
 		item(y, e[0], e[1], e[2], e[3], e[4], {"c": col[0], "k": col[1]}); y += 66.0
 	return y
 func _segs(list: Array) -> void:
@@ -328,12 +333,12 @@ static func _log_icon(t: String) -> String:
 func _own() -> void:
 	_segs(["عندك", "للبيع"])
 	var y := 62.0
-	var list := owned_rows() if _seg == 0 else sale_rows() + grove_sale_rows(4)
-	for g: Array in [["home", "البيوت"], ["ride", "العربات والمواتر"], ["grove", "الجناين"]]:
+	var list := owned_rows() if _seg == 0 else sale_rows() + grove_sale_rows(4) + store_sale_rows(8)
+	for g: Array in [["home", "البيوت"], ["ride", "العربات والمواتر"], ["grove", "الجناين"], ["store", "المخازن"]]:
 		var some := list.filter(func(e: Array) -> bool: return e[5] == g[0])
 		if some.is_empty(): continue
 		head(y, g[1]); y = _rows(y + 30.0, some) + 4.0
-	text(y, "اضغط «ورّيني» والخريطة بتوريك الدرب" if _seg == 0 else "اضغط على البيت أو الجنينة نورّيك الدرب ليها", UiKit.DUST, 16)
+	text(y, "اضغط «ورّيني» والخريطة بتوريك الدرب" if _seg == 0 else "اضغط على أي واحد نورّيك الدرب ليهو", UiKit.DUST, 16)
 	_end = y + 32.0
 
 func _herd() -> void:
@@ -442,6 +447,10 @@ func _job() -> void:
 func _calls() -> void:
 	var y := 12.0
 	for c: Array in MangoTrade.calls():
+		if c[1] in ["store", "agent"]:
+			var o: Dictionary = Stores.st()["offer" if c[1] == "store" else "deal"]
+			item(y, "call", "تاجر من %s" % Stores.city(o) if c[1] == "store" else "%s، مندوب التاجر" % Stores.agent(o), "داير مانجو %s" % Stores.of(c[0])["name"] if c[1] == "store" else "وصل: %s" % Stores.meet_name(o), "ردّ", go.bind("call", "", c), {"c": UiKit.LEAF, "k": UiKit.SAND}); y += 66.0
+			continue
 		var g: Dictionary = Groves.mine()[c[0]]
 		var offer: bool = c[1] == "offer"
 		item(y, "call", "تاجر من %s" % MangoTrade.city(g["offer"]) if offer else "زول داير يشتري أرضك", ("داير مانجو %s" % Groves.title(c[0])) if offer else "بيدفع %s جنيه" % UiKit.num(g["bid"]["p"]), "ردّ", func() -> void: go("call", "", c), {"c": UiKit.LEAF, "k": UiKit.SAND, "sc": UiKit.LEAF, "sk": UiKit.SAND, "on": true}); y += 68.0
@@ -451,6 +460,7 @@ func _calls() -> void:
 func _ring() -> void:
 	if _call.is_empty() or not MangoTrade.calls().has(_call):
 		_empty(60, "call", "المكالمة انتهت"); return
+	if _call[1] in ["store", "agent"]: _ring_store(_call[1] == "agent"); return
 	var id: String = _call[0]
 	var g: Dictionary = Groves.mine()[id]
 	var tr := life.groves.trade
@@ -484,6 +494,37 @@ func _ring() -> void:
 	UiKit.seat(_body, UiKit.label("العرض بينتهي بعد %s" % HerdBook.count(maxi(1, ceili(left)), "ساعة", "ساعتين", "ساعات", "ساعة"), 15, UiKit.DUST, HORIZONTAL_ALIGNMENT_CENTER), Rect2(0, 536, LW, 28))
 	_end = 566.0
 
+## تاجر داير من المخزن، أو مندوبو وصل المدينة (core/stores.gd)
+func _ring_store(agent: bool) -> void:
+	var st := life.stores
+	var o: Dictionary = Stores.st()["deal" if agent else "offer"]
+	var n: int = o["n"]
+	var carts := Stores.trucks(n).size()
+	var says: Array = ["السلام عليكم، أنا %s مندوب تاجر %s" % [Stores.agent(o), Stores.city(o)], "وصلت. تعال لاقيني في %s" % Stores.meet_name(o), "معاي %s لـ %s" % [Stores.trucks_text(n), Groves.cartons(n)]] if agent else ["السلام عليكم، سمعت عندك مانجو في المخزن", "داير %s، الكرتونة بـ %s" % [Groves.cartons(n), String.num(o["p"], 1)], "برسل ليك مندوبي ومعاهو %s" % Stores.trucks_text(n)]
+	var sum: int = o["sum"] if agent else Stores.offer_sum()[1]
+	var c := Control.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiKit.put(_body, c, Rect2(0, 0, LW, 410))
+	c.draw.connect(func() -> void:
+		word(c, 700, Rect2(0, 0, LW, 1), 30, "مكالمة", 18, UiKit.DUST, HORIZONTAL_ALIGNMENT_CENTER)
+		word(c, 900, Rect2(0, 0, LW, 1), 66, "%s، مندوب التاجر" % Stores.agent(o) if agent else "تاجر من %s" % Stores.city(o), 29, UiKit.GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+		RoundBtn.disc(c, Vector2(LW * 0.5, 158), 58, UiKit.BROWN, UiKit.FILL, 4.0, 2.0)
+		RoundBtn.icon(c, "car" if agent else "box", Vector2(LW * 0.5, 158), 70, UiKit.GOLD)
+		c.draw_style_box(UiKit.card(), Rect2(0, 236, LW, 172))
+		for i in 3: word(c, 700, Rect2(14, 0, LW - 28, 1), 260.0 + i * 31.0, says[i], 18, UiKit.SAND)
+		word(c, 900, Rect2(14, 0, LW - 28, 1), 358, "%s %s جنيه" % ["بسلّمك" if agent else "يعني", UiKit.num(sum)], 25, UiKit.GOLD)
+		word(c, 600, Rect2(14, 0, LW - 28, 1), 390, "بيشحن من %s" % Stores.of(o["store"])["name"] if agent else "السمسار بيدفع فيها %s جنيه" % UiKit.num(int(n * Stores.broker_price(o["store"]))), 15, UiKit.DUST))
+	if agent:
+		btn("جايك هسه", Rect2(0, 420, LW, 54), func() -> void: st.answer(true); close(), "go", "check", 23)
+		btn("بكرة الصباح", Rect2(0, 482, LW, 48), func() -> void: st.answer(false); _done("قال تمام، بيتصل بكرة الصباح", true), "", "", 19)
+	else:
+		btn("موافق", Rect2(0, 420, LW, 54), func() -> void:
+			var why := st.accept()
+			_done("اتفقتو. المندوب في الدرب، وبيتصل عليك لما يصل" if why == "" else why, why == ""), "go", "check", 23)
+		btn("زيدني شوية", Rect2(LW * 0.5 + 5, 482, LW * 0.5 - 5, 48), func() -> void: var t := st.more(); refresh(); _say(t, t.begins_with("طيب")), "", "", 19)
+		btn("لا، شكراً", Rect2(0, 482, LW * 0.5 - 5, 48), func() -> void: st.refuse(); _done("", true), "stop", "", 19)
+	_end = 536.0
+
 ## المكالمة انتهت: للقايمة، والكلام تحت
 func _done(t: String, good: bool) -> void: back(); _say(t, good)
 
@@ -492,9 +533,18 @@ func _grove() -> void:
 	var h := grove_head(_seen)
 	text(12, h[0], UiKit.GOLD, 18); text(42, h[1], UiKit.SAND, 17)
 	var y := 82.0
-	for e: Array in grove_rows(_seen, false):
+	for e: Array in move_rows(_seen, false) if _moving else grove_rows(_seen, false):
 		item(y, e[0], e[1], e[2], e[3], e[4], {"ok": e[5], "c": UiKit.LEAF if e[0] == "mango" else UiKit.FILL, "k": UiKit.SAND if e[0] == "mango" else UiKit.INK}); y += 66.0
 	btn("ورّيني الدرب", Rect2(0, y + 6, LW, 52), _to_grove.bind(_seen), "gold", "up", 21)
+	_end = y + 62.0
+
+func _store() -> void:
+	var h := store_head(_seen)
+	text(12, h[0], UiKit.GOLD, 18); text(42, h[1], UiKit.SAND, 17)
+	var y := 82.0
+	for e: Array in store_rows(_seen, false) if Stores.owned(_seen) else []:
+		item(y, e[0], e[1], e[2], e[3], e[4], {"ok": e[5], "c": UiKit.LEAF if e[0] == "mango" else UiKit.FILL, "k": UiKit.SAND if e[0] == "mango" else UiKit.INK}); y += 66.0
+	btn("ورّيني الدرب", Rect2(0, y + 6, LW, 52), _to_store.bind(_seen), "gold", "up", 21)
 	_end = y + 62.0
 
 # ------------------------------------------------------------------ الرسايل: حالتك هسه
@@ -512,6 +562,11 @@ func news() -> Array:
 		if not g["bid"].is_empty(): out.append(["mango", Groves.title(id), "زول داير يشتري الأرض", go.bind("call", "", [id, "bid"]), true])
 		if c["stock"] > 0: out.append(["mango", Groves.title(id), "جاهزة للبيع: %s" % Groves.cartons(c["stock"]), _look_at.bind(id), false])
 		elif Groves.season()["on"] and g["hire"] < 0.0 and c["left"] > 0: out.append(["mango", Groves.title(id), "المانجو نجضت، شوف ليها عمال", _look_at.bind(id), true])
+	for id: String in Stores.mine():
+		var g: Dictionary = Stores.mine()[id]
+		if g["kind"] == "rent" and Stores.days_left(id) < 1.0: out.append(["box", Stores.of(id)["name"], "الإيجار باقي ليهو أقل من يوم", _look_store.bind(id), true])
+		if g["n"] > 0 and Stores.fresh(id) < 0.8: out.append(["box", Stores.of(id)["name"], "المانجو بدت تلين، بيعها", _look_store.bind(id), true])
+	if not Stores.st()["offer"].is_empty(): out.append(["box", Stores.of(Stores.st()["offer"]["store"])["name"], "تاجر %s مستني ردك" % Stores.city(Stores.st()["offer"]), go.bind("call", "", [Stores.st()["offer"]["store"], "store"]), true])
 	for j: Dictionary in jobs_now(): out.append([j["ic"], "اتأخرت في المشوار" if j["bad"] else "مشوارك", j["a"], go.bind("job"), j["bad"]])
 	for m: BishariCamel in bk.mine(): if bk.pregnant(m): out.append(["camel", bk.called(m), "عشرا، بتلد في الخريف", func() -> void: go("herd"); _open_one(m.uid), false])
 	return out

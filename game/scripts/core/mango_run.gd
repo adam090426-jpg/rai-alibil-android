@@ -7,7 +7,7 @@ extends RefCounted
 ## اللوري عربية زي عربيات اللاعب (Car.SPECS["lorry"])، موجود وقت المشوار بس. عربات المرور ما اتلمست.
 ## ⚠ الأرقام «حق اللعبة»، ما أسعار حقيقية.
 
-const BED := 60                          # كراتين في صندوق البوفالة
+const BED := 70                          # كراتين في صندوق البوفالة
 const REACH := 45.0                      # البوفالة قريبة كدا من الكراتين
 const LOAD_H := 0.5                      # زمن الشحن، ساعة لعب
 const MARKET := 14.0                     # سعر الكرتونة في السوق (السمسار 9-11)
@@ -64,6 +64,7 @@ func give_back(e: Dictionary) -> void:
 	var n := int(e["n"])
 	var id := str(e["plot"])
 	var s := Groves.season()
+	if not Stores.of(id).is_empty(): life.stores.put(id, n); return      # من مخزن: بترجع ليهو
 	var g: Dictionary = Groves.mine().get(id, {})
 	if not g.is_empty() and s["on"] and int(g["season"]) == int(s["n"]): g["sold"] = maxi(0, int(g["sold"]) - n)
 	else: life.add(int(n * 9.0), "السمسار شال %d كرتونة" % n)

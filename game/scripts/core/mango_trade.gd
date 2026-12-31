@@ -10,7 +10,11 @@ const SHADE_R := 9.0
 const GATHER := Vector2(5.5, 12.0)           # العمال بيتلمّو الصباح لحدي الضهر
 const BROKER_AT := Vector2(6.0, 18.5)
 const OWNER_AT := Vector2(6.0, 19.0)         # صاحب الجنينة واقف عند اللوحة
-const TEAMS := {5: 1.8, 10: 2.0, 15: 2.4}    # عدد العمال ← أجرة الكرتونة
+const TEAMS := {5: 1.8, 10: 2.0, 12: 2.15, 15: 2.4}    # عدد العمال ← أجرة الكرتونة
+const WITH_ME := [5, 10, 12]                 # الطواقم البتركب معاك
+const ALONE := [5, 10, 15]                   # البيمشو براهم
+const SEATS := 12                            # البوفالة: 10 في الضهرية و2 قدام (كلام آدم)
+const RIDE_CUT := 0.8                        # بتوديهم بعربيتك: الأجرة أقل بالخُمس (الترحيل عليك)
 const EACH := 4.5                            # كراتين العامل في ساعة شغل
 const PRICE := 14.0                          # متوسط سعر التجار (لتقدير المحصول)
 const CITIES := [{"name": "الأبيض", "base": 13.0, "least": 1}, {"name": "كوستي", "base": 14.0, "least": 120}, {"name": "الخرطوم", "base": 15.5, "least": 250}]
@@ -117,6 +121,17 @@ func reach(id: String, team: int) -> int: return mini(G.book(id)["left"], int(te
 func wage(id: String, team: int) -> int: return maxi(5, roundi(reach(id, team) * float(TEAMS[team]) / 5.0) * 5)
 
 func hire(id: String, team: int) -> String:
+	var why := can_hire(id, team)
+	if why != "": return why
+	var g := G._page(id)
+	var n := wage(id, team)
+	life.add(-n, "أجرة %d عمال" % team if team < 11 else "أجرة %d عامل" % team)
+	g["hire"] = snappedf(WorldClock.t, 0.01); g["team"] = team; g["spent"] += n
+	G._after()
+	return ""
+
+## "" = ممكن. غير كده السبب. less = خصم الترحيل
+func can_hire(id: String, team: int, less := 0) -> String:
 	if not Groves.owned(id): return "الجنينة ما حقتك"
 	if not TEAMS.has(team): return "ما في طاقم بالعدد ده"
 	if not Groves.season()["on"]: return "المانجو لسه ما نضجت"
@@ -125,28 +140,67 @@ func hire(id: String, team: int) -> String:
 	var g := G._page(id)
 	if g["hire"] >= 0.0: return "العمال شغالين خلاص" if G.book(id)["busy"] else "العمال خلّصو الشجر"
 	if G.book(id)["left"] <= 0: return "الشجر كلو اتلقط"
-	var n := wage(id, team)
+	var n := wage(id, team) - less
 	if life.money() < n: return "ناقصك %s جنيه" % UiKit.num(n - life.money())
+	return ""
+
+# ------------------------------------------------------------------ العمال معاك في البوفالة
+func ride_wage(id: String, team: int) -> int: return maxi(5, roundi(wage(id, team) * RIDE_CUT / 5.0) * 5)
+## بشير راكب قدام: مقعد ناقص
+func seats() -> int: return SEATS - (1 if life.buddy.mode() == "with" else 0)
+
+## العربية جاهزة تشيلهم؟
+func no_ride() -> String:
+	if not life.groves.run.idle(): return "شايل أمانة. خلّصها أول"
+	var b: Car = life.main.player.car("buffalo")
+	if b == null: return "محتاج البوفالة عشان توديهم. بتتشرى من أي دكان"
+	if Vector2(b.position.x, b.position.z).distance_to(SHADE) > MangoRun.REACH: return "جيب البوفالة قريب من «ضل العمال»"
+	return ""
+
+func ride(id: String, team: int) -> String:
+	var why := can_hire(id, team, wage(id, team) - ride_wage(id, team))
+	if why == "": why = no_ride()
+	if why == "" and team > seats(): why = "بشير راكب معاك، فالبوفالة بتشيل %d بس" % seats()
+	if why != "": return why
+	var n := ride_wage(id, team)
 	life.add(-n, "أجرة %d عمال" % team if team < 11 else "أجرة %d عامل" % team)
-	g["hire"] = snappedf(WorldClock.t, 0.01); g["team"] = team; g["spent"] += n
+	G._page(id)["spent"] += n
+	life.errands.start("crew", [SHADE, 30.0, SHADE_NAME, "shade"], [Groves.board_at(id), 40.0, Groves.title(id), id], {"n": team, "pay": 0, "on": "buffalo", "plot": id, "fee": n})
 	G._after()
 	return ""
 
+## نزلو في الجنينة: الشغل بيبدا من هسه. false = ما بقى في شغل، والقروش رجعت
+func landed(e: Dictionary) -> bool:
+	var id := str(e["plot"])
+	if not Groves.owned(id) or not Groves.season()["on"] or G._page(id)["hire"] >= 0.0 or G.book(id)["left"] <= 0: send_back(e); return false
+	var g := G._page(id)
+	g["hire"] = snappedf(WorldClock.t, 0.01); g["team"] = int(e["n"]) if TEAMS.has(int(e["n"])) else 10
+	G._after()
+	return true
+
+## خلّيت المشوار: الأجرة بترجع كلها
+func send_back(e: Dictionary) -> void:
+	var g: Dictionary = Groves.mine().get(str(e["plot"]), {})
+	if not g.is_empty(): g["spent"] = maxi(0, int(g["spent"]) - int(e["fee"]))
+	life.add(int(e["fee"]), "العمال رجّعو أجرتهم")
+	G._after()
+
 # ------------------------------------------------------------------ التجار
-static func waiting(id: String) -> bool:     # عربية التاجر مفروض تكون هنا هسه
+static func waiting(id: String) -> bool:     # عربية التاجر (أو دفار الترحيل للمخزن) مفروض تكون هنا هسه
+	if Stores.hauling(id): return true
 	var g: Dictionary = Groves.mine().get(id, {})
 	return not g.is_empty() and not g["deal"].is_empty() and WorldClock.t >= g["deal"]["t"]
 
 static func city(o: Dictionary) -> String: return CITIES[int(o["who"])]["name"]
 
-## المكالمات المفتوحة: [[رقم القطعة، "offer" أو "bid"]]
+## المكالمات المفتوحة: [[رقم القطعة، "offer" أو "bid"]…]، وبعدها مكالمات المخازن
 static func calls() -> Array:
 	var out := []
 	for id: String in Groves.mine():
 		var g: Dictionary = Groves.mine()[id]
 		if not g["offer"].is_empty(): out.append([id, "offer"])
 		if not g["bid"].is_empty(): out.append([id, "bid"])
-	return out
+	return out + Stores.calls()
 
 func _next(id: String, a: float, b: float) -> float: return snappedf(WorldClock.t + a + (b - a) * _h("%s %.1f" % [id, WorldClock.t]), 0.01)
 
@@ -206,7 +260,7 @@ func _pay(id: String, g: Dictionary) -> void:
 
 ## العربية اتملت قدامك، أو انت بعيد وزمنها جا
 func _loading(id: String, g: Dictionary) -> void:
-	if not waiting(id): return
+	if WorldClock.t < g["deal"]["t"]: return
 	for w: OrchardCrew.Crew in life.main.crew.crews:
 		if not is_instance_valid(w.truck) or w.truck.is_queued_for_deletion() or w.truck.get_instance_id() == _paid_truck or G.at(w.tree) != id: continue
 		if w.truck.load >= 1.0: _paid_truck = w.truck.get_instance_id(); _pay(id, g); return

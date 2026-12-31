@@ -8,10 +8,11 @@ extends RefCounted
 const STEP := 12.0
 const END := 26.0                      # راس الزقاق بيقيف قبل الشارع بالقدر ده
 const BRIDGE := 125.0                  # أبعد وصلة لشارع معزول
-const COST := {"lane": 1.1, "town_street": 1.03}
+const COST := {"lane": 1.1, "town_street": 1.03, "track": 1.15}
 const GRID := 150.0
-const BUSH := 1.1                      # الشارع أحسن من الخلا لو الفرق بسيط
-const BUSH_WHEELS := 1.9               # بالعربية والموتر الخلا أبطأ: الدليل بيمشي مع الشوارع، وبيقطع الخلا لو الشارع بعيد شديد
+const BUSH := 1.35                     # الشارع أحسن من الخلا، إلا لو الخلا بيختصر كتير
+const BUSH_WHEELS := 3.0               # بالعربية والموتر الخلا أبطأ: الدليل بيمشي مع الشوارع، وبيقطع الخلا لو الشارع بعيد شديد
+const WOOD := 1.6                      # وسط شجر الجنينة أبطأ من الخلا: دروبها أولى
 const OUT := 1.8                       # بنقيف قدام الباب بالقدر ده
 const MARKET := 90000
 const FACILITY := 100000
@@ -25,6 +26,7 @@ var _cells := {}
 var _cross := {}                       # بداية القطعة ← [نقاط التقاطع عليها]
 var _tmp := 0
 var _bush := {}                        # مربع الخلا ← رقم النقطة
+var _wood := {}                        # منها الوسط شجر جنينة
 var _lock := Mutex.new()               # الدليل بيحسب في خيط، وبشير ممكن يسأل في نفس اللحظة
 var _pos := PackedVector2Array()        # للبناء بس: أسرع من سؤال الشبكة
 
@@ -50,8 +52,10 @@ func _build() -> void:
 	var W := WorldData
 	var t0 := Time.get_ticks_msec()
 	var ends := []
-	for ri in W.roads.size():
-		var r: Dictionary = W.roads[ri]
+	var all: Array = W.roads.duplicate()                     # دروب الجناين شوارع برضو: الخط بيمشي فيها، ما بين الشجر
+	for e: Dictionary in W.planted: for l: PackedVector2Array in e["tracks"]: if l.size() > 1: all.append({"pts": l, "kind": "track"})
+	for ri in all.size():
+		var r: Dictionary = all[ri]
 		var pts := WorldData.densify(r["pts"], STEP)
 		var first := road_of.size()
 		for i in pts.size():
@@ -154,15 +158,18 @@ func _add_bush() -> void:
 	for i in range(ceili(W.min_x / GRID), floori(W.max_x / GRID) + 1):
 		for j in range(ceili(W.min_z / GRID), floori(W.max_z / GRID) + 1):
 			var p := Vector2(i, j) * GRID
-			if W.in_play(p.x, p.y) and yard(p) < 0 and not W.in_hafir(p.x, p.y, 8.0): _bush[Vector2i(i, j)] = _point(p, -2, BUSH, false)
+			if W.in_play(p.x, p.y) and yard(p) < 0 and not W.in_hafir(p.x, p.y, 8.0):
+				_bush[Vector2i(i, j)] = _point(p, -2, BUSH, false)
+				if trees(p): _wood[Vector2i(i, j)] = true; star.set_point_weight_scale(_bush[Vector2i(i, j)], BUSH * WOOD)
 	# مربعات فيها أو جنبها حيشان: دي بس البنفحص فيها الخطوط
 	var busy := {}
 	var mark := func(x: float, z: float, r: float) -> void:
 		for i in range(floori((x - r) / GRID), floori((x + r) / GRID) + 1):
 			for j in range(floori((z - r) / GRID), floori((z + r) / GRID) + 1): busy[Vector2i(i, j)] = true
-	for j in W.plot_count: mark.call(W.plots[j * 6], W.plots[j * 6 + 1], maxf(W.plots[j * 6 + 2], W.plots[j * 6 + 3]) + 3.0)
+	for j in W.plot_count: if W.plots[j * 6 + 5] > -1.5: mark.call(W.plots[j * 6], W.plots[j * 6 + 1], maxf(W.plots[j * 6 + 2], W.plots[j * 6 + 3]) + 3.0)
 	for e: Array in _bigs() + [[MARKET, float(W.market["x"]), float(W.market["z"]), Vector2(W.market["w"], W.market["d"]).length()]]: mark.call(e[1], e[2], e[3])
 	for h: Dictionary in W.hafirs: mark.call(h["x"], h["z"], float(h["r"]) + 8.0)
+	for e: Dictionary in W.planted: for w: Array in e["plan"]["walls"]: mark.call((w[0] + w[2]) * 0.5, (w[1] + w[3]) * 0.5, Vector2(w[0] - w[2], w[1] - w[3]).length() * 0.5 + 2.0)
 	for k: Vector2i in _bush:
 		var id: int = _bush[k]
 		var p := _pos[id]
@@ -276,9 +283,13 @@ static func gates(id: int) -> Array:
 		var to := _world(r, Vector2(x, z) + n * OUT)
 		for o: float in [1.2, 0.7]: if yard(to) >= 0: to = _world(r, Vector2(x, z) + n * o)      # ركن حوش الجار داخل قدام الباب
 		out.append([to, _world(r, Vector2(x, z) - n * OUT)])
-	if id >= ROW: add.call(0.0, hd + 1.5, Vector2(0, 1)); add.call(0.0, -hd - 1.5, Vector2(0, -1))
+	if id >= ROW and WorldData.market_rows[id - ROW]["kind"] == "hall":      # مداخل السوق المسقوف
+		for d: Array in MarketHall.DOORS: add.call(d[0], d[1], Vector2(0, signf(d[1])) if d[2] else Vector2(signf(d[0]), 0))
+	elif id >= ROW: add.call(0.0, hd + 1.5, Vector2(0, 1)); add.call(0.0, -hd - 1.5, Vector2(0, -1))
 	elif id >= FIELD:
 		add.call(StadiumBuilder.GATE_X, -hd, Vector2(0, -1)); add.call(hw, StadiumBuilder.GATE_Z, Vector2(1, 0))
+	elif id >= FACILITY and WorldData.facilities[id - FACILITY]["kind"] == "square":      # الميدان مفتوح من الأربعة جهات
+		add.call(0.0, hd, Vector2(0, 1)); add.call(0.0, -hd, Vector2(0, -1)); add.call(hw, 0.0, Vector2(1, 0)); add.call(-hw, 0.0, Vector2(-1, 0))
 	elif id >= FACILITY:
 		var g := FacilityBuilder.GATE_W
 		add.call(clampf(float(WorldData.facilities[id - FACILITY].get("gate", 0.0)), -hw + g, hw - g), hd, Vector2(0, 1))
@@ -294,7 +305,41 @@ static func _clear_far(a: Vector2, b: Vector2) -> bool:
 	for i in range(1, n): if yard(b.lerp(a, float(i) / n)) >= 0: return false
 	return true
 
-## خط في الخلا لأي مسافة: لا حوش ولا حفير
+## النقطة وسط شجر جنينة، بعيد من دروبها؟
+static func trees(p: Vector2) -> bool:
+	for e: Dictionary in WorldData.planted:
+		if (e["bb"] as Rect2).has_point(p) and is_same(WorldData.orchard_at(p.x, p.y), e) and WorldData.orchard_track(e, p.x, p.y) > 4.0: return true
+	return false
+
+## كم مرة الخط ده وسط الشجر (نقطة كل 9 م)
+static func _woods(p: PackedVector2Array) -> int:
+	var n := 0
+	for i in range(1, p.size()):
+		var m := maxi(1, ceili(p[i].distance_to(p[i - 1]) / 9.0))
+		for k in m: if trees(p[i - 1].lerp(p[i], float(k) / m)): n += 1
+	return n
+
+## حيطان الجناين وزرايبها: مربع FC ← قطع الحيطان الفيهو. الدرب ما بيقطعها
+const FC := 64.0
+static var _walls := {}
+static func _fence(a: Vector2, b: Vector2) -> bool:
+	if _walls.is_empty():
+		var g := {Vector2i(1 << 30, 0): PackedVector2Array()}
+		for e: Dictionary in WorldData.planted: for w: Array in e["plan"]["walls"]:
+			var p := Vector2(w[0], w[1]); var q := Vector2(w[2], w[3])
+			var r := Rect2(p, Vector2.ZERO).expand(q)
+			for i in range(floori(r.position.x / FC), floori(r.end.x / FC) + 1): for j in range(floori(r.position.y / FC), floori(r.end.y / FC) + 1):
+				var k := Vector2i(i, j)
+				if not g.has(k): g[k] = PackedVector2Array()
+				g[k].append(p); g[k].append(q)
+		_walls = g
+	var r := Rect2(a, Vector2.ZERO).expand(b)
+	for i in range(floori(r.position.x / FC), floori(r.end.x / FC) + 1): for j in range(floori(r.position.y / FC), floori(r.end.y / FC) + 1):
+		var l: Variant = _walls.get(Vector2i(i, j))
+		if l != null: for k in range(0, l.size(), 2): if Geometry2D.segment_intersects_segment(a, b, l[k], l[k + 1]) != null: return true
+	return false
+
+## خط في الخلا لأي مسافة: لا حوش ولا حفير ولا حيطة جنينة
 static func way(a: Vector2, b: Vector2) -> bool:
 	for h: Dictionary in WorldData.hafirs:
 		var c := Vector2(h["x"], h["z"])
@@ -305,6 +350,7 @@ static func way(a: Vector2, b: Vector2) -> bool:
 
 ## الخط ما بيقطع أي حوش (غير skip)؟ للمسافات القصيرة
 static func clear(a: Vector2, b: Vector2, skip := -1, off := -0.15) -> bool:
+	if _fence(a, b): return false
 	if a.distance_to(b) > 200.0: return _clear_far(a, b)
 	for id: int in _around(a, b):
 		if id == skip: continue
@@ -330,7 +376,7 @@ func find(a: Vector2, b: Vector2, into := false, wheels := false) -> PackedVecto
 	_lock.lock()
 	if wheels != _wheels:
 		_wheels = wheels
-		for k: Vector2i in _bush: star.set_point_weight_scale(_bush[k], BUSH_WHEELS if wheels else BUSH)
+		for k: Vector2i in _bush: star.set_point_weight_scale(_bush[k], (BUSH_WHEELS if wheels else BUSH) * (WOOD if _wood.has(k) else 1.0))
 	var p := _find(a, b, into)
 	_lock.unlock()
 	return p
@@ -377,9 +423,10 @@ func _pull(p: PackedVector2Array, ids: PackedInt64Array) -> PackedVector2Array:
 		if loose[i]:
 			var e := j
 			while e < p.size() - 1 and loose[e]: e += 1
-			while e > j and not way(p[i], p[e]): e = i + (e - i) * 3 / 4
+			var see := func(q: int) -> bool: return way(p[i], p[q]) and _woods(PackedVector2Array([p[i], p[q]])) <= _woods(p.slice(i, q + 1))
+			while e > j and not see.call(e): e = i + (e - i) * 3 / 4
 			j = maxi(j, e)
-			while j < p.size() - 1 and loose[j] and way(p[i], p[j + 1]): j += 1
+			while j < p.size() - 1 and loose[j] and see.call(j + 1): j += 1
 		out.append(p[j])
 		i = j
 	return out
@@ -440,16 +487,15 @@ func _closest(p: Vector2) -> int:
 	for e: Array in all.slice(0, 150): if clear(p, star.get_point_position(e[1])): return e[1]
 	return all[0][1]
 
-## نفس اختصارات RoadGraph في الخلا (الجمل بيمشي في أي حتة)، وبعدها نشيل الكسرات الصغيرة
-func _tidy(W, road: PackedVector2Array) -> PackedVector2Array:
+## الدرب بيفضل في الشوارع. بيقطع طوالي بس لو الخلا فاضي تمام وبيوفّر كتير وانت ما سايق، وبعدها نشيل الكسرات الصغيرة
+func _tidy(_W, road: PackedVector2Array) -> PackedVector2Array:
 	var a := road[0]
 	var b := road[-1]
 	var dl := a.distance_to(b)
 	for i in 2:
 		road = _trim(road)
-		if not _wheels: road = RoadGraph._cut_across(W, road)
 		road.reverse()
-	if not _wheels and dl * 1.15 < RoadGraph.length(road) and RoadGraph._open(W, a, b): return PackedVector2Array([a, b])
+	if not _wheels and dl * BUSH < RoadGraph.length(road) and way(a, b) and _woods(PackedVector2Array([a, b])) == 0: return PackedVector2Array([a, b])
 	var out := PackedVector2Array([road[0]])
 	for i in range(1, road.size()): if i == road.size() - 1 or road[i].distance_to(out[-1]) > 0.8: out.append(road[i])
 	return out

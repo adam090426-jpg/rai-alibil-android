@@ -15,6 +15,7 @@ static func kind_of(what: String) -> String:
 	if what == "أولاد": return "kids"
 	if what == "عيان": return "patient"
 	if what.begins_with("ركاب "): return "riders" + what.right(1)
+	if what.begins_with("عمال "): return "hands" + what.trim_prefix("عمال ")
 	return "roll"
 
 static func node(kind: String) -> MeshInstance3D:
@@ -75,13 +76,13 @@ static func _drum(k: MeshKit) -> void:
 		var at := Transform3D(Basis(), Vector3([-0.36, 0.30, -0.02][i], 0.0, [0.0, 0.05, -0.66][i]))
 		k.lathe([Vector2(0.0, -0.02), Vector2(0.29, -0.02), Vector2(0.30, 0.0), Vector2(0.29, 0.02), Vector2(0.29, 0.28), Vector2(0.302, 0.30), Vector2(0.29, 0.32), Vector2(0.29, 0.58), Vector2(0.302, 0.60), Vector2(0.29, 0.62), Vector2(0.29, 0.86), Vector2(0.27, 0.88), Vector2(0.0, 0.87)], 12, Color(["2f5f8a", "3f6f4a", "2f5f8a"][i]), at)
 
-## كراتين مانجو مرصوصة في صندوق البوفالة: 3 في العرض × 5، دورين، وفوقها ورق أخضر (زي OrchardCrew._stack). نص الصندوق = 0,0,0 على أرضيتو
+## كراتين مانجو مرصوصة في صندوق البوفالة: 3 في العرض × 5، دورين والوسط تلاتة، وفوقها ورق أخضر (زي OrchardCrew._stack). نص الصندوق = 0,0,0 على أرضيتو
 static func _mango(k: MeshKit) -> void:
 	for row in 5:
 		for col in 3:
 			var x := (col - 1) * 0.47
 			var z := (row - 2) * 0.355
-			var tall := 2 if (row * 3 + col) % 7 != 5 else 1            # واحدة ناقصة، ما مرصوصة بالمسطرة
+			var tall := (3 if row in [1, 2, 3] else 2) if (row * 3 + col) % 7 != 5 else 1            # واحدة ناقصة، ما مرصوصة بالمسطرة
 			for up in tall: k.box(Vector3(0.45, 0.25, 0.335), Color(["8a6238", "94693d", "7f5a33"][(row + col + up) % 3]), MeshKit.T(Vector3(x, 0.13 + up * 0.265, z), Vector3(0, 0.03 * sin(row * 2.1 + col), 0)), 0.05)
 			for i in 6:
 				var a := i * 2.39996 + col

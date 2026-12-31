@@ -1,15 +1,17 @@
 class_name NavGuide
 extends Node3D
-## الدليل: وجهة + درب + «ماشي صاح ولا لا». زي GTA لكن بأثر خُف الجمل على الأرض وعمود نور فوق الوجهة.
+## الدليل: وجهة + درب + «ماشي صاح ولا لا». زي GTA: خط أصفر على الأرض قدامك وعمود نور فوق الوجهة.
+## الدرب من WayFinder (الشوارع)، والقدامك بيتصلّح على الحيطان والشجر الحقيقي (_mend): الخط ما بيمر جوه حاجة.
 ## الواجهة (Hud) بترسم الدرب في الخريطة واللوحة الفوق من البيانات دي.
 
 signal changed                      # وجهة جديدة / درب جديد / اتمسحت
 signal arrived(name: String)
 
-const PRINTS := 22
-const GAP := 3.0                    # متر بين كل أثر والتاني
+const GAP := 2.0                    # متر بين كل قطعة خط والتانية
+const SEEN := [64.0, 120.0]         # طول الخط القدامك: ماشي، سايق
+const HALF := [0.42, 0.85]          # نص عرضو
 const ARRIVE := 16.0
-const OFF := 38.0                   # بعيد من الدرب قدر ده = طلعت منو
+const OFF := 26.0                   # بعيد من الدرب قدر ده = طلعت منو
 
 enum {OK, BACK, OFF_ROUTE}
 
@@ -40,23 +42,23 @@ var _wrong_t := 0.0
 var _task := -1                     # درب جديد وانت ماشي: بيتحسب في خيط عشان اللعبة ما تقيف
 var _new := {}
 var _off_t := 0.0
-var _prints: MultiMeshInstance3D
+var _line: MeshInstance3D
+var _strip := ArrayMesh.new()
+var _laid := [-1.0, -1]             # الخط اترسم وين وبأي لون: ما بنعيدو لو واقف
+var _foot := FootWay.new()          # بيلقى اللفّة حوالين الشجرة أو الحيطة، في خيط
+var _cut := Vector3.ZERO            # القطعة البتتصلّح: من متر كم لمتر كم، والمحاولة
+var _key := Vector2i.ZERO
+var _tried := {}                    # مكان مسدود ← جرّبناهو كم مرة
+var _mend_t := 0.0
 var _beacon: MeshInstance3D
 
 func _ready() -> void:
-	var q := PlaneMesh.new(); q.size = Vector2(1.15, 1.9)
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.mesh = q
-	mm.instance_count = PRINTS
-	_prints = MultiMeshInstance3D.new()
-	_prints.multimesh = mm
+	_line = MeshInstance3D.new()
+	_line.mesh = _strip
 	var m := ShaderMaterial.new(); m.shader = load("res://shaders/trail.gdshader"); m.render_priority = 2
-	_prints.material_override = m
-	_prints.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_prints.custom_aabb = AABB(Vector3(-20000, -500, -20000), Vector3(40000, 1000, 40000))
-	add_child(_prints)
+	_line.material_override = m
+	_line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_line)
 	var c := CylinderMesh.new()
 	c.top_radius = 1.5; c.bottom_radius = 1.5; c.height = 70.0; c.radial_segments = 14; c.rings = 0; c.cap_top = false; c.cap_bottom = false
 	_beacon = MeshInstance3D.new()
@@ -100,7 +102,7 @@ func clear() -> void:
 	route = PackedVector2Array(); cum = PackedFloat32Array()
 	changed.emit()
 
-func _exit_tree() -> void: _finish(); WayFinder.close()
+func _exit_tree() -> void: _finish(); _foot.stop(); WayFinder.close()
 
 func _here() -> Vector2: return Vector2(player.pos.x, player.pos.z)
 
@@ -117,6 +119,7 @@ func _make_route() -> void:
 
 func _finish() -> void:
 	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task); _task = -1
+	_foot.stop(); _tried.clear(); _mend_t = 0.0
 
 ## طلعت من الدرب: الجديد بيتحسب ورا، والقديم بيفضل لحدي ما يجهز
 func _replan() -> void:
@@ -126,18 +129,22 @@ func _replan() -> void:
 	var w := wheels
 	_new = {"for": goal}
 	var job := _new
+	_foot.stop()
 	_task = WorkerThreadPool.add_task(func() -> void: job["route"] = ways.find(a, job["for"], into, w), true, "way")
 
 func _use(r: PackedVector2Array) -> void:
 	route = r
 	stop = route[-1]
-	cum = PackedFloat32Array(); cum.resize(route.size())
-	for i in range(1, route.size()): cum[i] = cum[i - 1] + route[i].distance_to(route[i - 1])
+	_measure()
 	_buzzed = -INF
 	_seg = 0; at = 0.0; state = OK; _wrong_t = 0.0; _off_t = 0.0
 	visible = true
-	_track(); _lay_prints()
+	_track(); _lay(true)
 	changed.emit()
+
+func _measure() -> void:
+	cum = PackedFloat32Array(); cum.resize(route.size())
+	for i in range(1, route.size()): cum[i] = cum[i - 1] + route[i].distance_to(route[i - 1])
 
 func total() -> float: return cum[cum.size() - 1] if cum.size() > 0 else 0.0
 
@@ -148,6 +155,65 @@ func point_at(s: float) -> Vector2:
 	var i := clampi(cum.bsearch(s) - 1, 0, route.size() - 2)
 	var l := cum[i + 1] - cum[i]
 	return route[i].lerp(route[i + 1], (s - cum[i]) / l if l > 0.001 else 0.0)
+
+## الخط زي ما بيبان: الأركان مدوّرة شوية
+func shown(s: float) -> Vector2:
+	var k := 2.4 if wheels else 1.0
+	k = minf(k, minf(s, total() - s))
+	return point_at(s) if k < 0.1 else (point_at(s - k) + point_at(s) * 2.0 + point_at(s + k)) * 0.25
+
+# ------------------------------------------------------------------ القدامك ما بيمر جوه حاجة
+static func _hits(p: Vector2, r: float) -> bool:
+	var a := Vector3(p.x, 0, p.y)
+	return Collision.collide_wide(a, r).distance_squared_to(a) > 0.0004
+
+func mending() -> bool: return _foot.busy()
+
+## الحيطان والشجر معروفين لما بلاطتهم تتبني، فبنفحص القريب بس. لو الخط داخل في حاجة بنلف حواليها
+func _mend(dt: float) -> void:
+	if _task >= 0: return
+	if _foot.busy():
+		if _foot.take(): _splice()
+		return
+	_mend_t -= dt
+	if _mend_t > 0.0: return
+	var r := 1.0 if wheels else 0.45
+	var end := minf(total() - 0.4, at + SEEN[int(wheels)])
+	var a := -1.0
+	var b := 0.0
+	var s := at + 0.4
+	while s < end:
+		if _hits(shown(s), r):
+			if a < 0.0:
+				_key = Vector2i((point_at(s) / 3.0).floor())
+				if int(_tried.get(_key, 0)) >= 3: s += 3.0; continue
+				a = s
+			b = s
+		elif a >= 0.0 and s - b > 9.0: break
+		s += 0.7
+	if a < 0.0: _mend_t = 0.8; return
+	a = maxf(at, a - 5.0); b = minf(total(), b + 5.0)
+	for i in 14: if a > at and _hits(point_at(a), r): a = maxf(at, a - 1.0)
+	for i in 14: if b < total() and _hits(point_at(b), r): b = minf(total(), b + 1.0)
+	var n := int(_tried.get(_key, 0))
+	_tried[_key] = n + 1
+	_cut = Vector3(a, b, n)
+	_foot.rad = [1.35, 1.05, 0.5][n] if wheels else [0.75, 0.55, 0.38][n]
+	_foot.plan(point_at(a), point_at(b))
+
+func _splice() -> void:
+	var p := PackedVector2Array(_foot.path)
+	if p.is_empty() or (not _foot.whole and _cut.y < total() - 0.5): return
+	if RoadGraph.length(p) > (_cut.y - _cut.x) * 3.0 + 40.0: return
+	var out := PackedVector2Array()
+	for i in route.size(): if cum[i] < _cut.x - 0.05: out.append(route[i])
+	out.append(point_at(_cut.x)); out.append_array(p)
+	for i in route.size(): if cum[i] > _cut.y + 0.05: out.append(route[i])
+	if out[-1].distance_to(stop) > 0.05 and not _hits(stop, 0.3): out.append(stop)
+	route = out
+	_measure()
+	_track(); _lay(true)
+	changed.emit()
 
 ## وين إنت على الدرب: بنفتّش قدام وورا شوية، ولو بعيد بنفتّش كلو
 func _track() -> void:
@@ -222,6 +288,7 @@ func step(dt: float) -> void:
 	var sp: float = player.cur_speed()
 	var fwd := Vector2(sin(player.heading), cos(player.heading))
 	var to := (point_at(at + 16.0) - p).normalized()
+	_mend(dt)
 	_wrong_t = _wrong_t + dt if sp > 0.8 and fwd.dot(to) < -0.35 else 0.0
 	_off_t = _off_t + dt if gap > OFF else 0.0
 	if gap < 15.0: _warn(sp)
@@ -232,31 +299,43 @@ func step(dt: float) -> void:
 		if is_processing(): _replan()
 		else: _make_route(); return
 	state = OFF_ROUTE if _off_t > 0.0 else (BACK if _wrong_t > 1.2 else OK)
-	if _off_t > 2.5:                      # طلعت من الدرب: نحسب درب جديد من مكانك
+	if _off_t > 1.4 or _wrong_t > 5.0:    # طلعت من الدرب: نحسب درب جديد من مكانك
 		reroutes += 1
-		_off_t = 0.0
+		_off_t = 0.0; _wrong_t = 0.0
 		if ways and is_processing(): _replan()
 		else: _make_route(); return
-	_lay_prints()
+	_lay()
 
-func _lay_prints() -> void:
+## الخط الأصفر: شريط لازق في الأرض، بيبدا من عندك وبيبهت في آخرو
+func _lay(force := false) -> void:
 	var W = WorldData
-	var mm := _prints.multimesh
-	var first := ceili((at + 3.0) / GAP)
-	for i in PRINTS:
-		var s := (first + i) * GAP
-		if s > total() - 1.0:
-			mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3(0, -900, 0)))
-			continue
-		var a := point_at(s)
-		var d := (point_at(s + 1.5) - point_at(s - 1.5)).normalized()
-		a += Vector2(-d.y, d.x) * (0.42 if (first + i) % 2 == 0 else -0.42)
-		var e := 0.8
-		var n := Vector3(W.get_height(a.x - e, a.y) - W.get_height(a.x + e, a.y), 2.0 * e, W.get_height(a.x, a.y - e) - W.get_height(a.x, a.y + e)).normalized()
-		var z := -Vector3(d.x, 0, d.y)            # قدام الأثر (−z) على اتجاه الدرب
-		var x := n.cross(z).normalized()
-		mm.set_instance_transform(i, Transform3D(Basis(x, n, x.cross(n).normalized()), Vector3(a.x, W.get_height(a.x, a.y) + 0.2, a.y)))
-		mm.set_instance_custom_data(i, Color(float(i), 1.0 if state == OK else 0.0, 0, 0))
+	if not force and absf(at - _laid[0]) < 0.4 and _laid[1] == state: return
+	_laid = [at, state]
+	var len: float = SEEN[int(wheels)]
+	var half: float = HALF[int(wheels)]
+	var end := minf(total() - 0.6, at + len)
+	var from := ceili((at + 0.8) / GAP)
+	var n := floori(end / GAP) - from + 1
+	_strip.clear_surfaces()
+	if n > 1:
+		var v := PackedVector3Array(); var uv := PackedVector2Array(); var c := PackedColorArray(); var ix := PackedInt32Array()
+		var good := 1.0 if state == OK else 0.0
+		var line := PackedVector2Array()
+		for i in n: line.append(shown((from + i) * GAP))
+		for i in n:
+			var s := (from + i) * GAP
+			var p := line[i]
+			var d := (line[mini(i + 1, n - 1)] - line[maxi(i - 1, 0)]).normalized()
+			var side := Vector2(-d.y, d.x) * half
+			var fade := smoothstep(0.0, 0.35, (at + len - s) / len)
+			for k: float in [-1.0, 1.0]:
+				var e := p + side * k
+				v.append(Vector3(e.x, W.get_height(e.x, e.y) + 0.2, e.y))
+				uv.append(Vector2(k, fmod(s, 3000.0))); c.append(Color(good, half, 0.0, fade))
+			if i > 0: var o := i * 2; ix.append_array([o - 2, o - 1, o, o, o - 1, o + 1])
+		var arr := []; arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_COLOR] = c; arr[Mesh.ARRAY_INDEX] = ix
+		_strip.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	# عمود النور: لو الوجهة بعيدة بنجيبو أقرب في نفس الاتجاه عشان يبان
 	var p := _here()
 	var v := stop - p

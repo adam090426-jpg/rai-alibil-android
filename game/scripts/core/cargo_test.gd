@@ -57,7 +57,7 @@ func own() -> void:
 	var broker := Groves.carton_price(Groves.season())
 	ok("the market pays more than the broker", MangoRun.market_price() > broker + 1.5 and MangoRun.market_price() < 20.0, "%.1f and %.1f" % [MangoRun.market_price(), broker])
 	main.hud.life_panel._load_up(ID)
-	ok("loaded", er.active() and er.d()["id"] == "mango" and G.book(ID)["stock"] == 40 and q[0] == 60 and car._cargo_kind == "mango" and car._cargo.visible, str(q))
+	ok("loaded", er.active() and er.d()["id"] == "mango" and G.book(ID)["stock"] == 30 and q[0] == 70 and car._cargo_kind == "mango" and car._cargo.visible, str(q))
 	ok("only on the pickup", pl.car("cruiser") == null or (pl.car("cruiser") as Car)._cargo_kind == "")
 	ok("not on his back or the motorbike", pl.moto._cargo_kind == "" and pl.human._cargo_kind == "")
 	ok("the way is set, one job at a time", main.hud.guide.has_dest and R.can_load(ID).contains("أمانة") and R.offers().is_empty())
@@ -79,7 +79,7 @@ func own() -> void:
 	pl._leave_moto()
 	put(Groves.board_at(ID)); car.place(life._here() + Vector2(4, 0), 0.0)
 	var why := R.load_up(ID)
-	ok("the rest", why == "" and er.d()["n"] == 40 and G.book(ID)["stock"] == 0, why)
+	ok("the rest", why == "" and er.d()["n"] == 30 and G.book(ID)["stock"] == 0, why)
 	er.cancel()
 
 func lorry() -> void:

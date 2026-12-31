@@ -446,7 +446,7 @@ func _gh_in(p: Vector2, o: Vector2, T: float) -> float:
 const FAR_PLUS := {"baobab": 60, "acaciaA": 40, "acaciaB": 40, "heglig": 40, "doumA": 60, "doumB": 60, "neem": 40, "rock": 80,
 	"mango": 40, "omango": 60, "omango2": 60, "guava": -50, "lemon": -50, "deleib": 90, "tukul": 40, "thatch": 40, "wall": 40, "fence": 20, "body": 40, "hall": 60, "zinc": 40, "pole": 20,
 	"rakuba": 10, "stallRoof": 30, "stallPosts": 10, "kiosk": 30, "clothes": 0, "sacks": -60,
-	"mosque": 120, "minaret": 160, "dome": 120, "tank": 120, "shops": 40, "shopPair": 40, "matHut": 40}
+	"mosque": 120, "minaret": 160, "dome": 120, "tank": 120, "shops": 40, "shopPair": 40, "soukPair": 40, "matHut": 40}
 
 ## كم النبات بيتغيّر مع الفصول (foliage.gdshader). النيم والمانجو والدوم والدليب خُضر طول السنة: ما في هنا
 const SEASONS := {
@@ -510,6 +510,10 @@ func _make_scatters() -> void:
 		"shopPair": Scatter.new(Props.shop_pair(), 400, _range_of("shopPair"), true),
 		"shopDoor": Scatter.new(Props.shop_door(), 150, 170, false),
 		"shopOpen": Scatter.new(Props.shop_open(), 150, 170, false, Props.shop_open_mat()),
+		"soukPair": Scatter.new(HallShops.mesh("pair"), 400, _range_of("soukPair"), false),
+		"soukDoor": Scatter.new(HallShops.mesh("door"), 150, 170, false, HallShops.mat(true)),
+		"drape": Scatter.new(Props.drape(), 150, 90, false, Looks.surface(Color.WHITE, 0.6, 0.0, 0.0)),
+		"pots": Scatter.new(Props.pots(), 150, 90, false),
 		"kiosk": Scatter.new(Props.kiosk(), 400, _range_of("kiosk"), true),
 		"clothes": Scatter.new(Props.clothes(), 150, _range_of("clothes"), true, Looks.surface(Color.WHITE, 0.6, 0.0, 0.0)),
 		"bales": Scatter.new(Props.bales(), 150, 200, true),
@@ -545,6 +549,7 @@ func _make_scatters() -> void:
 		"trough": Scatter.new(Props.trough(), 400, 250, true),
 		"fire": Scatter.new(Props.fire(), 400, 200),
 	}
+	for w: int in MarketHall.SHOPS: S["souk%d" % w] = Scatter.new(HallShops.mesh(str(w)), 150, 90, false, HallShops.mat(false))
 	# شوك الزريبة ميّت: نفس الشجيرة بخامة ما بتخضر
 	S["thorn"] = Scatter.new(Looks.plant("thorn"), 200, Quality.shrub_range(), Quality.shrub_shadows(), Looks.foliage("thorn", 0.01))
 	for k: String in SEASONS:
@@ -616,7 +621,7 @@ func _build_signs() -> void:
 		_sign(str(m["name"]), best.x, best.y, float(m["ry"]))      # موازية للسوق، مكتوبة من الجهتين
 		# أجزاء التوسعة: لافتة في الراس القريب من الشارع، في خط صف الفرشات (الممرات فاضية)
 		for part: Dictionary in W.market_parts:
-			if part["name"] == m["name"]: continue
+			if part["name"] == m["name"] or part["id"] == "market_hall": continue      # السوق المسقوف لافتاتو على أبوابو (MarketHall)
 			var u := 6.5 if part["id"] == "market_meat" else 0.0
 			var near := Vector3(0, 0, 1e9)
 			for side: float in [-1.0, 1.0]:

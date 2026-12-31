@@ -69,7 +69,7 @@ func tick() -> void:
 	if k == _key: return
 	_key = k
 	for v in pl.fleet: if v is Car: v.set_cargo(cargo if life.errands.rides_in(v.kind) else "")
-	if cargo in Loads.CAR_ONLY: cargo = ""
+	if cargo in Loads.CAR_ONLY or cargo.begins_with("hands"): cargo = ""
 	pl.human.set_cloth(Color(item(s["robe"])["col"]) if s["robe"] != "" else Color.WHITE)
 	pl.moto.set_paint(MOTO_TEX.get(s["moto"], ""))
 	BishariCamel.wear = {"tassels": s["tassels"] != "", "bell": s["bell"] != "", "cargo": cargo}

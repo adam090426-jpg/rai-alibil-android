@@ -55,6 +55,7 @@ var search := Neighbour.new(self)        # جمل الجيران الضايع
 var errands := Errands.new(self)         # المشاوير الكبيرة
 var fares := Fares.new(self)             # شغل سواق الركاب
 var journey := Journey.new(self)         # الوصول السريع
+var stores := Stores.new(self)           # المخازن ومندوب التاجر
 var rides := Stations.new(self)          # الركوب من المواقف
 var talk := Talk.new(self)               # الحوار مع الشخصيات المعروفة
 var buddy := Buddy.new(self)             # بشير لما يمشي معاك أو يحرس الإبل
@@ -110,6 +111,7 @@ static func _fix(raw: Dictionary) -> Dictionary:
 	s["gear"] = Gear.fix(raw.get("gear"))
 	s["homes"] = Homes.fix(raw.get("homes"))
 	s["groves"] = Groves.fix(raw.get("groves"))
+	s["stores"] = Stores.fix(raw.get("stores"))
 	s["coach"] = Coach.fix(raw.get("coach"))
 	Neighbour.fix(s, raw)
 	s["errand"] = Errands.fix(raw.get("errand"))
@@ -166,6 +168,7 @@ func _process(dt: float) -> void:
 	journey.tick(0.25)
 	fares.tick()
 	groves.tick()
+	stores.tick()
 	look()
 	gear.tick()
 	if d()["coach"]["on"]: pass                      # الدليل بيقول الكلام ده
@@ -182,8 +185,11 @@ func _here() -> Vector2: return Vector2(main.player.pos.x, main.player.pos.z)
 func look() -> void:
 	var pl: Player = main.player
 	here = {}; _act = ""; label = ""; _naga = -1; talker = ""
+	var deal := stores.label()
 	if errands.there():
 		if pl.cur_speed() < 2.6: _act = "errand"; label = errands.label()
+	elif deal != "":
+		if pl.cur_speed() < 2.6: _act = "agent"; label = deal
 	elif at_goal():
 		if pl.cur_speed() < 2.0: _act = "deliver"; label = "سلّم الأمانة"
 	elif search.ready():
@@ -203,6 +209,7 @@ func look() -> void:
 		if one and one.free and buddy.mode() == "with" and one.at.distance_to(_here()) > 1.8: mate = one; one = null
 		if one: _act = "talk"; talker = one.id; label = one.p["call"]
 		elif here.get("kind") == "shop": _act = "open"; label = "خش الدكان"
+		elif here.get("kind") == "store": _act = "open"; label = "مخزنك" if here["own"] else "المخزن للإيجار"
 		elif here.get("kind") == "cattle": _act = "open"; label = "سوق المواشي"
 		elif _naga >= 0: _act = "milk"; label = "احلب الناقة"
 		elif here.get("kind") == "house" and here["bed"]: _act = "sleep"; label = "نوم"
@@ -222,7 +229,7 @@ func look() -> void:
 	pl.human.gaze(Vector3(who.at.x, WorldData.get_height(who.at.x, who.at.y) + 1.5, who.at.y) if who and pl.ride == null else Vector3.INF)
 	main.hud.set_act_label(label, ACT_ICON.get(here.get("kind", ""), "hand") if _act == "open" else {"deliver": "sack", "errand": "sack", "milk": "milk", "drive": "camel", "return": "camel", "water": "drop", "sleep": "bed", "pick": "car", "pluck": "mango", "eat": "mango"}.get(_act, "hand"))
 
-const ACT_ICON := {"shop": "shop", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "hand", "grove": "mango", "yard_near": "car", "yard_far": "car"}
+const ACT_ICON := {"shop": "shop", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "hand", "grove": "mango", "yard_near": "car", "yard_far": "car", "store": "box"}
 
 static func station(p: Vector2) -> Dictionary:
 	var h := Homes.at(p)
@@ -231,6 +238,8 @@ static func station(p: Vector2) -> Dictionary:
 		return {"kind": "house", "name": h["name"], "pos": Vector2(h["x"], h["z"]), "id": h["id"], "own": own, "bed": own and Homes.bed(h).distance_to(p) < 2.3}
 	var shop := _shop(p)
 	if shop != Vector2.INF: return {"kind": "shop", "name": "دكان • " + WorldData.place_name(shop.x, shop.y), "pos": shop}
+	var store := Stores.station(p)
+	if not store.is_empty(): return store
 	var cattle := HerdBook.market()
 	if not cattle.is_empty() and WorldData.rect_sd(p.x, p.y, cattle) < 2.0: return {"kind": "cattle", "name": cattle["name"], "pos": Vector2(cattle["x"], cattle["z"])}
 	var yard := Stations.here(p)
@@ -300,6 +309,7 @@ func act() -> void:
 	match _act:
 		"deliver": deliver()
 		"errand": errands.act(); look()
+		"agent": stores.act(); look()
 		"milk": milk()
 		"drive": book.start_drive(); look()
 		"water": book.water(); look()

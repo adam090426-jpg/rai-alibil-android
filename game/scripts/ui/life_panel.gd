@@ -3,10 +3,10 @@ extends Pages
 ## صفحة المكان الواقف فيهو (دكان، فريق، بيت، سوق، موقف، جنينة): كاملة زي الرسمة art/ui/design (work، own، gear).
 ## فوق القروش والأكل والموية والراحة، والأقسام عمود على الشمال (شاشة ضيقة: صف فوق). المحفظة ذاتها بقت في التلفون.
 
-const TABS := {"work": ["المشاوير", "sack"], "buy": ["الشرا", "food"], "trade": ["المعروض", "camel"], "gear": ["حاجاتي", "robe"], "herd": ["إبلي", "camel"], "own": ["أملاكي", "home"], "grove": ["الجنينة", "mango"], "crew": ["العمال", "hand"], "broker": ["السمسار", "mango"], "lorry": ["اللواري", "car"], "w_rickshaw": ["ركشة", "car"], "w_karo": ["كارو", "sack"], "w_lorry": ["لوري", "sack"], "w_car": ["عربية", "car"]}
+const TABS := {"work": ["المشاوير", "sack"], "buy": ["الشرا", "food"], "trade": ["المعروض", "camel"], "gear": ["حاجاتي", "robe"], "herd": ["إبلي", "camel"], "own": ["أملاكي", "home"], "store": ["المخزن", "box"], "grove": ["الجنينة", "mango"], "crew": ["العمال", "hand"], "broker": ["السمسار", "mango"], "lorry": ["اللواري", "car"], "w_rickshaw": ["ركشة", "car"], "w_karo": ["كارو", "sack"], "w_lorry": ["لوري", "sack"], "w_car": ["عربية", "car"]}
 ## الأقسام حسب المكان
-const SHOWN := {"stop": ["work"], "shop": ["work", "buy", "gear", "own"], "house": ["own", "buy"], "grove": ["grove", "own"], "shade": ["crew", "broker", "lorry"], "home": ["work", "buy", "herd"], "camp": ["work", "buy"], "cattle": ["trade", "herd", "work"], "office": ["work"], "yard_near": ["w_rickshaw", "w_karo"], "yard_far": ["w_lorry", "w_car"]}
-const ICON := {"home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "flag", "grove": "mango", "shade": "mango", "stop": "car", "yard_near": "car", "yard_far": "car"}
+const SHOWN := {"stop": ["work"], "shop": ["work", "buy", "gear", "own"], "house": ["own", "buy"], "grove": ["grove", "own"], "store": ["store", "own"], "shade": ["crew", "broker", "lorry"], "home": ["work", "buy", "herd"], "camp": ["work", "buy"], "cattle": ["trade", "herd", "work"], "office": ["work"], "yard_near": ["w_rickshaw", "w_karo"], "yard_far": ["w_lorry", "w_car"]}
+const ICON := {"home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "flag", "grove": "mango", "store": "box", "shade": "mango", "stop": "car", "yard_near": "car", "yard_far": "car"}
 const COL := NEED_COL
 const SIDE := 232.0                      # عرض عمود الأقسام
 
@@ -60,10 +60,10 @@ func close() -> void:
 ## الصفحة مغطية الدنيا كلها (main.gd ما بيرسم وراها)
 func covers() -> bool: return visible and _card.visible
 
-func shown() -> Array: return SHOWN[station["kind"]] if station.get("own", true) or station["kind"] == "grove" else ["own"]
+func shown() -> Array: return SHOWN[station["kind"]] if station.get("own", true) or station["kind"] in ["grove", "store"] else ["own"]
 
 func show_tab(t: String) -> void:
-	tab = t; pick = -1; page = 0; _sure = -1; _naming = false
+	tab = t; pick = -1; page = 0; _sure = -1; _naming = false; _moving = false
 	_say("")
 	refresh()
 
@@ -147,6 +147,7 @@ func refresh() -> void:
 		"gear": _gear()
 		"own": _own()
 		"grove": _grove(station["id"])
+		"store": _store(station["id"])
 		"crew": _crew()
 		"broker": _broker()
 		"lorry": _lorry()
@@ -361,22 +362,41 @@ func _one(c: BishariCamel) -> void:
 	if why != "" and station.get("kind") == "cattle" and _note.text == "": _say(why)
 
 # ------------------------------------------------------------------ أملاكي
-const GROUP := {"home": {"c": UiKit.CLAY, "k": UiKit.SAND}, "ride": {"c": BLUE, "k": UiKit.SAND}, "grove": {"c": UiKit.LEAF, "k": UiKit.SAND}}
+const GROUP := {"home": {"c": UiKit.CLAY, "k": UiKit.SAND}, "ride": {"c": BLUE, "k": UiKit.SAND}, "grove": {"c": UiKit.LEAF, "k": UiKit.SAND}, "store": {"c": UiKit.BROWN, "k": UiKit.SAND}}
 static func _paint(list: Array) -> Array: return list.map(func(e: Array) -> Array: return [e[0], e[1], e[2], e[3], e[4], true, GROUP[e[5]]])
 
 func _own() -> void:
 	if station.get("kind") == "house" and not station["own"]: _this_house(); return
 	if page == 2 and Groves.owned(_seen): _my_grove(_seen); return
+	if page == 5 and Stores.owned(_seen): _store(_seen); return
+	if page == 4: _stores(); return
 	if page > 0: _groves(); return
 	var have := _paint(owned_rows())
 	var sale := _paint(sale_rows())
 	sale.append(["mango", "جناين المانجو", "تشتري المحصول أو الأرض", "شوف", func() -> void: page = 1; _say(""); refresh(), true, GROUP["grove"]])
+	sale.append(["box", "المخازن", "تشتري أو تأجّر، وتخزّن المانجو", "شوف", func() -> void: page = 4; _say(""); refresh(), true, GROUP["store"]])
 	var n := ceili(have.size() / 2.0) + ceili(sale.size() / 2.0)
 	var room := (_body.size.y - 72.0) / n
 	head(0, "عندك")
 	var y := fill(32.0, have, 2, maxf(0.0, _body.size.y - 32.0 - minf(room, 78.0) * ceili(have.size() / 2.0)))
 	head(y + 4.0, "للبيع")
 	fill(y + 38.0, sale, 2)
+
+## المخازن المعروضة
+func _stores() -> void:
+	fill(0.0, _paint(store_sale_rows(8)), 1, 60.0)
+	_back(func() -> void: page = 0)
+	UiKit.seat(_body, UiKit.fit(UiKit.label("اضغط على مخزن نورّيك الدرب. الاتفاق عند المخزن", 19, UiKit.DUST), _w() - 190.0), Rect2(190, _body.size.y - 50.0, _w() - 190.0, 46))
+
+## المخزن: الواقف فيهو، أو من «أملاكي»
+func _store(id: String) -> void:
+	var here := tab == "store"
+	var h := store_head(id)
+	UiKit.bold(text(0, h[0], UiKit.GOLD, 23)); text(36, h[1], UiKit.SAND, 20)
+	fill(76.0, store_rows(id, here).map(func(e: Array) -> Array: return e + [GROUP["store"] if e[0] in ["box", "coin"] else {}]), 1, 0.0 if here else 62.0)
+	if here: return
+	_back(func() -> void: page = 0)
+	btn("ورّيني الدرب", Rect2(184, _body.size.y - 52.0, 240, 50), _to_store.bind(id), "gold", "up")
 
 ## بيت معروض، وهو واقف فيهو
 func _this_house() -> void:
@@ -405,6 +425,10 @@ func _my_grove(id: String) -> void:
 	var h := grove_head(id)
 	UiKit.bold(text(0, h[0], UiKit.GOLD, 23)); text(36, h[1], UiKit.SAND, 20)
 	var inside := tab == "grove"
+	if _moving:
+		fill(76.0, move_rows(id, inside).map(func(e: Array) -> Array: return e + [GROUP["store"]]), 1, 62.0)
+		_back(func() -> void: _moving = false)
+		return
 	fill(76.0, grove_rows(id, inside).map(func(e: Array) -> Array: return e + [GROUP["grove"] if e[0] == "mango" else {}]), 1, 0.0 if inside else 62.0)
 	if inside: return
 	_back(func() -> void: page = 1 if tab == "own" else 0)
@@ -461,6 +485,7 @@ func _offer(id: String) -> void:
 
 # ------------------------------------------------------------------ ضل العمال
 var _for := ""                           # العمال لأي جنينة
+var _with := true                        # بيركبو معاك، ولا بيمشو براهم
 func _crew() -> void:
 	var tr := life.groves.trade
 	if not MangoTrade.gathered():
@@ -476,19 +501,27 @@ func _crew() -> void:
 		return
 	var all: int = life.groves.book(_for)["left"]
 	UiKit.bold(text(0, "%s: في الشجر %s" % [Groves.title(_for), Groves.cartons(all)], UiKit.GOLD, 23))
+	var no := tr.no_ride()
+	var half: float = _body.size.x * 0.5 - 5.0
+	btn("معاي في البوفالة", Rect2(half + 10.0, 36, half, 58), func() -> void: _with = true; refresh(), "gold" if _with else "", "car", 22)
+	btn("يمشو براهم", Rect2(0, 36, half, 58), func() -> void: _with = false; refresh(), "" if _with else "gold", "hand", 22)
 	var rows := []
-	for n: int in MangoTrade.TEAMS:
+	for n: int in MangoTrade.WITH_ME if _with else MangoTrade.ALONE:
 		var can := tr.reach(_for, n)
 		var d: float = all / (n * MangoTrade.EACH) / 8.3
 		var t := "بيلحقو %d كرتونة بس قبل آخر الموسم" % can if can < all else ("بيخلّصو في أقل من يوم" if d < 1.0 else "بيخلّصو في حوالي %s" % HerdBook.count(ceili(d), "يوم", "يومين", "أيام", "يوم"))
-		rows.append(["hand", HerdBook.count(n, "عامل", "عاملين", "عمال", "عامل"), t, "%s جنيه" % UiKit.num(tr.wage(_for, n)), _hire.bind(_for, n)])
-	var y := fill(40.0, rows, 1, 90.0)
-	text(y + 2.0, "الأجرة بتندفع هسه، وبيمشو الجنينة طوالي", UiKit.DUST, 19)
+		rows.append(["hand", HerdBook.count(n, "عامل", "عاملين", "عمال", "عامل"), t, "%s جنيه" % UiKit.num(tr.ride_wage(_for, n) if _with else tr.wage(_for, n)), _hire.bind(_for, n)] + ([no == "" and n <= tr.seats()] if _with else []))
+	var y := fill(102.0, rows, 1, 60.0)
+	text(y + 2.0, "الأجرة بتندفع هسه، وبيمشو الجنينة طوالي" if not _with else (no if no != "" else "10 في الضهرية و2 قدام. الترحيل عليك، فالأجرة أقل. الشغل بيبدا لما ينزلو"), UiKit.DUST if not _with or no == "" else UiKit.GOLD, 19)
 	if list.size() > 1: _back(func() -> void: _for = "")
 
 func _hire(id: String, n: int) -> void:
-	var why := life.groves.trade.hire(id, n)
+	var why := life.groves.trade.ride(id, n) if _with else life.groves.trade.hire(id, n)
 	_for = ""
+	if why == "" and _with:
+		close()
+		life.main.hud._say("%d عمال ركبو البوفالة. ودّيهم %s" % [n, Groves.title(id)] if n < 11 else "%d عامل ركبو البوفالة. ودّيهم %s" % [n, Groves.title(id)], "", "car")
+		return
 	refresh()
 	_say(why if why != "" else "اتفقتو. العمال ماشين جنينتك هسه", why == "")
 

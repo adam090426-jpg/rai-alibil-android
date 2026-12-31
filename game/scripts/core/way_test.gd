@@ -7,7 +7,7 @@ var w: WayFinder
 
 func _ready() -> void:
 	if DebugShot.args.is_empty(): DebugShot.args["waytest"] = "1"
-	get_tree().create_timer(150.0).timeout.connect(func() -> void: print("WAYTEST TIMEOUT"); get_tree().quit(2))
+	get_tree().create_timer(float(DebugShot.args.get("max", "150"))).timeout.connect(func() -> void: print("WAYTEST TIMEOUT"); get_tree().quit(2))
 	SaveGame.path = "user://way_test.json"
 	for n in range(1, SaveGame.SLOTS + 1): SaveGame.erase(n)
 	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
@@ -24,6 +24,7 @@ func _ready() -> void:
 	if part in ["", "gates"]: await gates()
 	if part in ["", "map"]: await map()
 	if part in ["", "home"]: await home()
+	if part == "solid": await solid()
 	print("WAYTEST DONE  fails=%d" % _fails)
 	get_tree().quit(1 if _fails else 0)
 
@@ -94,6 +95,57 @@ func roads() -> void:
 	g.route = PackedVector2Array([Vector2(0, 0), Vector2(0, 60), Vector2(80, 60)]); g.cum = PackedFloat32Array([0, 60, 140]); g.at = 20.0
 	g._find_turn(); ok("walking south, a road to the east is on your left", g.turn == -1)
 	g.clear()
+
+# ------------------------------------------------------------------ الخط المرسوم ما بيمر جوه حيطة ولا شجرة
+## بنمشي مع الخط زي اللاعب، وكل شوية بنفحص الستين متر القدامو على الحيطان والشجر الحقيقي في اللعبة
+func solid() -> void:
+	var g: NavGuide = hud.guide
+	var G := func(i: int) -> Vector2: return (W.planted[i]["bb"] as Rect2).get_center()
+	var spot := {}
+	for s: Dictionary in W.start_places(): spot[str(s["id"])] = s["pos"]
+	var vil := W.start_places().filter(func(s: Dictionary) -> bool: return s["group"] == "village").map(func(s: Dictionary) -> Vector2: return s["pos"])
+	var M := Vector2(W.market["x"], W.market["z"])
+	var fac := func(id: String) -> Vector2:
+		for f: Dictionary in W.facilities: if f["id"] == id: return Vector2(f["x"], f["z"])
+		return M
+	var trips := [["السوق ← جنينة 1", M, G.call(0)], ["السوق ← جنينة 2", M, G.call(1)], ["جنينة 3 ← السوق", G.call(2), M], ["جنينة 1 ← جنينة 2", G.call(0), G.call(1)],
+		["بيت ← المستشفى", Vector2(Homes.LIST[1]["x"], Homes.LIST[1]["z"]), fac.call("hospital")], ["مخزن ← مخزن", fac.call("store_south"), fac.call("store_north")],
+		["قرية ← السوق", vil[0], M], ["السوق ← قرية", M, vil[vil.size() - 1]], ["قرية ← قرية", vil[1], vil[2]], ["العباسية ← الإستاد", fac.call("store_abbasia"), Vector2(W.sports_fields[0]["x"], W.sports_fields[0]["z"])]]
+	if DebugShot.args.has("trips"): trips = Array(str(DebugShot.args["trips"]).split(",")).map(func(i: String) -> Array: return trips[int(i)])
+	var hits := 0; var seen := 0; var bush := 0.0; var all := 0.0
+	for wheel: bool in [false, true]:
+		for t: Array in trips:
+			put(t[1]); pl.on_moto = wheel
+			g.set_dest(t[2], "x"); var len := g.total(); all += len
+			var s := 0.0
+			while s < len:
+				if W.road_dist(g.point_at(s).x, g.point_at(s).y) > 9.0: bush += 5.0
+				s += 5.0
+			var bad := {}; var m := 0; var end := 0
+			while g.has_dest and end < 400:
+				end += 1
+				var p := g.point_at(g.at + 25.0) if end > 1 else g.point_at(0.0)
+				if len > 3400.0 and g.at > 1200.0 and g.total() - g.at > 1300.0: p = g.point_at(g.total() - 1200.0)      # الرحلة الطويلة: أولها وآخرها
+				pl.pos = Vector3(p.x, 0, p.y); main.world.load_around(p); g.step(0.2)
+				if not g.has_dest: break
+				await settle(g)
+				var q := g.at + 2.0
+				while q < minf(g.at + 62.0, g.total() - 1.0):
+					var c := g.shown(q); m += 1; q += 1.0
+					var o2 := Collision.collide_wide(Vector3(c.x, 0, c.y), 0.35)
+					if Vector2(o2.x, o2.z).distance_to(c) > 0.05: bad[Vector2i(c / 3.0)] = c
+				if g.total() - g.at < 26.0: break
+			hits += bad.size(); seen += 1
+			print("   %s %s: %.0f m, blocked spots %d %s" % ["عربية" if wheel else "ماشي", t[0], len, bad.size(), str(bad.values().slice(0, 4))])
+			g.clear(); pl.on_moto = false
+	print("   away from streets: %.1f km of %.1f" % [bush / 1000.0, all / 1000.0])
+	ok("the line never goes through a wall or a tree", hits == 0, "%d spots on %d trips" % [hits, seen])
+
+func settle(g: NavGuide) -> void:
+	for i in 400:
+		g._mend_t = minf(g._mend_t, 0.0); g._mend(0.2)
+		if g._mend_t > 0.0: return
+		await get_tree().process_frame
 
 # ------------------------------------------------------------------ البوابات
 func gates() -> void:

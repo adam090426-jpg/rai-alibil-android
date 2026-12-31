@@ -107,13 +107,18 @@ func _ready() -> void:
 	var m := Vector2(WorldData.market["x"], WorldData.market["z"])
 	main.world.load_around(m); pl.pos = Vector3(m.x, 0, m.y)
 	var L: NightLights = main.night_lights
+	# السوق وأجزاؤه بس: خفير العيادة أو الوزارة الجنبو واقف بالليل، وده صاح
+	var in_market := func(p: Vector2) -> bool: return WorldData.rect_sd(p.x, p.y, WorldData.market) < 3.0 or WorldData.market_part(p.x, p.y, 3.0)
 	var here := func(h: float) -> int:
 		WorldClock.set_t(4.0 * 24.0 + h); L._check(); People.tick(get_tree())
-		return People._solid.filter(func(e: Array) -> bool: return not (e[0] as Collision.Col).roof).size()
+		return People._solid.filter(func(e: Array) -> bool: return not (e[0] as Collision.Col).roof and in_market.call(Vector2((e[0] as Collision.Col).x, (e[0] as Collision.Col).z))).size()
 	var n3: int = here.call(3.0); var n10: int = here.call(10.0); var n13: int = here.call(13.0); var n19: int = here.call(19.0)
 	ok("market: empty at night, full in the morning, thin at noon", n3 == 0 and n10 > n13 and n13 > n19 and n19 > 0, "3:00 %d, 10:00 %d, 13:00 %d, 19:00 %d of %d" % [n3, n10, n13, n19, People._solid.size()])
 	here.call(3.0)
-	ok("no people drawn at 3:00", get_tree().get_nodes_in_group(People.NODES).all(func(n: Node3D) -> bool: return not n.visible))
+	var up := get_tree().get_nodes_in_group(People.NODES).filter(func(n: GeometryInstance3D) -> bool:
+		var c: Vector3 = n.global_transform * n.get_aabb().get_center()
+		return n.visible and in_market.call(Vector2(c.x, c.z)))
+	ok("no people drawn at 3:00", up.is_empty(), str(up.map(func(n: GeometryInstance3D) -> String: return "%s %d" % [n.global_transform * n.get_aabb().get_center(), n.get_meta("g")])))
 	for tier in 4:
 		Quality.tier = tier
 		L._hour = -1.0; here.call(19.8)

@@ -25,15 +25,19 @@ func rr(a: float, b: float) -> float: return F.R.randf_range(a, b)
 
 func build(fb: FacilityBuilder, f: Dictionary, scat: Dictionary, col_on: bool, node: Node3D) -> void:
 	kind = f["kind"]
-	if not kind in ["school", "health", "hq", "police", "prison", "base", "public"]: return
+	if not kind in ["school", "health", "hq", "police", "prison", "base", "public", "fuel", "square"]: return
 	F = fb; D = F.B.district; L = scat; _col = col_on
 	k = MeshKit.new(97); _id = str(f["id"])
 	_boards = []
 	var was: int = D.P.state
 	D.P.seed = hash("life" + str(f["id"]))
-	match kind:
+	var own := {"quran_school": _khalwa, "club": _club, "guest_house": _guests, "uni_hostel": _hostel}
+	if own.has(_id): (own[_id] as Callable).call()
+	else: match kind:
 		"school": _school()
-		"health": _hospital()
+		"health": _hospital(["العيادة", "الصيدلية", "المعمل"] if str(f.get("source", "")) == "map_seen" else WARDS)
+		"fuel": _fuel()
+		"square": _square()
 		"public": _office(4)
 		"hq": _locality()
 		"police": _police()
@@ -237,13 +241,13 @@ func _school() -> void:
 
 # ------------------------------------------------------------------ المستشفى
 const WARDS := ["الطوارئ", "العيادة الخارجية", "الصيدلية", "المعمل", "عنبر الرجال", "عنبر النسا", "الأطفال", "الولادة", "الأشعة", "الإدارة"]
-func _hospital() -> void:
+func _hospital(wards: Array) -> void:
 	var n := 0
 	for i in F._blocks.size():
 		if not _big(i): continue
 		var w := _wide(i)
 		var a := _face(i)
-		if n < WARDS.size(): _label(i, WARDS[n], "a03a30" if n == 0 else "2f7a5a")
+		if n < wards.size(): _label(i, wards[n], "a03a30" if n == 0 and wards == WARDS else "2f7a5a")
 		# أسرّة في البرندة، وفيها مرضى مغطّيين، ودرب معلّق
 		if n > 3 or n == 0:
 			for s: float in ([-0.32, 0.32] if w > 22.0 else [0.3]):
@@ -331,6 +335,80 @@ func _office(most: int, names: Array = []) -> void:
 		for s: float in [-0.7, 0.1, 0.8]:
 			if _rnd() < 0.6: var q := _on(i, s, 0.5); _who("manSit" if _rnd() < 0.6 else "womanSit", q.x, q.y, a, People.VISITOR, "", 0.47)
 		n += 1
+
+# ------------------------------------------------------------------ أماكن الأحياء (tools/institutions.js)
+## الخلوة: شيخ وحيران على البروش بألواحهم، من غير علم ولا طابور
+func _khalwa() -> void:
+	for n in 2:
+		var c := _open(rr(-0.3, 0.3) * F._hw, (0.35 - n * 0.5) * F._hd, 2.6)
+		if c.x > 1e8: continue
+		_busy(c.x, c.y, 2.6); marks[_id + ".class"] = c
+		_mat(c.x, c.y, 0.0, 4.2, 3.2, ["b85a44", "c4a868"][n])
+		_who("manSit", c.x, c.y - 1.2, 0.0, People.CLASS, "f1ede4", 0.03)
+		for i in 6:
+			var a := lerpf(-1.25, 1.25, i / 5.0)
+			var q := Vector2(c.x + sin(a) * 1.7, c.y - 1.0 + cos(a) * 1.9)
+			_who("boySit", q.x, q.y, a + PI, People.CLASS, "ebe6da", 0.03, rr(0.9, 1.05))
+			_p(Vector3(q.x, 0.42, q.y), a + PI, Vector3(0.1, 0, 0.32), Vector3(0.24, 0.36, 0.02), "c8a878", Vector3(-0.5, 0, 0))
+	var z := _open(0.0, F._hd * 0.4, 1.2)
+	if z.x < 1e8: _zirs(z.x, z.y, 0.0)
+
+## قعدات في الضل: ترابيز وكراسي
+func _tables(most: int, g: int) -> void:
+	for n in most:
+		var c := _open(rr(-0.55, 0.55) * F._hw, rr(-0.3, 0.65) * F._hd, 2.2)
+		if c.x > 1e8: continue
+		_shade(c.x, c.y); marks[_id + ".table"] = c
+		_b(c.x, 0.68, c.y, 0.8, 0.05, 0.8, "8a6242"); _b(c.x, 0, c.y, 0.09, 0.68, 0.09, WOOD_C)
+		for i in 4:
+			var a := i * PI * 0.5
+			_chair(c.x + sin(a) * 0.95, c.y + cos(a) * 0.95, a + PI, ["3f7fb0", "c23b2c"][n % 2])
+			if _rnd() < 0.7: _who("shirtSit" if _rnd() < 0.55 else "manSit", c.x + sin(a) * 0.95, c.y + cos(a) * 0.95, a + PI, g, "", 0.0)
+func _club() -> void:
+	_tables(4, People.ELDER); _goal(-F._hw * 0.4, -F._hd * 0.2)
+func _guests() -> void:
+	_tables(2, People.VISITOR); _guard_gate("8a8f94")
+	if not F._blocks.is_empty(): _label(0, "الاستقبال", "5a4632")
+func _hostel() -> void:
+	_tables(3, People.VISITOR); _guard_gate("8a8f94")
+func _goal(x: float, z: float) -> void:
+	var g := _open(x, z, 2.6)
+	if g.x > 1e8: return
+	_goal_at(g)
+func _goal_at(g: Vector2) -> void:
+	for s: float in [-1.8, 1.8]: _cyl(g.x + s, 0, g.y, 0.05, 2.0, "e8e4d8", 6)
+	k.box(Vector3(3.7, 0.09, 0.09), Color("e8e4d8"), MeshKit.T(Vector3(g.x, 2.0, g.y)))
+	_busy(g.x, g.y, 2.4)
+
+## الميدان: ساحة فاضية، قونين، وأولاد بيلعبو العصر، وكبار قاعدين في الطرف
+func _square() -> void:
+	var far := minf(F._hd * 0.6, 26.0)
+	_goal_at(Vector2(0, far)); _goal_at(Vector2(0, -far)); marks[_id + ".pitch"] = Vector2.ZERO
+	_busy(0, 0, far * 0.7)
+	k.sphere(0.12, 8, 6, Color("f0ece0"), MeshKit.T(Vector3(1.4, 0.12, 2.0)))
+	for i in 9: _who("boyStand", rr(-0.7, 0.7) * far, rr(-0.75, 0.75) * far, rr(-PI, PI), People.KID_PLAY, "", 0.0, rr(0.9, 1.15))
+	for s: float in [-1.0, 1.0]:
+		var b := Vector2(s * (F._hw - 5.0), F._hd * 0.25)
+		_bench(b.x, b.y, -s * PI * 0.5, 2.4); _busy(b.x, b.y, 1.8); _solid(b.x, b.y, 0.25, 1.2, 0.0, 0.6)
+		for j in 2: _who("manSit", b.x, b.y + (j - 0.5) * 1.1, -s * PI * 0.5, People.ELDER, "", 0.47)
+
+## الطلمبة: مظلة على أربعة عيدان، ماكنتين، وركشة بتعبّي. من غير اسم شركة
+func _fuel() -> void:
+	var z := F._hd * 0.12
+	marks[_id + ".pumps"] = Vector2(0, z)
+	for x: float in [-3.6, 3.6]:
+		for dz: float in [-2.2, 2.2]: _b(x, 0, z + dz, 0.26, 4.0, 0.26, "e8e6df"); _solid(x, z + dz, 0.14, 0.14, 0.0, 4.0)
+	_b(0, 4.0, z, 9.4, 0.5, 6.4, "e8e6df"); _b(0, 4.06, z, 9.5, 0.3, 6.5, "3f7fa8")
+	if _col: var g := F._w(0, z); Collision.add_roof(g.x, g.y, 4.7, 3.2, F._ry, 3.9, 4.6)
+	_b(0, 0, z, 6.2, 0.16, 1.1, "b8b4a8"); _solid(0, z, 3.1, 0.55, 0.0, 1.7)
+	for x: float in [-1.7, 1.7]:
+		_b(x, 0.16, z, 0.75, 1.55, 0.5, "c23b2c" if x < 0.0 else "2f7d46"); _b(x, 1.2, z, 0.6, 0.36, 0.54, "20262a")
+		_b(x + 0.44, 0.8, z, 0.08, 0.4, 0.12, "20262a")
+	_who("capStand", -0.4, z + 1.2, 0.3, People.TRADER, "3f7fa8", 0.0, 1.0, true)
+	_car(1.8, z + 2.2, PI * 0.5, "rickshaw", "d8b021")
+	_busy(0, z, 5.0)
+	for i in 3: _drum(F._hw - 2.0, -F._hd + 2.4 + i * 0.75, ["3f6f8f", "8f3a2c", "3f6f8f"][i])
+	_busy(F._hw - 2.0, -F._hd + 3.2, 1.6)
 
 # ------------------------------------------------------------------ المحلية (من خيال اللعبة)
 func _locality() -> void:
