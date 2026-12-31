@@ -57,7 +57,7 @@ func active() -> bool: return not d().is_empty()
 func step() -> Dictionary: return d()["steps"][d()["i"]]
 ## الشايلو هسه ("" = ما شايل)
 func cargo() -> String: return "" if not active() or d()["i"] == 0 else str(d()["steps"][d()["i"] - 1]["cargo"])
-func late() -> bool: return active() and float(d()["by"]) > 0.0 and WorldClock.t > float(d()["by"])
+func late() -> bool: return active() and float(d()["by"]) > 0.0 and WorldClock.calm() > float(d()["by"])
 
 static func fix(v: Variant) -> Dictionary:
 	var r := SaveGame._dict(v)
@@ -104,7 +104,7 @@ static func has_car(pl: Player) -> bool: return pl.fleet.any(func(v: Motorbike) 
 func offer(st: Dictionary) -> Dictionary:
 	if active() or not life.job().is_empty() or not st.has("pos"): return {}
 	var p: Vector2 = st["pos"]
-	var key := "%d %d %d %d" % [int(WorldClock.t / 6.0), int(life.d()["errands"]), roundi(p.x / 40.0), roundi(p.y / 40.0)]
+	var key := "%d %d %d %d" % [int(WorldClock.calm() / 6.0), int(life.d()["errands"]), roundi(p.x / 40.0), roundi(p.y / 40.0)]
 	if key == _key: return _offer
 	_key = key; _offer = {}
 	var rng := RandomNumberGenerator.new(); rng.seed = hash(key)
@@ -163,7 +163,7 @@ func accept(o: Dictionary) -> void:
 	if active() or o.is_empty(): return
 	var e := o.duplicate(true)
 	e.erase("m")
-	if float(e["by"]) > 0.0: e["by"] = snappedf(WorldClock.t + float(e["by"]), 0.01)
+	if float(e["by"]) > 0.0: e["by"] = snappedf(WorldClock.calm() + float(e["by"]), 0.01)
 	life.d()["errand"] = e
 	_key = ""
 	guide_me()
@@ -273,4 +273,5 @@ func _end() -> void:
 func time_text() -> String:
 	if not active() or float(d()["by"]) <= 0.0: return ""
 	if late(): return "اتأخرت: نص الأجر"
+	if WorldClock.lag > 0.0: return "باقي ليك %s" % HerdBook.count(maxi(1, ceili((float(d()["by"]) - WorldClock.calm()) / 24.0 * maxf(WorldClock.DAY_USUAL, WorldClock.day_len))), "دقيقة", "دقيقتين", "دقايق", "دقيقة")      # سرّع الوقت: الساعة ما بتفيد
 	return "قبل الساعة %s" % WorldClock.text_at(float(d()["by"]))

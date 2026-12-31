@@ -28,15 +28,18 @@ static func _shops(D: DistrictBuilder, L: Dictionary, w: float, grain: bool, col
 	for i in n:
 		var x := (i + 0.5) * step - w * 0.5
 		var p := D._w(x, 0.0)
-		L["shopPair"].add(p.x, y - 0.08, p.y, D._ry, step / 5.0, D.rr(0.95, 1.06), Color(str(Props.SHOP_FRONTS[R.randi() % 6])) * D.rr(0.95, 1.08), 0, 0, 1.0)
+		var tall := D.rr(0.95, 1.06)
+		var fc := Color(str(Props.SHOP_FRONTS[R.randi() % 6])) * D.rr(0.95, 1.08)
+		L["shopPair"].add(p.x, y - 0.08, p.y, D._ry, step / 5.0, tall, fc, 0, 0, 1.0)
 		for side: float in [0.0, PI]:
 			var ry := D._ry + side
 			var out := Vector2(sin(ry), cos(ry))
-			var door := p + out * 2.81 + Vector2(out.y, -out.x) * 0.3
+			var door := p + out * 2.81
 			var col := Color(str(Props.SHOP_DOORS[R.randi() % 6]))
-			L["shopDoor"].add(door.x, y - 0.08, door.y, ry, 1, 1, col * D.rr(0.9, 1.08))
-			L["shopOpen"].add(door.x, y - 0.08, door.y, ry, 0.94, 1, col, 0, 0, 1)
-			DistrictBuilder.sheet(L["zinc"], p.x + out.x * 1.95, y + 3.0 + D.rr(0.0, 0.12), p.y + out.y * 1.95, ry, 0.235, step + 0.1, 4.05, D.zinc_col(0.4, 0.2))
+			DistrictBuilder.shop_front(L, door, ry, y - 0.08, step / 5.0, tall, col * D.rr(0.9, 1.08), fc)
+			var ys := y + 3.0 + D.rr(0.0, 0.12)
+			DistrictBuilder.awning_wood(L, p + out * 3.35, ys - tan(0.235) * 1.4, ry, 0.235, step, 1.15)
+			DistrictBuilder.sheet(L["zinc"], p.x + out.x * 1.95, ys, p.y + out.y * 1.95, ry, 0.235, step + 0.1, 4.05, D.zinc_col(0.4, 0.2))
 			if col_on: Walkers.add_shop(door, ry, 1.0, 0.0, true)
 			var ls := LifeClock.h01(roundi(door.x), roundi(door.y))
 			if ls < 0.2: D.lamp(door.x + out.x * 0.1, y + 2.35, door.y + out.y * 0.1, ry, NightLights.STALL, ls / 0.2)

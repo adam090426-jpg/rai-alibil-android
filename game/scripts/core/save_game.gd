@@ -172,6 +172,7 @@ static func capture(player: Player, guide: NavGuide, extra := {}) -> Dictionary:
 		p["riding"] = {"owner": player.ride.owner_id, "n": _owned(player.herd, player.ride.owner_id).find(player.ride)}
 	s["player"] = p
 	s["clock"] = _r(WorldClock.t)
+	s["day_len"] = WorldClock.day_len; s["clock_lag"] = _r(WorldClock.lag)      # سرعة الوقت الاختارها اللاعب
 	s["moto"] = {"x": _r(player.moto.position.x), "z": _r(player.moto.position.z), "ry": _r(wrapf(player.moto.heading(), -PI, PI)), "on": player.on_moto and player.veh == player.moto}
 	var cars := {}
 	for f in player.fleet: if f != player.moto: cars[f.kind] = {"x": _r(f.position.x), "z": _r(f.position.z), "ry": _r(wrapf(f.heading(), -PI, PI)), "on": player.on_moto and player.veh == f}
@@ -204,6 +205,7 @@ static func restore(main: Node, state: Dictionary) -> bool:
 	var menu: FrontMenu = main.hud.menu
 	session = state.duplicate(true)
 	play_time = maxf(0.0, _num(state.get("play_time"), 0.0))
+	WorldClock.set_day(int(_num(state.get("day_len"), WorldClock.DAY_USUAL))); WorldClock.lag = clampf(_num(state.get("clock_lag"), 0.0), 0.0, 1e7)
 	WorldClock.set_t(_num(state.get("clock"), WorldClock.START_T))          # الحفظات القديمة: من صباح الخريف
 	for i in FrontMenu.CHARACTERS.size():
 		var id: String = FrontMenu.CHARACTERS[i]["id"]

@@ -315,6 +315,50 @@ static func unit_box() -> ArrayMesh:
 	k.verts = v; k.cols = c2
 	return k.commit()
 
+# ---- تفاصيل حيطة الحوش (قريب بس): قطعة وحدة بتتمد على الحيطة. x = الطول (وحدة)، y = الارتفاع (وحدة)، z بالمتر. الحيطة نفسها ±0.15
+## طين: راس مدوّر معووج بارز شوية، وتحت كعب تخين مايل (المطرة بتاكل الحيطة من تحت فبيزيدوها طين)
+static func wall_mud() -> ArrayMesh:
+	var k := MeshKit.new(71)
+	var n := 3
+	var up := [0.0, 0.016, -0.012, 0.0]
+	var out := [0.0, 0.03, -0.012, 0.0]
+	var foot := Color(0.84, 0.81, 0.78)
+	var w := Color(1, 1, 1)
+	for i in n:
+		var a := -0.5 + float(i) / n
+		var b := -0.5 + float(i + 1) / n
+		for s: float in [1.0, -1.0]:
+			var row: Array = []
+			for q: Array in [[a, up[i], out[i]], [b, up[i + 1], out[i + 1]]]:
+				row.append([Vector3(q[0], 0.02, s * (0.25 + q[2])), Vector3(q[0], 0.32 + q[1] * 3.0, s * 0.153), Vector3(q[0], 0.885 + q[1], s * 0.15), Vector3(q[0], 0.905 + q[1], s * (0.18 + q[2] * 0.5)),
+					Vector3(q[0], 0.985 + q[1], s * (0.185 + q[2] * 0.5)), Vector3(q[0], 1.05 + q[1], 0.0)])
+			for e: Array in [[0, 1, foot], [2, 3, w], [3, 4, w], [4, 5, w]]:
+				var p0: Vector3 = row[0][e[0]]
+				var p1: Vector3 = row[0][e[1]]
+				var r0: Vector3 = row[1][e[0]]
+				var r1: Vector3 = row[1][e[1]]
+				if s > 0.0: _q(k, p0, p1, r1, r0, e[2])
+				else: _q(k, r0, r1, p1, p0, e[2])
+	return k.commit()
+
+## طوب: بلاطة فوق الحيطة، وعمود في أول كل قطعة، وقدمة تحت
+static func wall_brick() -> ArrayMesh:
+	var k := MeshKit.new(72)
+	var band := func(x0: float, x1: float, y0: float, y1: float, z: float, col: Color, ends: bool, under: bool) -> void:
+		for s: float in [1.0, -1.0]:
+			_q(k, Vector3(x0 * s, y0, z * s), Vector3(x0 * s, y1, z * s), Vector3(x1 * s, y1, z * s), Vector3(x1 * s, y0, z * s), col) if s > 0.0 \
+				else _q(k, Vector3(x1, y0, -z), Vector3(x1, y1, -z), Vector3(x0, y1, -z), Vector3(x0, y0, -z), col)
+			if under: _q(k, Vector3(x0, y0, z * s), Vector3(x1, y0, z * s), Vector3(x1, y0, 0.14 * s), Vector3(x0, y0, 0.14 * s), col * 0.7)
+		_q(k, Vector3(x0, y1, z), Vector3(x0, y1, -z), Vector3(x1, y1, -z), Vector3(x1, y1, z), col)
+		if ends:
+			_q(k, Vector3(x1, y0, z), Vector3(x1, y1, z), Vector3(x1, y1, -z), Vector3(x1, y0, -z), col)
+			_q(k, Vector3(x0, y0, -z), Vector3(x0, y1, -z), Vector3(x0, y1, z), Vector3(x0, y0, z), col)
+	band.call(-0.5, 0.5, 0.0, 0.23, 0.185, Color(0.80, 0.78, 0.76), false, false)
+	band.call(-0.5, 0.5, 0.985, 1.035, 0.24, Color.WHITE, false, true)
+	band.call(-0.5, -0.4, 0.0, 1.0, 0.25, Color(0.93, 0.92, 0.91), true, false)
+	band.call(-0.516, -0.384, 1.0, 1.085, 0.30, Color.WHITE, true, true)
+	return k.commit()
+
 # ---- الأوض: كل أوضة = جسم بمقاسها الحقيقي + سقف زنك مايل + باب وشباك بمقاس ثابت (فما في شي بيتمطط)
 ## جسم الأوضة: مكعب وحدة قاعدته على الأرض، ضهره (−z) أعلى من وشّه عشان السقف المايل. من غير سقف ولا أرضية
 static func body() -> ArrayMesh:
@@ -351,15 +395,41 @@ static func zinc_sheet() -> ArrayMesh:
 		_q(k, Vector3(0.5 * s, -1, 0.5 * s), Vector3(0.5 * s, 0, 0.5 * s), Vector3(0.5 * s, 0, -0.5 * s), Vector3(0.5 * s, -1, -0.5 * s), e)
 	return k.commit()
 
-static func _door(k: MeshKit, x: float, w: float, h: float) -> void:
-	_panel(k, x, 0, 0.025, w + 0.2, h + 0.12, c("4a4038"))
-	_panel(k, x, 0.04, 0.05, w, h - 0.04, Color.WHITE)
-	_panel(k, x, h * 0.48, 0.065, w, 0.07, Color(0.72, 0.72, 0.72))
+## قطعة بارزة من الحيطة لقدّام (إطار، عتبة، مظلة): الوش والأربعة جوانب، من غير ضهر
+static func _slab(k: MeshKit, x: float, y: float, w: float, h: float, z: float, col: Color) -> void:
+	var x0 := x - w * 0.5
+	var x1 := x + w * 0.5
+	var y1 := y + h
+	_panel(k, x, y, z, w, h, col)
+	_q(k, Vector3(x0, y1, z), Vector3(x0, y1, 0), Vector3(x1, y1, 0), Vector3(x1, y1, z), col)
+	_q(k, Vector3(x1, y, z), Vector3(x1, y, 0), Vector3(x0, y, 0), Vector3(x0, y, z), col * 0.75)
+	_q(k, Vector3(x0, y, 0), Vector3(x0, y1, 0), Vector3(x0, y1, z), Vector3(x0, y, z), col * 0.9)
+	_q(k, Vector3(x1, y, z), Vector3(x1, y1, z), Vector3(x1, y1, 0), Vector3(x1, y, 0), col * 0.9)
 
+## باب داخل في إطارو: كتفين وعتبة فوق، ألواح وعوارض ومسكة، مظلة صغيرة فوق ودرجة تحت
+static func _door(k: MeshKit, x: float, w: float, h: float) -> void:
+	var frame := Color(0.80, 0.80, 0.80)
+	var line := Color(0.42, 0.42, 0.42)
+	for s: float in [-1.0, 1.0]: _slab(k, x + s * (w * 0.5 + 0.055), 0.0, 0.11, h + 0.1, 0.12, frame)
+	_slab(k, x, h, w, 0.1, 0.12, frame)
+	_panel(k, x, 0.0, 0.055, w, h, Color.WHITE)
+	_panel(k, x, 0.0, 0.06, 0.025, h, line)
+	for y: float in [0.24, h * 0.5, h - 0.2]: _panel(k, x, y, 0.066, w, 0.08, Color(0.74, 0.74, 0.74))
+	_panel(k, x + 0.09, h * 0.5 - 0.17, 0.072, 0.05, 0.14, c("2c2824"))
+	_slab(k, x, h + 0.14, w + 0.5, 0.07, 0.34, Color(0.97, 0.95, 0.90))
+	_slab(k, x, 0.0, w + 0.34, 0.19, 0.3, Color(0.88, 0.84, 0.76))
+
+## شباك بضلفتين شيش جوه إطار، وتحتو عتبة وفوقو مظلة
 static func _window(k: MeshKit, x: float, y: float) -> void:
-	_panel(k, x, y - 0.08, 0.025, 1.06, 1.16, c("4a4038"))
-	for s: float in [-0.23, 0.23]: _panel(k, x + s, y, 0.05, 0.43, 1.0, Color.WHITE)
-	k.box(Vector3(1.15, 0.07, 0.12), c("b9ab90"), MeshKit.T(Vector3(x, y - 0.1, 0.06)))
+	var frame := Color(0.80, 0.80, 0.80)
+	for s: float in [-1.0, 1.0]:
+		_slab(k, x + s * 0.5, y - 0.06, 0.09, 1.12, 0.12, frame)
+		_panel(k, x + s * 0.23, y, 0.055, 0.42, 1.0, Color.WHITE)
+		for i in 4: _panel(k, x + s * 0.23, y + 0.12 + i * 0.21, 0.062, 0.31, 0.05, Color(0.5, 0.5, 0.5))
+	_slab(k, x, y + 1.0, 0.92, 0.08, 0.12, frame)
+	_panel(k, x, y, 0.062, 0.035, 1.0, Color(0.36, 0.36, 0.36))
+	_slab(k, x, y - 0.13, 1.24, 0.08, 0.17, Color(0.97, 0.95, 0.90))
+	_slab(k, x, y + 1.12, 1.36, 0.07, 0.32, Color(0.97, 0.95, 0.90))
 
 ## باب وشباك (عرض 2.9 م)، الوش عند z = 0. اللون من النسخة (ضلف الحديد)
 static func front_m() -> ArrayMesh:
@@ -479,6 +549,12 @@ static func _shop_door(k: MeshKit, x: float, z: float, s: float, col: Color) -> 
 		var cx: float = x + float(p[0]) * s
 		var zz: float = z + float(p[2]) * s
 		_q(k, Vector3(cx - hw, 0.1, zz), Vector3(cx - hw, p[1], zz), Vector3(cx + hw, p[1], zz), Vector3(cx + hw, 0.1, zz), p[4])
+	for u: float in [-0.53, 0.53]:
+		for y: float in [0.24, 1.32]:
+			_panel(k, x + u * s, y, z + 0.065 * s, 0.78 * s, 0.72, col.darkened(0.2))
+			_panel(k, x + u * s, y + 0.05, z + 0.07 * s, 0.68 * s, 0.62, col.lightened(0.04))
+	for u: float in [-1.12, 1.12]: _slab(k, x + u * s, 0.0, 0.13 * s, 2.4, z + 0.14 * s, c("5a4c40"))
+	_slab(k, x, 2.36, 2.5 * s, 0.13, z + 0.16 * s, c("5a4c40"))
 	_q(k, Vector3(x - 1.06 * s, 1.1, z + 0.08 * s), Vector3(x - 1.06 * s, 1.2, z + 0.08 * s), Vector3(x + 1.06 * s, 1.2, z + 0.08 * s), Vector3(x + 1.06 * s, 1.1, z + 0.08 * s), col.darkened(0.3))
 
 ## الدكان وهو فاتح (shop_open.gdshader): الألوان في UV عشان لون النسخة للضلفتين بس
@@ -520,14 +596,20 @@ static func shop_open_mat() -> ShaderMaterial:
 ## صف دكاكين 30 م (6 دكاكين): طوب مصفر، حافة مخرّمة فوق، أبواب حديد. الزنك (السقف والمظلة) نسخ براها — DistrictBuilder._shop_row
 static func shops() -> ArrayMesh:
 	var k := MeshKit.new(7)
-	k.box(Vector3(30, 3.3, 5), c("a8916a"), MeshKit.T(Vector3(0, 1.65, 0)), 0.03)
+	var side := c("a8916a")
+	_q(k, Vector3(15, 0, -2.5), Vector3(15, 3.3, -2.5), Vector3(-15, 3.3, -2.5), Vector3(-15, 0, -2.5), side)
+	_q(k, Vector3(15, 0, 2.5), Vector3(15, 3.3, 2.5), Vector3(15, 3.3, -2.5), Vector3(15, 0, -2.5), side)
+	_q(k, Vector3(-15, 0, -2.5), Vector3(-15, 3.3, -2.5), Vector3(-15, 3.3, 2.5), Vector3(-15, 0, 2.5), side)
+	_slab(k, 0, 4.0, 30.1, 0.07, 2.58, side * 1.1)                # بلاطة فوق الساتر
+	for i in 7: k.box(Vector3(0.3, 3.98, 0.16), side * 1.06, MeshKit.T(Vector3(-15.0 + i * 5.0, 1.99, 2.56)))      # أعمدة بين الدكاكين
+	k.box(Vector3(30.0, 0.13, 0.1), c("6e6252"), MeshKit.T(Vector3(0, 2.62, 5.2)))      # مرينة المظلة
 	for i in 6:
 		var x := -12.5 + i * 5
 		var fc := c(SHOP_FRONTS[i])
 		k.box(Vector3(4.96, 0.72, 0.2), fc.darkened(0.04), MeshKit.T(Vector3(x, 3.64, 2.4)))
 		for s: float in [2.505, 2.295]:                       # الفتحات المخرّمة: مربعات غامقة (أرخص من طوب مفرّغ)
 			for j in 5: _panel(k, x - 2.0 + j, 3.58, s, 0.5, 0.26, c("4e4334"))
-		_panel(k, x, 0, 2.515, 4.96, 3.3, fc)
+		HallShops.face(k, func(u: float, y: float, z: float) -> Vector3: return Vector3(x + u, y, 2.5 + z), 2.5, 3.3, fc)
 	for i in 7: k.cyl(0.05, 0.06, 2.75, 3, c("6e6252"), MeshKit.T(Vector3(-14.9 + i * 4.966, 1.37, 5.2)), 0.0, false)
 	_q(k, Vector3(-15, 0.22, 4.9), Vector3(-15, 0.22, 2.5), Vector3(15, 0.22, 2.5), Vector3(15, 0.22, 4.9), c("98876c"))
 	_q(k, Vector3(-15, 0, 4.9), Vector3(-15, 0.22, 4.9), Vector3(15, 0.22, 4.9), Vector3(15, 0, 4.9), c("98876c"))
@@ -660,6 +742,16 @@ static func gate() -> ArrayMesh:
 	var k := MeshKit.new(8)
 	k.box(Vector3(2.5, 2.0, 0.04), Color(0.93, 0.93, 0.93), MeshKit.T(Vector3(1.25, 1.1, 0)))
 	var rim := Color(0.74, 0.74, 0.74)
+	for s: float in [0.04, -0.04]:                       # معيّن بارز في كل مربع، زي أبواب الحدادين
+		for u: float in [0.65, 1.85]:
+			for v: float in [0.62, 1.57]:
+				for e: Array in [[0.34, 1.0, Color(0.80, 0.80, 0.80)], [0.24, 1.3, Color(1, 1, 1)]]:
+					var r: float = e[0]
+					var z: float = s * e[1]
+					_q(k, Vector3(u - r * 1.25, v, z), Vector3(u, v + r, z), Vector3(u + r * 1.25, v, z), Vector3(u, v - r, z), e[2])
+	for i in 9:                                           # سنون حديد فوق الباب
+		var u := 0.17 + i * 0.27
+		_q(k, Vector3(u - 0.03, 2.08, 0.0), Vector3(u, 2.24, 0.0), Vector3(u, 2.24, 0.0), Vector3(u + 0.03, 2.08, 0.0), Color(0.7, 0.7, 0.7))
 	for s: float in [0.035, -0.035]:
 		for q: Array in [[0.06, 0.1, 0.12, 2.0], [2.44, 0.1, 0.12, 2.0], [1.25, 0.1, 2.5, 0.12], [1.25, 1.98, 2.5, 0.12], [1.25, 1.05, 2.5, 0.12]]:
 			_panel(k, q[0], q[1], s, q[2], q[3], rim)

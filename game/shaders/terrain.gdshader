@@ -85,7 +85,8 @@ void fragment() {
 	vec4 so = texture(soil_tex, p * 0.43);
 	vec3 rel = to_linear(so.rgb) / soil_avg;
 	float stony = clamp(smoothstep(0.42, 0.62, mid) * 0.75 + rock + khor * 0.5, 0.25, 1.0) * amt;
-	col *= mix(vec3(1.0), rel, stony) * (0.94 + (b.r - 0.5) * (1.0 - b.g) * 0.5 * amt);
+	rel = mix(vec3(dot(rel, vec3(0.3333))), rel, 0.7);
+	col *= mix(vec3(1.0), rel, stony * 0.68) * (0.94 + (b.r - 0.5) * (1.0 - b.g) * 0.5 * amt);
 	// قاع الخور: رمل فاتح وتموج خفيف. لونو هنا ما من الرؤوس، وسطوعو محدود (0.38) عشان الشمس ما تحرقو أبيض
 	if (khor > 0.01) {
 		float ripple = sin(p.x * 0.55 + p.y * 0.35 + big * 9.0) * 0.5 + 0.5;

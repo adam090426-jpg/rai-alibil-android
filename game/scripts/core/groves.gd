@@ -144,6 +144,9 @@ static func fix(v: Variant) -> Dictionary:
 		for k: String in ["told", "ripe"]: g[k] = g.get(k) == true
 		g["offer"] = _nums(g.get("offer"), ["who", "p", "top", "tries", "until"])
 		g["deal"] = _nums(g.get("deal"), ["who", "n", "sum", "t"])
+		if not g["deal"].is_empty():
+			var o := SaveGame._dict(v[id].get("deal"))
+			g["deal"]["at"] = SaveGame._num(o.get("at"), -1.0); g["deal"]["full"] = o.get("full") == true
 		g["bid"] = _nums(g.get("bid"), ["p", "until"])
 		var cut := []
 		if g.get("cut") is Array: for e: Variant in g["cut"]: if SaveGame._is_num(e) and trees(id).has(int(e)) and not cut.has(int(e)): cut.append(int(e))
@@ -237,9 +240,13 @@ func _page(id: String) -> Dictionary:
 	return g
 
 # ------------------------------------------------------------------ الأفعال ("" = تم)
-## للسمسار، من أي مكان
+## للسمسار: وشك في وشو، في الجنينة أو في «ضل العمال»
+func meets_broker(id: String) -> bool: return at(life._here()) == id or (MangoTrade.at_shade(life._here()) and MangoTrade.broker_here())
 func sell(id: String) -> String:
 	if not owned(id): return "الجنينة ما حقتك"
+	if not meets_broker(id): return "السمسار بيلاقيك في الجنينة أو في «ضل العمال»"
+	return _sell(id)
+func _sell(id: String) -> String:
 	var n: int = book(id)["stock"]
 	if n <= 0: return "ما في كراتين جاهزة"
 	var v := value(id)
@@ -402,12 +409,15 @@ func _seasons() -> void:
 	for id: String in mine().keys():
 		var g: Dictionary = mine()[id]
 		if g["season"] >= 0 and int(g["season"]) != int(s["n"]):
-			if not g["deal"].is_empty(): trade._pay(id, g)
+			if g["deal"].get("full", false):               # المندوب ما بيستنى موسم كامل: خلّاها عند السمسار
+				g["got"] += g["deal"]["sum"]; life.stores.owe(g["deal"]["sum"]); g["deal"] = {}
+				life.main.hud._say("المندوب خلّى قروشك عند السمسار في «ضل العمال»")
+			elif not g["deal"].is_empty(): trade._undo(g)
 			var n := _left_over(id, g)
 			var got: int = int(g["got"]) + n[1] - int(g["spent"])
 			if n[0] > 0:
-				life.add(n[1], "السمسار باع %d كرتونة" % n[0])
-				life.main.hud._say("الموسم انتهى. السمسار باع ليك %s بـ %s جنيه" % [cartons(n[0]), UiKit.num(n[1])], "good")
+				life.stores.owe(n[1])
+				life.main.hud._say("الموسم انتهى. السمسار باع %s، وقروشك عندو في «ضل العمال»: %s جنيه" % [cartons(n[0]), UiKit.num(n[1])], "good")
 			if g["kind"] == "crop":                        # الأرض رجعت لصاحبها
 				got -= int(g["paid"])
 				life.d()["groves"].erase(id)

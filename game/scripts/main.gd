@@ -250,7 +250,7 @@ func _settle() -> void:
 	_res_t = minf(_res_t, -4.0); _res_n = 0
 
 func _process(dt: float) -> void:
-	WorldClock.running = hud != null and hud.started and hud.map_mode == 0 and not hud.settings.visible and not hud.rest.visible and not hud.life_panel.visible and not hud.phone.visible and not hud.talk_panel.visible
+	WorldClock.running = hud != null and hud.started and hud.map_mode == 0 and not hud.settings.visible and not hud.rest.visible and not hud.time_panel.visible and not hud.life_panel.visible and not hud.phone.visible and not hud.talk_panel.visible
 	_rest()
 	if not Quality.mobile() or player == null or (not DebugShot.args.is_empty() and not DebugShot.args.has("adapt")): return
 	if not hud.started or hud.map_mode > 0: return       # القوائم والخريطة ما بتقيس اللعب
@@ -288,7 +288,7 @@ func _rest() -> void:
 	if hud == null or not warmed: return
 	_freeze(hud.phone.visible)
 	var map := hud.map_mode == 1
-	var flat := map or hud.menu.covers() or hud.life_panel.covers() or hud.settings.visible or hud.rest.covers() or _shot != null
+	var flat := map or hud.menu.covers() or hud.life_panel.covers() or hud.settings.visible or hud.rest.covers() or hud.time_panel.visible or _shot != null
 	if stage.disable_3d != flat: stage.disable_3d = flat
 	if not Quality.mobile() or (not DebugShot.args.is_empty() and not DebugShot.args.has("adapt")): return
 	_still_map(map)
@@ -383,8 +383,10 @@ func _setup_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_sky_contribution = 0.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.1
+	# FILMIC: ضل شفاف وألوان نضيفة. AgX كان بيخلي الصورة كلها بني مغبّش (كلام صاحب اللعبة 2026-12-31)
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 4.0
+	env.tonemap_exposure = 1.15
 	# توهّج خفيف حوالين الأماكن المنورة (الشمس، الحيطان البيضا)
 	env.glow_intensity = 0.35
 	env.glow_bloom = 0.06
@@ -393,7 +395,7 @@ func _setup_environment() -> void:
 	# تدريج ألوان دافي (عصر كردفاني)
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.06
-	env.adjustment_contrast = 1.04
+	env.adjustment_contrast = 1.02
 	# غبار/هوا بعيد
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH

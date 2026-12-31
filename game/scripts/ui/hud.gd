@@ -41,6 +41,7 @@ var settings: SettingsPanel
 var stuck: StuckHelp       # زرار «للشارع» لو المركبة انزنقت
 var time_btn: RoundBtn     # الراحة والنوم
 var rest: RestPanel
+var time_panel: TimePanel
 var life: Living            # القروش والمعيشة (main.gd بيوصّلها)
 var life_panel: LifePanel
 var phone: PhonePanel      # التلفون: المحفظة والإبل والأملاك والمكالمات
@@ -201,6 +202,8 @@ func _ready() -> void:
 	root.add_child(settings)
 	rest = RestPanel.new(self)
 	root.add_child(rest)
+	time_panel = TimePanel.new(self)
+	root.add_child(time_panel)
 	life_panel = LifePanel.new(self)
 	root.add_child(life_panel)
 	phone = PhonePanel.new(self)
@@ -360,6 +363,13 @@ func open_rest(house := {}) -> void:
 	joy_draw.queue_redraw()
 	rest.open(house)
 
+## الوقت والمواسم: لمسة على الساعة، من أي مكان (سايق برضو)
+func open_time() -> void:
+	let_go()
+	joy = Vector2.ZERO; joy_id = -1; look_ids.clear(); btn_ids.clear()
+	joy_draw.queue_redraw()
+	time_panel.open()
+
 ## المعيشة: st = المكان الواقف فيهو، أو {} للتلفون
 func open_life(st: Dictionary) -> void:
 	if st.is_empty(): open_phone(); return
@@ -414,6 +424,7 @@ func go_back() -> void:
 	if pad.visible: pad.close(); return
 	if quick.visible: quick.close(); return
 	if settings.visible: settings.back(); return
+	if time_panel.visible: time_panel.close(); return
 	if rest.visible: rest.close(); return
 	if phone.visible: phone.back(); return
 	if life_panel.visible: life_panel.close(); return
@@ -565,6 +576,8 @@ func _press(c: Control, down: bool) -> void:
 		if not down: open_phone()
 	elif c == top.who or c == top.box:
 		if not down: top.toggle()          # الأرقام: كم فاضل وكم ناقص
+	elif c == top.clock:
+		if not down: open_time()
 
 ## الإصبع اتزحلق من البنزين للفرامل (أو العكس): الزرار الجديد هو البيشتغل. باقي الأزرار زي ما هي
 func _swap_pedal(i: int, p: Vector2) -> void:
@@ -584,7 +597,7 @@ func drop_controls() -> void:
 	joy_draw.queue_redraw()
 
 func _input(e: InputEvent) -> void:
-	if not started or settings.visible or rest.visible or life_panel.visible or phone.visible or talk_panel.visible or pad.visible: return
+	if not started or settings.visible or rest.visible or time_panel.visible or life_panel.visible or phone.visible or talk_panel.visible or pad.visible: return
 	if map_mode == 1:
 		if e is InputEventScreenTouch: big.pointer(e.index, e.position, 1 if e.pressed else -1)
 		elif e is InputEventScreenDrag: big.pointer(e.index, e.position, 0)

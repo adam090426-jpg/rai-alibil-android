@@ -48,6 +48,8 @@ func _init(h: Hud) -> void:
 		for c: Control in [who, box]:
 			c.mouse_filter = Control.MOUSE_FILTER_STOP
 			c.gui_input.connect(func(e: InputEvent) -> void: if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: toggle())
+		clock.mouse_filter = Control.MOUSE_FILTER_STOP
+		clock.gui_input.connect(func(e: InputEvent) -> void: if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: hud.open_time())
 	box.visible = false; job.visible = false
 	_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_arrow.position = Vector2(20, 18)
@@ -65,7 +67,7 @@ func layout(vs: Vector2) -> void:
 	clock.position = Vector2(vs.x - hud.SAFE_X - (Hud.MAP_S + CLOCK.x) * 0.5, hud.SAFE_Y + Hud.MAP_S + 4.0); clock.size = CLOCK
 
 func hit(p: Vector2) -> Control:
-	if is_visible_in_tree(): for c: Control in [box, who]: if c.visible and c.get_global_rect().grow(4.0).has_point(p): return c
+	if is_visible_in_tree(): for c: Control in [box, who, clock]: if c.visible and c.get_global_rect().grow(4.0).has_point(p): return c
 	return null
 
 func toggle() -> void: _open(not box.visible)

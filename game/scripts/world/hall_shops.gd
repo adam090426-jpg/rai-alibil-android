@@ -7,6 +7,7 @@ extends RefCounted
 const W := 0.98                 # نص فتحة المحل
 const H := 2.3
 const DEEP := 1.25
+const FLOOR := 0.17
 const BRIGHT := ["b8402c", "d8a838", "3f7f4c", "3f6fa0", "e6dcc6", "9a5a2c", "c86a90", "f0c85a", "5a8fb8", "8a4a7a"]
 
 static var _made := {}
@@ -17,6 +18,8 @@ static func mesh(key: String) -> ArrayMesh:
 		match key:
 			"pair": _made[key] = _pair()
 			"door": _made[key] = _door()
+			"wide": _made[key] = _pair(2.5, 2.75, 3.42)
+			"trim": _made[key] = trim()
 			_: _made[key] = _shop(int(key))
 	return _made[key]
 
@@ -31,27 +34,44 @@ static func mat(door: bool) -> ShaderMaterial:
 static func _quad(k: MeshKit, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color) -> void: Props._q(k, a, b, c, d, col)
 
 ## دكانين ضهر لضهر: 4 م عرض × 5.6 م، وفي كل جهة فتحة وغرفة وراها
-static func _pair() -> ArrayMesh:
+## وش محل واحد بفتحة وغرفة وراها. p = (x، y، z لقدّام) → مكان في المجسم، hw = نص عرض المحل
+static func face(k: MeshKit, p: Callable, hw: float, top: float, col: Color) -> void:
+	var dark := col * Color(0.52, 0.47, 0.41)
+	var wall := func(x0: float, x1: float, y0: float, y1: float, z: float, cc: Color) -> void:
+		_quad(k, p.call(x0, y0, z), p.call(x0, y1, z), p.call(x1, y1, z), p.call(x1, y0, z), cc)
+	wall.call(-hw, -W, 0.0, top, 0.0, col)
+	wall.call(W, hw, 0.0, top, 0.0, col)
+	wall.call(-W, W, H, top, 0.0, col)
+	wall.call(-W, W, 0.0, H, -DEEP, dark)
+	_quad(k, p.call(-W, 0, 0), p.call(-W, H, 0), p.call(-W, H, -DEEP), p.call(-W, 0, -DEEP), dark * 1.15)
+	_quad(k, p.call(W, 0, -DEEP), p.call(W, H, -DEEP), p.call(W, H, 0), p.call(W, 0, 0), dark * 1.15)
+	_quad(k, p.call(-W, H, -DEEP), p.call(-W, H, 0), p.call(W, H, 0), p.call(W, H, -DEEP), dark * 0.8)
+	_quad(k, p.call(-W, FLOOR, 0), p.call(-W, FLOOR, -DEEP), p.call(W, FLOOR, -DEEP), p.call(W, FLOOR, 0), Color(0.5, 0.43, 0.36))
+
+static func _pair(hw := 2.0, top := 3.62, ridge := 0.0) -> ArrayMesh:
 	var k := MeshKit.new(48)
-	var white := Color.WHITE
-	var dark := Color(0.34, 0.31, 0.28)
-	var top := 3.62
 	for s: float in [1.0, -1.0]:
-		var p := func(x: float, y: float, z: float) -> Vector3: return Vector3(x * s, y, (2.8 + z) * s)
-		var wall := func(x0: float, x1: float, y0: float, y1: float, z: float, col: Color) -> void:
-			_quad(k, p.call(x0, y0, z), p.call(x0, y1, z), p.call(x1, y1, z), p.call(x1, y0, z), col)
-		wall.call(-2.0, -W, 0.0, top, 0.0, white)
-		wall.call(W, 2.0, 0.0, top, 0.0, white)
-		wall.call(-W, W, H, top, 0.0, white)
-		wall.call(-W, W, 0.0, H, -DEEP, dark)
-		_quad(k, p.call(-W, 0, 0), p.call(-W, H, 0), p.call(-W, H, -DEEP), p.call(-W, 0, -DEEP), dark * 1.15)
-		_quad(k, p.call(W, 0, -DEEP), p.call(W, H, -DEEP), p.call(W, H, 0), p.call(W, 0, 0), dark * 1.15)
-		_quad(k, p.call(-W, H, -DEEP), p.call(-W, H, 0), p.call(W, H, 0), p.call(W, H, -DEEP), dark * 0.8)
-		_quad(k, p.call(-W, 0.1, 0), p.call(-W, 0.1, -DEEP), p.call(W, 0.1, -DEEP), p.call(W, 0.1, 0), Color(0.5, 0.43, 0.36))
-		wall.call(-W, W, 0.0, 0.1, 0.0, Color(0.7, 0.66, 0.6))
-		for x: float in [-1.96, 1.96]: wall.call(x - 0.045, x + 0.045, 0.0, top, 0.03, Color(0.72, 0.68, 0.62))
-		wall.call(-2.0, 2.0, 2.78, 2.9, 0.025, Color(0.8, 0.76, 0.7))
-		_quad(k, Vector3(2.0 * s, 0, 2.8 * s), Vector3(2.0 * s, top, 2.8 * s), Vector3(2.0 * s, top, -2.8 * s), Vector3(2.0 * s, 0, -2.8 * s), Color(0.88, 0.88, 0.88))
+		face(k, func(x: float, y: float, z: float) -> Vector3: return Vector3(x * s, y, (2.8 + z) * s), hw, top, Color.WHITE)
+		var side := Color(0.88, 0.88, 0.88)
+		_quad(k, Vector3(hw * s, 0, 2.8 * s), Vector3(hw * s, top, 2.8 * s), Vector3(hw * s, top, -2.8 * s), Vector3(hw * s, 0, -2.8 * s), side)
+		if ridge > 0.0:
+			for v: Vector3 in [Vector3(hw * s, top, 2.8 * s), Vector3(hw * s, ridge, 0), Vector3(hw * s, top, -2.8 * s)]:
+				k.verts.append(v); k.cols.append(side)
+	return k.commit()
+
+## الحاجات البارزة من الوش (قريب بس): كتفين وعتبة خشب وإطار ودرجة وكعب. اللون من النسخة = لون الحيطة
+static func trim() -> ArrayMesh:
+	var k := MeshKit.new(73)
+	var w := Color.WHITE
+	var wood := Color(0.42, 0.36, 0.31)
+	for s: float in [-1.0, 1.0]:
+		Props._slab(k, s * 1.965, 0.0, 0.07, 2.36, 0.15, w)
+		Props._slab(k, s * 1.965, 0.0, 0.1, 0.5, 0.18, w * 0.8)
+		Props._slab(k, s * 0.955, FLOOR, 0.055, H - FLOOR, 0.1, wood)
+		Props._panel(k, s * 1.46, 0.0, 0.03, 0.94, 0.44, w * 0.74)
+	Props._slab(k, 0.0, H - 0.03, 2.2, 0.1, 0.13, wood)
+	Props._slab(k, 0.0, H + 0.07, 4.0, 0.05, 0.17, w * 0.95)
+	Props._slab(k, 0.0, 0.0, 2.3, FLOOR, 0.4, w * 0.82)
 	return k.commit()
 
 ## الألوان في UV عشان لون النسخة يلوّن الباب بس. leaf = من ياتو نقطة بتبدا الضلف
@@ -66,14 +86,23 @@ static func _commit(k: MeshKit, leaf: int) -> ArrayMesh:
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
 
+## ضلفة باب حديد: عوارض، ومستطيلين بارزين (خط غامق وجوه فاتح)
+static func leaf(k: MeshKit, x: float, z: float, c: Color) -> void:
+	Props._panel(k, x, 0.12, z, 0.95, H - 0.16, c)
+	for y: float in [0.3, 1.16, 2.0]: Props._panel(k, x, y, z + 0.012, 0.95, 0.06, c * 0.84)
+	for y: float in [0.46, 1.32]:
+		Props._panel(k, x, y, z + 0.006, 0.74, 0.58, c * 0.8)
+		Props._panel(k, x, y + 0.04, z + 0.01, 0.66, 0.5, c * 0.95)
+	Props._panel(k, x - 0.45, 0.12, z + 0.014, 0.04, H - 0.16, c * 0.8)
+	Props._panel(k, x + 0.45, 0.12, z + 0.014, 0.04, H - 0.16, c * 0.8)
+
 static func _door() -> ArrayMesh:
 	var k := MeshKit.new(51)
 	Props._panel(k, 0, 0.1, 0.02, W * 2.0 + 0.1, H - 0.08, Color("3c3630"))
 	var a := k.verts.size()
 	for s: float in [-1.0, 1.0]:
 		var c := Color(1, 1, 1) if s < 0.0 else Color(0.92, 0.92, 0.92)
-		Props._panel(k, s * 0.495, 0.12, 0.05, 0.95, H - 0.16, c)
-		for y: float in [0.3, 1.16, 2.0]: Props._panel(k, s * 0.495, y, 0.062, 0.95, 0.06, c * 0.72)
+		leaf(k, s * 0.495, 0.05, c)
 	Props._panel(k, 0.12, 1.06, 0.075, 0.09, 0.13, Color(0.35, 0.3, 0.2))        # القفل
 	return _commit(k, a)
 
@@ -151,6 +180,5 @@ static func _shop(what: int) -> ArrayMesh:
 			for i in 2: k.box(Vector3(0.36, 0.5, 0.34), Color("c8b088"), MeshKit.T(Vector3(0.62, 0.35, -0.62 + i * 0.4)), 0.05)
 	var a := k.verts.size()
 	for s: float in [-1.0, 1.0]:                                # الضلفتين مفتوحات على الحيطة
-		Props._panel(k, s * (W + 0.48), 0.12, 0.05, 0.95, H - 0.16, Color.WHITE)
-		for y: float in [0.3, 1.16, 2.0]: Props._panel(k, s * (W + 0.48), y, 0.062, 0.95, 0.06, Color(0.72, 0.72, 0.72))
+		leaf(k, s * (W + 0.48), 0.05, Color.WHITE)
 	return _commit(k, a)

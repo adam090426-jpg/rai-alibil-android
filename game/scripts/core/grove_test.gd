@@ -225,15 +225,18 @@ func trading(cost: int) -> void:
 			tk.load = 1.0
 	else: at(WorldClock.t + 3.0)
 	G._t = 0.0; G.tick()
-	ok("paid when it is loaded, once", life.money() == m + q[1] and Groves.mine()[id]["deal"].is_empty(), str(q))
-	G._t = 0.0; G.tick(); ok("once only", life.money() == m + q[1])
+	ok("loaded: the money is still in the agent's hand", life.money() == m and Groves.mine()[id]["deal"].get("full", false))
+	put(tr.spot(id)); tr.act()
+	ok("paid by hand, once", life.money() == m + q[1] and Groves.mine()[id]["deal"].is_empty(), str(q))
+	tr.act(); G._t = 0.0; G.tick(); ok("once only", life.money() == m + q[1], "%d %s" % [life.money() - m - q[1], str(life.d()["log"].slice(0, 2))])
 	var net: int = Groves.mine()[id]["got"] - Groves.mine()[id]["spent"]
 	print("  season: got %d, workers %d, net %d, land %d" % [Groves.mine()[id]["got"], cost, net, Groves.price(id)])
 	ok("the land pays back in some years, not one", net * 3 < Groves.price(id) and net * 14 > Groves.price(id), "%.1f years" % (float(Groves.price(id)) / net))
-	# بعيد: القروش بتجي بالزمن
+	# بعيد: ما في قروش بتجي براها
 	Groves.mine()[id]["deal"] = {"who": 1, "n": 5, "sum": 70, "t": WorldClock.t + 1.0}
 	put(Vector2(-900, 1500)); at(WorldClock.t + 1.1); m = life.money(); G._t = 0.0; G.tick()
-	ok("far away the money comes on time", life.money() == m + 70)
+	ok("far away no money comes by itself", life.money() == m and not Groves.mine()[id]["deal"].is_empty())
+	Groves.mine()[id]["deal"] = {}
 
 func tick_on() -> void: G._t = 0.0; G.tick()
 
@@ -256,7 +259,7 @@ func crop_only() -> void:
 	ok("workers for the crop", tr.hire(o, 15) == "" and life.money() == m - w, str(w))
 	at(Groves.season()["to"] - 0.6); tick_on(); m = life.money(); var st: int = G.book(o)["stock"]
 	at(Groves.season()["to"] + 2.0); tick_on()
-	ok("after the season it goes back, the cartons are sold", not Groves.owned(o) and life.money() > m and st > 0, "%d cartons, %d" % [st, life.money() - m])
+	ok("after the season it goes back, the cartons are sold", not Groves.owned(o) and life.money() == m and Stores.due() > 0 and st > 0, "%d cartons, %d" % [st, Stores.due()])
 	tick_on(); ok("the land plot stays yours", Groves.kind(id) == "land")
 	# ربح وخسارة: كل القطع، 6 مواسم، سعر صاحبها، 10 عمال، تاجر متوسط
 	var win := 0; var all := 0; var best := -INF; var worst := INF
@@ -297,10 +300,11 @@ func ending() -> void:
 	var m := life.money()
 	at(Groves.season()["to"] + 30.0)
 	tick_on()
-	var got := life.money() - m
-	ok("what is left after the season is sold by the broker, once", got > 500 and life.d()["log"][0]["n"] == got, "%d" % got)
+	var got := Stores.due(); tick_on()
+	ok("what is left after the season is sold by the broker, once, and he keeps the money", got > 500 and Stores.due() == got and life.money() == m, "%d" % got)
 	tick_on()
-	ok("once only", life.money() - m == got)
+	put(MangoTrade.SHADE + Vector2(0, 3)); at(floorf(WorldClock.t / 24.0) * 24.0 + 33.0); G.trade.act(); G.trade.act()
+	ok("he hands it over once", life.money() - m == got and Stores.due() == 0)
 	var worst := 0
 	put(Groves.board_at(id)); for i in 6: tick_on()
 	for i in 8:

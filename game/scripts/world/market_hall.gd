@@ -19,7 +19,7 @@ const NAMES := {CLOTH: "القماش والتياب", SPICE: "البهارات �
 ## الأبواب: [x، z، العرض على x؟]
 const DOORS := [[-36.0, -HZ, true], [0.0, -HZ, true], [36.0, -HZ, true], [-36.0, HZ, true], [0.0, HZ, true], [36.0, HZ, true],
 	[-HX, -20.0, false], [-HX, 0.0, false], [-HX, 20.0, false], [HX, -20.0, false], [HX, 0.0, false], [HX, 20.0, false]]
-const OWN := ["zinc", "post", "drape", "pots", "goodsA", "sacks"]
+const OWN := ["shopFace", "trim", "zinc", "post", "drape", "pots", "goodsA", "sacks"]
 const SHOPS := [CLOTH, SPICE, WEAR, FOOD, POTS]
 
 static func rect() -> Dictionary:
@@ -95,7 +95,8 @@ static func _row(D: DistrictBuilder, L: Dictionary, H: Dictionary, y: float, s: 
 		var lx := at if turn else u
 		var lz := u if turn else at
 		var p := D._w(lx, lz)
-		H["pair"].add(p.x, y - 0.08, p.y, ry, step / 4.0, 1.0, Color(str(Props.SHOP_FRONTS[R.randi() % 6])) * D.rr(0.86, 1.02), 0, 0, 1.0)
+		var fc := Color(str(Props.SHOP_FRONTS[R.randi() % 6])) * D.rr(0.86, 1.02)
+		H["pair"].add(p.x, y - 0.08, p.y, ry, step / 4.0, 1.0, fc, 0, 0, 1.0)
 		# السقف: كل دكانين لوح، بارتفاع وميلة شوية مختلفين
 		DistrictBuilder.sheet(H["zinc"], p.x, y + 3.5 + D.rr(0.0, 0.16), p.y, ry, D.rr(-0.035, 0.035), step + 0.16, 5.95, D.zinc_col(0.62, 0.07))
 		for side: float in [1.0, -1.0]:
@@ -109,11 +110,13 @@ static func _row(D: DistrictBuilder, L: Dictionary, H: Dictionary, y: float, s: 
 			var kind: int = what if what != STREET else [FOOD, POTS, WEAR, FOOD, CLOTH][R.randi() % 5]
 			H["door"].add(door.x, y - 0.08, door.y, a, step / 4.0, 1, col, 0, 0, 1)
 			H[kind].add(door.x, y - 0.08, door.y, a, step / 4.0, 1, col, 0, 0, 1)
+			DistrictBuilder.shop_face(H, door, a, y - 0.08, step / 4.0, 1.0, fc)
 			if col_on: Walkers.add_shop(door, a, 1.0, 0.0, true)
 			_goods(H, D, what, door, out, along, a, y, col_on)
 			if street:      # مظلة على الشارع
 				var m := p + out * (DEEP + 0.75)
 				DistrictBuilder.sheet(H["zinc"], m.x, y + 2.95, m.y, a, 0.2, step + 0.1, 1.75, D.zinc_col(0.45, 0.18))
+				DistrictBuilder.awning_wood(H, m, y + 2.95, a, 0.2, step, 1.75, true)
 			var ls := LifeClock.h01(roundi(door.x * 2.0), roundi(door.y * 2.0))
 			if ls < 0.12: D.lamp(door.x + out.x * 0.12, y + 2.6, door.y + out.y * 0.12, a, NightLights.STALL, ls / 0.12)
 			elif ls > 0.8:

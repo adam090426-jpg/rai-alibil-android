@@ -358,7 +358,9 @@ func grove_rows(id: String, inside: bool) -> Array:
 	if s["on"]: t = ("العمال شغالين: لقّطو %d كرتونة" % c["men"]) if c["busy"] else ("العمال خلّصو الشجر" if hired else ("الشجر كلو اتلقط" if c["left"] <= 0 else "جيب عمال من «ضل العمال»"))
 	var want: bool = s["on"] and not hired and c["left"] > 0
 	out.append(["hand", t, "", "ورّيني" if want else "", _to_shade, want])
-	if not g["deal"].is_empty(): out.append(["car", "عربية تاجر %s جاية" % MangoTrade.city(g["deal"]), "بتشيل %s" % Groves.cartons(g["deal"]["n"]), "%s جنيه" % UiKit.num(g["deal"]["sum"]), refresh, false])
+	if not g["deal"].is_empty():
+		var came: bool = g["deal"].get("full", false) or g["deal"].get("at", -1.0) >= 0.0
+		out.append(["coin" if g["deal"].get("full", false) else "car", "المندوب مستنيك بالقروش عند اللوحة" if g["deal"].get("full", false) else ("مندوب تاجر %s مستنيك في الجنينة" if came else "عربية تاجر %s جاية") % MangoTrade.city(g["deal"]), "%s • %s جنيه" % [Groves.cartons(g["deal"]["n"]), UiKit.num(g["deal"]["sum"])], "ورّيني" if came else "", func() -> void: hud.guide.set_dest(gr.trade.spot(id), Groves.title(id)); close(), came])
 	elif not g["offer"].is_empty(): out.append(["call", "تاجر %s مستني ردك" % MangoTrade.city(g["offer"]), "", "ردّ", _answer.bind(id), true])
 	else: out.append(["call", "التجار بيتصلو لما الكراتين تجهز", "", "", refresh, false])
 	if inside and c["stock"] > 0:                # للسمسار كلها، أو يشحن براهو
@@ -366,7 +368,7 @@ func grove_rows(id: String, inside: bool) -> Array:
 		out.append(["sack", "اشحن السوق براك: %s" % Groves.cartons(bed[0]), "", "%s جنيه" % UiKit.num(bed[1]), _load_up.bind(id), true])
 	if c["stock"] > 0 and not Stores.hauling_any(id): out.append(["box", "انقلها لمخزنك" if not Stores.mine().is_empty() else "ما داير تبيع هسه؟ أجّر مخزن", "", "شوف", _pick_store.bind(true), true])
 	elif Stores.hauling_any(id): out.append(["car", "دفار الترحيل للمخزن في الدرب", "", "", refresh, false])
-	out.append(["mango", "بيع للسمسار: %s" % Groves.cartons(c["stock"]) if c["stock"] > 0 else "السمسار: ما في كراتين جاهزة", "", "%s جنيه" % UiKit.num(gr.value(id)) if c["stock"] > 0 else "", _sell_mango.bind(id), c["stock"] > 0])
+	out.append(["mango", "بيع للسمسار: %s" % Groves.cartons(c["stock"]) if c["stock"] > 0 else "السمسار: ما في كراتين جاهزة", "", "%s جنيه" % UiKit.num(gr.value(id)) if c["stock"] > 0 else "", _sell_mango.bind(id), c["stock"] > 0 and gr.meets_broker(id)])
 	if g["kind"] == "land": out.append(["coin", "متأكد؟ اضغط تاني عشان تبيع الأرض" if _sure == 1 else "بيع الأرض للسمسار", "", "%s جنيه" % UiKit.num(gr.trade.land_broker(id)), _sell_land.bind(id, true), true])
 	return out
 
@@ -401,7 +403,7 @@ func store_head(id: String) -> Array:
 	var g: Dictionary = Stores.mine()[id]
 	var on_way := life.stores.coming(id)
 	return [("المخزن حقك" if g["kind"] == "own" else "مؤجّر، باقي %s" % days(Stores.days_left(id))) + " • %s من %s كرتونة" % [UiKit.num(g["n"]), UiKit.num(Stores.cap(id))],
-		("المانجو %s" % Stores.look_of(id) if g["n"] > 0 else "فاضي. انقل ليهو من صفحة جنينتك") + (" • جاية %s" % Groves.cartons(on_way) if on_way > 0 else "")]
+		("المانجو %s، %s" % [Stores.look_of(id), Stores.life_text(id)] if g["n"] > 0 else "فاضي. انقل ليهو من صفحة جنينتك") + (" • جاية %s" % Groves.cartons(on_way) if on_way > 0 else "")]
 
 ## [أيقونة، عنوان، تحتو، الجنبو، فعل، بينضغط]. inside = واقف في المخزن
 func store_rows(id: String, inside: bool) -> Array:
@@ -425,7 +427,7 @@ func store_rows(id: String, inside: bool) -> Array:
 		if inside:
 			var q := st.bed_sum(id)
 			out.append(["sack", "اشحن السوق براك: %s" % Groves.cartons(q[0]), "", "%s جنيه" % UiKit.num(q[1]), _store_do.bind("market", id, 0), true])
-		out.append(["mango", "بيع للسمسار: %s" % Groves.cartons(n), "", "%s جنيه" % UiKit.num(int(n * Stores.broker_price(id))), _store_do.bind("sell", id, 0), true])
+		out.append(["mango", "بيع للسمسار: %s" % Groves.cartons(n), "" if inside else "بيلاقيك في المخزن", "%s جنيه" % UiKit.num(int(n * Stores.broker_price(id))), _store_do.bind("sell", id, 0), inside])
 	if g["kind"] == "rent":
 		out.append(["clock", "زيد الإيجار 3 أيام", "", "%s جنيه" % UiKit.num(Stores.rent_price(id, 3)), _store_do.bind("rent", id, 3), true])
 		if inside: out.append(["coin", "اشتريهو، بيبقى حقك", "", "%s جنيه" % UiKit.num(z["buy"]), _store_do.bind("buy", id, 0), true])

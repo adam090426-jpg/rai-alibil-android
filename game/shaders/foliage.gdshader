@@ -51,6 +51,10 @@ void vertex() {
 	float f = sin(TIME * 4.1 + VERTEX.x * 2.1 + VERTEX.z * 1.7 + wp.x) * flutter * card * step(0.02, h);
 	VERTEX.y += f;
 	VERTEX.x += f * 0.6;
+	// نور السما: فوق فاتح ودافي، وتحت أغمق وأبرد. وقلب التاج ما أسود
+	vec3 wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	float sky = wn.y * 0.5 + 0.5;
+	if (card > 0.5) COLOR.rgb = (COLOR.rgb * 0.72 + 0.28) * mix(vec3(0.70, 0.84, 0.92), vec3(1.17, 1.14, 0.94), sky);
 	COLOR.rgb *= 1.0 - w_wet * 0.14;
 }
 
@@ -75,7 +79,9 @@ void fragment() {
 		}
 		float l = dot(t.rgb, vec3(0.3, 0.59, 0.11));
 		col = mix(t.rgb, l * green_col * 1.02, grow * s_green);
-		col = mix(col, l * dry_col * 1.25, dry * s_dry) * COLOR.rgb * gain;
+		col = mix(col, l * dry_col * 1.25, dry * s_dry);
+		// خضرة هادية زي شجر السافنا: أقل صراخ وأميل للزيتوني
+		col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(1.04, 1.03, 0.68), col, 0.70) * 1.02 * COLOR.rgb * gain;
 	}
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	ALBEDO = col;

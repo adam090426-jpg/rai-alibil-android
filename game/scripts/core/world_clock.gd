@@ -16,6 +16,9 @@ const NIGHT_MIN := 12.0
 const DAY_MIN := 36.0
 const SEASON_DAYS := 4
 const YEAR_DAYS := 12
+## اليوم كلو كم دقيقة حقيقية: اللاعب بيختار (ui/time_panel.gd). 48 = العادي
+const DAY_LENGTHS := [2, 5, 10, 20, 48, 90]
+const DAY_USUAL := 48
 ## الشهر الحقيقي عند بداية كل فصل (0 = أول يناير). الخريف يونيو–أكتوبر، الشتا نوفمبر–فبراير، الصيف مارس–مايو
 const MONTH_FROM := [5.0, 10.0, 14.0, 17.0]
 const START_T := 24.0 + 6.5             # يوم 2 في الخريف، الصباح
@@ -34,6 +37,8 @@ const DUSTS := [0.05, 0.10, 0.35, 0.55, 0.75, 0.60, 0.25, 0.0, 0.0, 0.0, 0.0, 0.
 var t := START_T
 var running := false                    # main.gd بيشغّلها وقت اللعب بس
 var frozen := false
+static var day_len := DAY_USUAL         # اختيار اللاعب، محفوظ مع الرحلة
+var lag := 0.0                          # كم ساعة زادت من التسريع (calm)
 # ---- محسوبة (قراية بس)
 var hour := FROZEN_HOUR                 # 0..24
 var day := 0                            # اليوم من بداية الرحلة
@@ -61,14 +66,28 @@ func _ready() -> void:
 func _args() -> Dictionary: return DebugShot.args
 
 func _process(dt: float) -> void:
-	if running and not frozen: t += minf(dt, 0.5) / 60.0 * rate(hour_of(t))
+	if running and not frozen:
+		var h := minf(dt, 0.5) / 60.0 * rate(hour_of(t))
+		t += h; lag += h * (1.0 - 1.0 / fast())
 	_tick -= dt
-	if _tick <= 0.0: _tick = 0.1; refresh()
+	if _tick <= 0.0: _tick = 0.1 if fast() < 4.0 else 0.05; refresh()
 
 ## ساعات اللعبة في الدقيقة الحقيقية (الليل أسرع)
 static func rate(h: float) -> float:
 	var night := 24.0 - NIGHT_FROM + NIGHT_TO
-	return night / NIGHT_MIN if h >= NIGHT_FROM or h < NIGHT_TO else (24.0 - night) / DAY_MIN
+	return (night / NIGHT_MIN if h >= NIGHT_FROM or h < NIGHT_TO else (24.0 - night) / DAY_MIN) * pace()
+
+## كم مرة أسرع من العادي (0.5 = أبطأ)
+static func pace() -> float: return float(DAY_USUAL) / day_len
+static func fast() -> float: return maxf(1.0, pace())
+## الساعات من غير التسريع: للمهلات والجوع والحاجات البتاخد زمن من إيد اللاعب (مشوار، زول مستنيك). النوم بيتحسب فيها.
+## لو اللاعب ما سرّع: زي t بالظبط
+func calm() -> float: return t - lag
+## الزمن مشى عادي بين قرايتين؟ (أكبر من كده: نوم أو سفر أو حفظة تانية)
+static func flowed(h: float) -> bool: return h < 0.2 * fast()
+func set_day(n: int) -> void: day_len = n if DAY_LENGTHS.has(n) else DAY_USUAL
+## كم دقيقة حقيقية في كم ساعة لعب (تقريباً)
+static func real_min(h: float) -> float: return h / 24.0 * day_len
 
 static func hour_of(x: float) -> float: return fposmod(x, 24.0)
 
@@ -80,7 +99,7 @@ func skip_to(h: float) -> float:
 	refresh()
 	return d
 
-func new_game() -> void: t = START_T; refresh()
+func new_game() -> void: day_len = DAY_USUAL; lag = 0.0; t = START_T; refresh()
 
 func set_t(v: float) -> void: t = maxf(0.0, v); refresh()
 

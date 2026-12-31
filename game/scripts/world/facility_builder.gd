@@ -98,6 +98,7 @@ func _walls(L: Dictionary, st: Dictionary, gx: float, col_on: bool) -> void:
 			var ry := atan2(-(q.y - p.y), q.x - p.x)
 			L["wall"].add(m.x, _y - 0.4, m.y, ry, p.distance_to(q) + 0.05, H, col, 0, 0, 0.28)
 			if st.has("belt"): L["wall"].add(m.x, _y - 0.4, m.y, ry, p.distance_to(q) + 0.03, 1.15, Color(str(st["belt"])), 0, 0, 0.32)
+			DistrictBuilder.wall_trim(L, p, q, _y - 0.4, H, col, true)
 			L["wall"].add(p.x, _y - 0.4, p.y, ry, 0.42, H + 0.22, Color(str(st["post"])), 0, 0, 0.42)      # عمود كل 12 م
 			if col_on: Collision.add_box(m.x, m.y, p.distance_to(q) * 0.5, 0.18, ry, H - 0.4)
 	for sg: float in [-1.0, 1.0]:
@@ -295,12 +296,13 @@ func _shops_block(L: Dictionary, b: Array, a: float, w: float, d: float, col: Co
 	var body_d := maxf(d - 2.2, 4.4)
 	for i in n:
 		var p := _at(b, w * ((i + 0.5) / n - 0.5), 0, a)
-		L["shopPair"].add(p.x, _y - 0.08, p.y, _ry + a, w / n / 5.0, 1.0, col * rr(0.92, 1.08), 0, 0, body_d / 5.6)
+		var fc := col * rr(0.92, 1.08)
+		L["shopPair"].add(p.x, _y - 0.08, p.y, _ry + a, w / n / 5.0, 1.0, fc, 0, 0, body_d / 5.6)
 		for s: float in [0.0, PI]:
 			var ry := _ry + a + s
-			L["shopDoor"].add(p.x + sin(ry) * (body_d * 0.5 + 0.01), _y - 0.08, p.y + cos(ry) * (body_d * 0.5 + 0.01), ry, 1, 1, Color(str(Props.SHOP_DOORS[R.randi() % 6])))
+			var dc := Color(str(Props.SHOP_DOORS[R.randi() % 6]))
 			var door := Vector2(p.x + sin(ry) * (body_d * 0.5 + 0.01), p.y + cos(ry) * (body_d * 0.5 + 0.01))
-			L["shopOpen"].add(door.x, _y - 0.08, door.y, ry, 0.94, 1, Color(str(Props.SHOP_DOORS[i % 6])), 0, 0, 1)
+			DistrictBuilder.shop_front(L, door, ry, _y - 0.08, w / n / 5.0, 1.0, dc, fc, -1, body_d / 5.6)
 			if col_on: Walkers.add_shop(door, ry, 1.1, 0.0, true)
 			var run := body_d * 0.5 + 1.1
 			var rust := R.randf()

@@ -1,6 +1,6 @@
 extends Node
 ## فحص المخازن ومندوب التاجر (stores.gd، store_haul.gd):
-## godot --headless --path game res://scripts/core/store_test.tscn -- --storetest --mobile --part=rules|ways|agent|crew [--store=id]
+## godot --headless --path game res://scripts/core/store_test.tscn -- --storetest --mobile --part=rules|ways|agent|crew|lead|time|hand [--store=id]
 var _fails := 0
 var main: Node
 var life: Living
@@ -34,6 +34,9 @@ func _ready() -> void:
 		"ways": ways()
 		"agent": await agent()
 		"crew": await crew()
+		"lead": await lead()
+		"time": time()
+		"hand": hand()
 	print("STORETEST DONE fails=%d" % _fails)
 	get_tree().quit(1 if _fails else 0)
 
@@ -128,7 +131,7 @@ func owning() -> void:
 	m = life.money(); var n: int = Stores.mine()[c]["n"]
 	life.d()["stores"]["offer"] = {}; life.d()["stores"]["deal"] = {}
 	pass_h(8.0)
-	ok("the rent ends, the broker pays for the rest", not Stores.owned(c) and n == 100 and life.money() > m, "%d" % (life.money() - m))
+	ok("the rent ends, the broker keeps the money for you", not Stores.owned(c) and n == 100 and life.money() == m and Stores.due() > 0, str(Stores.due()))
 	life.d()["stores"] = Stores.blank()
 
 func _grove() -> String:
@@ -195,7 +198,7 @@ func storing() -> void:
 	Stores.mine()[a]["age"] = WorldClock.t - 160.0
 	ok("dearer after the season, cheaper when old", p1 > p0 * 1.1 and Stores.broker_price(a) < p1 * 0.7, "%.1f %.1f %.1f" % [p0, p1, Stores.broker_price(a)])
 	m = life.money(); Stores.mine()[a]["age"] = WorldClock.t - 170.0; Stores.mine()[a]["until"] = WorldClock.t + 100.0; ticks()
-	ok("too old: the broker takes them", Stores.mine()[a]["n"] == 0 and life.money() > m)
+	ok("too old: they spoil, no money", Stores.mine()[a]["n"] == 0 and life.money() == m and Stores.due() == 0)
 	life.d()["stores"] = Stores.blank(); life.d()["groves"] = {}
 
 func calling() -> void:
@@ -301,11 +304,143 @@ func agent() -> void:
 	var hands := 0
 	for w in main.crew.guests: hands += w.hands.size()
 	ok("porters at the gate", hands == need * 2 and main.crew._mm.values().size() > 0, "%d, truck %.2f full" % [hands, h.cars[0].b.load if not h.cars.is_empty() else -1.0])
-	sec = await _run(func() -> bool: return Stores.deal().is_empty(), 90.0)
-	ok("loaded and paid", sec < 90.0 and life.money() == m + n * 14 and Stores.mine()[a]["n"] == (1950 if Stores.cap(a) > 1950 else Stores.cap(a) - 20) - n, "%.0f s, %d" % [sec, life.money() - m])
+	sec = await _run(func() -> bool: return d["leg"] == Stores.PAY, 90.0)
+	ok("loaded, and no money yet", sec < 90.0 and life.money() == m and h.cars.size() == need)
+	ok("saved with the money still in his hand", Stores.fix(JSON.parse_string(JSON.stringify(Stores.st())))["deal"].get("leg") == Stores.PAY)
+	put(Stores.gate(Stores.of(a), 300.0)); S.tick(); ok("not from far", S.label() == "")
+	put(S._door(d)); S.tick(); ok("the button for the money", S.label() == "استلم القروش", S.label())
+	life.look(); life.act()
+	ok("paid by hand", Stores.deal().is_empty() and life.money() == m + n * 14 and Stores.mine()[a]["n"] == (1950 if Stores.cap(a) > 1950 else Stores.cap(a) - 20) - n, "%.0f s, %d" % [sec, life.money() - m])
 	ok("no porters left", main.crew.guests.is_empty())
 	sec = await _run(func() -> bool: return h.gone.is_empty(), 120.0)
 	ok("they drive away", h.count() == 0 or h.gone.all(func(b: TrafficCar) -> bool: return b.flat().distance_to(main.traffic._at_player()) > 60.0), "%.0f s" % sec)
+
+# ------------------------------------------------------------------ المندوب وراك: انت البتعرف المخزن
+func lead() -> void:
+	var a := str(DebugShot.args.get("store", "store_lorry"))
+	WorldClock.set_t(ripe); life.d()["money"] = 200000
+	put(Stores.gate(Stores.of(a))); S.buy(a); S.put(a, 450)
+	var n := int(DebugShot.args.get("n", 400))
+	life.d()["stores"]["deal"] = {"store": a, "who": 0, "n": n, "sum": n * 14, "t": WorldClock.t, "meet": Stores._pick_meet(a, float(DebugShot.args.get("h", 0.1))), "leg": 0, "m": 0.0, "name": 1, "tries": 0, "ans": 0}
+	var d := Stores.deal()
+	S.tick()
+	var h := S.haul
+	d["m"] = h.s_meet; d["leg"] = Stores.MEET; d["t"] = WorldClock.calm()
+	put(h.meet_at + (h.at(h.s_meet)[1] as Vector2) * -4.0)
+	main.traffic._manage(main.traffic._at_player(), 0.4)
+	await _run(func() -> bool: return h.cars.size() == Stores.trucks(n).size(), 20.0)
+	S.tick(); life.look(); life.act()
+	ok("they ask you to go first", d["leg"] == Stores.FOLLOW)
+	var was: float = d["m"]
+	await _run(func() -> bool: return false, 15.0)
+	ok("you stand, they stand", d["m"] < was + 12.0, "%.1f m" % (float(d["m"]) - was))
+	# درب اللاعب: لفّة بعيدة في شوارع تانية، وبعدها المخزن
+	var G: AStar2D = main.traffic.graph.star
+	var from := h._node(h.at(h.s_meet + 20.0)[0]); var gate := Stores.gate(Stores.of(a))
+	var side := (gate - h.meet_at).orthogonal().normalized() * 260.0
+	var mid := h._node((h.meet_at + gate) * 0.5 + (side if DebugShot.args.get("side", "a") == "a" else -side))
+	var ids := G.get_id_path(from, mid); ids.append_array(G.get_id_path(mid, G.get_closest_point(gate)).slice(1))
+	var way := PackedVector2Array(); for i in ids: way.append(G.get_point_position(i))
+	way.append(gate)
+	if DebugShot.args.get("side", "a") == "guide":                # زي اللاعب: ورا الخط الأصفر بالعربية
+		main.player.on_moto = true; hud.guide.set_dest(gate, "المخزن"); main.player.on_moto = false
+		way = PackedVector2Array(); var g := 0.0
+		while g < hud.guide.total(): way.append(hud.guide.point_at(g)); g += 6.0
+		way.append(gate)
+	var walked := 0.0; var all := RoadGraph.length(way); var far := 0.0; var turns := 0; var t := 0.0; var worst := 0.0; var aim := -1; var over := 0.0; var jump := 0.0
+	var pos := {}
+	while t < 700.0 and d["leg"] == Stores.FOLLOW:
+		t += 0.25
+		for i in 5: main.traffic.tick(0.05)
+		var b := h.lead()
+		var gap: float = (h.at(d["m"])[0] as Vector2).distance_to(life._here())
+		if gap < 70.0: walked = minf(all, walked + 9.0 * 0.25)
+		var p := _on(way, walked)
+		main.player.pos = Vector3(p.x, WorldData.get_height(p.x, p.y), p.y)
+		var u := Time.get_ticks_usec(); h.follow(d, life._here(), 0.0); worst = maxf(worst, (Time.get_ticks_usec() - u) / 1000.0)
+		S.tick(0.25)
+		if h._aim != aim: aim = h._aim; turns += 1
+		far = maxf(far, gap)
+		if b:
+			var id := b.get_instance_id()
+			if pos.has(id): jump = maxf(jump, b.flat().distance_to(pos[id]))
+			pos[id] = b.flat()
+			over = maxf(over, h.at(d["m"])[0].distance_to(b.flat()))
+		if int(t * 4.0) % 40 == 0: await get_tree().process_frame
+	ok("they came behind you by your own streets", d["leg"] == Stores.READY, "%.0f s, %d m, new ways %d, farthest %.0f m, m %.0f of %.0f, walked %.0f" % [t, int(all), turns, far, d["m"], h.s_store, walked])
+	ok("no jumps on the way", jump < 6.0, "%.1f m in a quarter second" % jump)
+	ok("a new way is found fast", worst < 120.0, "%.0f ms" % worst)
+
+func _on(l: PackedVector2Array, s: float) -> Vector2:
+	for i in range(1, l.size()):
+		var k := l[i].distance_to(l[i - 1])
+		if s <= k: return l[i - 1].lerp(l[i], s / maxf(k, 0.01))
+		s -= k
+	return l[-1]
+
+# ------------------------------------------------------------------ سرعة الوقت
+func time() -> void:
+	WorldClock.new_game(); WorldClock.running = true
+	for n: int in WorldClock.DAY_LENGTHS:
+		WorldClock.set_day(n); WorldClock.set_t(48.0); WorldClock.lag = 0.0
+		var secs := 0.0
+		while WorldClock.t < 72.0 and secs < 9000.0: WorldClock._process(0.1); secs += 0.1
+		ok("a day of %d minutes" % n, absf(secs / 60.0 - n) < n * 0.02 + 0.02, "%.2f" % (secs / 60.0))
+		var c: float = WorldClock.calm() - 48.0
+		ok("  the calm clock", absf(c - (24.0 if n >= 48 else 24.0 * n / 48.0)) < 0.4, "%.2f h" % c)
+	WorldClock.set_day(2); WorldClock.set_t(56.0); life._last = WorldClock.t
+	for k: String in Living.NEEDS: life.d()[k] = 100.0
+	for i in 600: WorldClock._process(0.1); life._process(0.1)      # دقيقة = نص يوم
+	var fast_need: float = life.need("food")
+	WorldClock.set_day(48); WorldClock.set_t(56.0); life._last = WorldClock.t
+	for k: String in Living.NEEDS: life.d()[k] = 100.0
+	for i in 600: WorldClock._process(0.1); life._process(0.1)
+	ok("fast days do not starve you", absf(fast_need - life.need("food")) < 1.0, "%.2f, %.2f" % [fast_need, life.need("food")])
+	WorldClock.set_day(7); ok("an unknown speed is the usual one", WorldClock.day_len == 48)
+	WorldClock.set_day(5); WorldClock.lag = 3.5
+	var s := SaveGame.capture(main.player, hud.guide)
+	ok("saved", int(s["day_len"]) == 5 and absf(float(s["clock_lag"]) - 3.5) < 0.01)
+	WorldClock.running = false
+	var tp: TimePanel = hud.time_panel
+	hud.open_time(); ok("the page opens", tp.visible); tp.pick(10); ok("ten minutes", WorldClock.day_len == 10)
+	for i in TimePanel.CROPS.size():
+		var w := TimePanel.when(i)
+		ok("%s in order" % TimePanel.CROPS[i][0], w[0] <= w[1] and w[1] < w[2] and w[2] <= 288.0, str(w))
+	WorldClock.set_t(ripe); ok("the mango line says now", TimePanel.state(0)[1] or TimePanel.state(4)[1], str(TimePanel.state(0)) + str(TimePanel.state(4)))
+	hud.go_back(); ok("back closes it", not tp.visible)
+	WorldClock.set_day(48); WorldClock.lag = 0.0
+
+# ------------------------------------------------------------------ القروش من يد المندوب، ما براها
+func hand() -> void:
+	WorldClock.set_t(ripe); life.d()["money"] = 50000
+	var tr := life.groves.trade
+	var id := _grove()
+	life.d()["groves"][id] = Groves.fix({id: {"kind": "land", "paid": 0, "since": 0.0, "bid": {}, "bid_day": 0}})[id]
+	var g: Dictionary = life.groves._page(id)
+	g["hire"] = WorldClock.t - 24.0; g["team"] = 10; g["next"] = 1e6
+	var stock: int = life.groves.book(id)["stock"]
+	var fresh := func() -> void: g["sold"] = 40; g["deal"] = {"who": 0, "n": 40, "sum": 500, "t": WorldClock.t + 0.2, "at": -1.0, "full": false}
+	fresh.call()
+	var m := life.money()
+	put(Groves.board_at(id) + Vector2(900, 0))
+	for i in 30: WorldClock.set_t(WorldClock.t + 0.2); tr.tick()
+	ok("far away: no money, he waits", life.money() == m and g["deal"].get("at", -1.0) > 0.0 and not g["deal"]["full"], str(g["deal"]))
+	for i in 30: WorldClock.set_t(WorldClock.t + 0.2); tr.tick()
+	ok("he goes back empty, the cartons stay", g["deal"].is_empty() and g["sold"] == 0 and life.money() == m)
+	WorldClock.set_t(ripe); fresh.call()
+	put(tr.spot(id))
+	for i in 20: WorldClock.set_t(WorldClock.t + 0.2); tr.tick()
+	ok("loaded in front of you, still no money", g["deal"].get("full", false) and life.money() == m and not MangoTrade.waiting(id))
+	ok("he stands there", tr._man != null)
+	ok("saved", Groves.fix(JSON.parse_string(JSON.stringify(life.d()["groves"])))[id]["deal"]["full"] == true)
+	life.look(); ok("the button", life.label == "استلم القروش", life.label)
+	life.act(); ok("paid by hand once", life.money() == m + 500 and g["deal"].is_empty()); tr.act(); ok("not twice", life.money() == m + 500)
+	S.owe(321); m = life.money()
+	put(MangoTrade.SHADE + Vector2(0, 3)); life.look()
+	ok("the broker in the shade", life.label == "استلم من السمسار", life.label)
+	life.act(); ok("what he kept for you", life.money() == m + 321 and Stores.due() == 0)
+	put(Vector2(-900, 900)); ok("no selling to the broker from far", life.groves.sell(id) != "" and stock > 0)
+	life.d()["groves"] = {}
 
 var _slow := {}                          # متر ← كم ثانية وقفو فيهو
 ## follow = اللاعب ماشي قدامهم في الدرب

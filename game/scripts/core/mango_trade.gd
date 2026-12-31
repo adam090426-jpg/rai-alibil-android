@@ -189,7 +189,7 @@ func send_back(e: Dictionary) -> void:
 static func waiting(id: String) -> bool:     # عربية التاجر (أو دفار الترحيل للمخزن) مفروض تكون هنا هسه
 	if Stores.hauling(id): return true
 	var g: Dictionary = Groves.mine().get(id, {})
-	return not g.is_empty() and not g["deal"].is_empty() and WorldClock.t >= g["deal"]["t"]
+	return not g.is_empty() and not g["deal"].is_empty() and WorldClock.t >= g["deal"]["t"] and not g["deal"].get("full", false)
 
 static func city(o: Dictionary) -> String: return CITIES[int(o["who"])]["name"]
 
@@ -209,7 +209,7 @@ func _call(id: String, g: Dictionary, c: Dictionary, s: Dictionary) -> void:
 	var can := range(CITIES.size()).filter(func(i: int) -> bool: return c["stock"] >= CITIES[i]["least"])
 	var who: int = can[int(_h(key) * can.size())]
 	var p := snappedf((CITIES[who]["base"] + _h(key + "p") + 1.5 * Groves.edge(s)) * (1.0 if s["big"] else 1.2), 0.5)
-	g["offer"] = {"who": who, "p": p, "top": p + 0.5 * int(_h(key + "t") * 5.0), "tries": 0, "until": snappedf(WorldClock.t + 5.0, 0.01)}
+	g["offer"] = {"who": who, "p": p, "top": p + 0.5 * int(_h(key + "t") * 5.0), "tries": 0, "until": snappedf(WorldClock.calm() + 5.0, 0.01)}
 	life.main.hud.ring("تاجر من %s بيتصل عليك" % city(g["offer"]))
 
 func offer_sum(id: String) -> Array:         # [كم كرتونة، بكم]
@@ -237,7 +237,7 @@ func accept(id: String) -> String:
 	var q := offer_sum(id)
 	if q[0] <= 0: return "ما في كراتين جاهزة"
 	g["sold"] += q[0]
-	g["deal"] = {"who": g["offer"]["who"], "n": q[0], "sum": q[1], "t": minf(_arrive(WorldClock.t + 1.0), Groves.season()["to"] - 0.5)}
+	g["deal"] = {"who": g["offer"]["who"], "n": q[0], "sum": q[1], "t": minf(_arrive(WorldClock.t + 1.0), Groves.season()["to"] - 0.5), "at": -1.0, "full": false}
 	g["offer"] = {}; g["next"] = -1.0
 	G._after()
 	return ""
@@ -255,17 +255,76 @@ func _pay(id: String, g: Dictionary) -> void:
 	var o: Dictionary = g["deal"]
 	g["deal"] = {}; g["got"] += o["sum"]
 	life.add(o["sum"], "تاجر %s: %d كرتونة" % [city(o), o["n"]])
-	life.main.hud._say("عربية تاجر %s شالت %s. استلمت %s جنيه" % [city(o), Groves.cartons(o["n"]), UiKit.num(o["sum"])], "good")
+	life.main.hud._say("استلمت من مندوب تاجر %s %s جنيه" % [city(o), UiKit.num(o["sum"])], "good", "coin")
 	G._after()
 
-## العربية اتملت قدامك، أو انت بعيد وزمنها جا
+## المندوب وصل الجنينة: بيتصل، وبيستناك. العربية بتتملي وانت هناك، والقروش بتستلمها من يدو. ما جيت؟ بيرجع فاضي
+const PATIENCE := 10.0
+const HERE := 320.0
+var _near := {}                          # القطعة ← متين وصلت ليهو (calm)
 func _loading(id: String, g: Dictionary) -> void:
-	if WorldClock.t < g["deal"]["t"]: return
+	var o: Dictionary = g["deal"]
+	if o.get("full", false) or WorldClock.t < o["t"]: return
+	if o.get("at", -1.0) < 0.0:
+		o["at"] = snappedf(WorldClock.calm(), 0.01)
+		life.main.hud.ring("مندوب تاجر %s وصل %s ومستنيك" % [city(o), Groves.title(id)])
+		life.changed.emit()
+	var near: bool = Groves.plot(id)["rect"].get_center().distance_to(life._here()) < HERE
+	if not near: _near.erase(id)
+	elif not _near.has(id): _near[id] = WorldClock.calm()
 	for w: OrchardCrew.Crew in life.main.crew.crews:
 		if not is_instance_valid(w.truck) or w.truck.is_queued_for_deletion() or w.truck.get_instance_id() == _paid_truck or G.at(w.tree) != id: continue
-		if w.truck.load >= 1.0: _paid_truck = w.truck.get_instance_id(); _pay(id, g); return
-	var far: bool = Groves.plot(id)["rect"].get_center().distance_to(life._here()) > 320.0
-	if far or WorldClock.t > g["deal"]["t"] + 2.5: _pay(id, g)
+		if w.truck.load >= 1.0: _paid_truck = w.truck.get_instance_id(); _filled(id, o); return
+	if near and WorldClock.calm() - float(_near[id]) > 2.5: _filled(id, o)
+	elif not near and WorldClock.calm() - float(o["at"]) > PATIENCE:
+		_undo(g)
+		life.main.hud._say("مندوب تاجر %s استناك ورجع. كراتينك لسه في الجنينة" % city(o), "warn")
+		G._after()
+
+func _filled(id: String, o: Dictionary) -> void:
+	o["full"] = true
+	life.main.hud._say("العربية شالت %s. المندوب مستنيك بالقروش عند لوحة %s" % [Groves.cartons(o["n"]), Groves.title(id)], "good", "coin")
+	G._after()
+
+## الاتفاق اتلغى: الكراتين رجعت للبيع
+func _undo(g: Dictionary) -> void:
+	g["sold"] = maxi(0, int(g["sold"]) - int(g["deal"]["n"])); g["deal"] = {}
+
+## قروش مستنياك: مندوب واقف عند لوحة الجنينة، أو السمسار في «ضل العمال»
+var _spots := {}
+func spot(id: String) -> Vector2:
+	if not _spots.has(id): _spots[id] = life.main.player._free_near(Groves.board_at(id) + Vector2(1.8, 0), 0.5)
+	return _spots[id]
+func owing() -> Array: return Groves.mine().keys().filter(func(id: String) -> bool: return Groves.mine()[id]["deal"].get("full", false))
+func _payer() -> String:
+	var p := life._here()
+	for id: String in owing(): if spot(id).distance_to(p) < (13.0 if life.main.player.on_moto or life.main.player.ride else 5.0): return id
+	return "shade" if Stores.due() > 0 and at_shade(p) and broker_here() else ""
+func label() -> String:
+	var who := _payer()
+	return "" if who == "" else ("استلم من السمسار" if who == "shade" else "استلم القروش")
+func act() -> void:
+	var who := _payer()
+	if who == "": return
+	if who != "shade": _pay(who, Groves.mine()[who]); return
+	var n := Stores.due()
+	life.d()["stores"]["due"] = 0
+	life.add(n, "قروشك من السمسار")
+	Haptic.done()
+	life.main.hud._say("استلمت من السمسار %s جنيه" % UiKit.num(n), "good", "coin")
+
+var _man: Node3D
+var _man_for := ""
+func _payman() -> void:
+	var who := ""
+	for id: String in owing(): if spot(id).distance_to(life._here()) < Groves.SEE * 0.6: who = id
+	if who == _man_for: return
+	_man_for = who
+	if _man: _man.queue_free(); _man = null
+	if who == "": return
+	var p := spot(who); var to := life._here() - p
+	_man = Loads.crew(["manStand"], [Transform3D(Basis(Vector3.UP, atan2(to.x, to.y)), Vector3(p.x, WorldData.get_height(p.x, p.y), p.y))])
+	life.main.world.add_child(_man)
 
 # ------------------------------------------------------------------ بيع الأرض
 func land_broker(id: String) -> int: return nice(Groves.price(id) * LAND_BROKER)
@@ -290,8 +349,8 @@ func sell_land(id: String, broker: bool) -> String:
 	if g.is_empty() or g["kind"] != "land": return "الأرض ما حقتك"
 	if not broker and g["bid"].is_empty(): return "العرض انتهى"
 	var n: int = land_broker(id) if broker else int(g["bid"]["p"])
-	if not g["deal"].is_empty(): _pay(id, g)
-	G.sell(id)                                   # الكراتين الجاهزة للسمسار أول
+	if not g["deal"].is_empty(): return "مندوب التاجر لسه ما خلّص معاك. استلم منو أول" if g["deal"].get("full", false) else "في عربية تاجر جاية الجنينة. استناها أول"
+	G._sell(id)                                   # الكراتين الجاهزة للسمسار أول
 	life.d()["groves"].erase(id)
 	life.add(n, "بيع أرض " + str(Groves.plot(id)["name"]))
 	G._after()
@@ -300,6 +359,7 @@ func sell_land(id: String, broker: bool) -> String:
 # ------------------------------------------------------------------ مرة في الثانية
 func tick() -> void:
 	_place()
+	_payman()
 	if Groves.mine().is_empty(): return
 	var s := Groves.season()
 	for id: String in Groves.mine().keys():
@@ -308,7 +368,7 @@ func tick() -> void:
 		if not g["deal"].is_empty(): _loading(id, g); continue
 		var c := G.book(id)
 		if not g["offer"].is_empty():
-			if WorldClock.t > g["offer"]["until"] or c["stock"] <= 0: refuse(id)
+			if WorldClock.calm() > g["offer"]["until"] or c["stock"] <= 0: refuse(id)
 			continue
 		if c["busy"] and c["stock"] < 250 and s["to"] - WorldClock.t > 16.0: continue
 		if c["stock"] < 20 and (c["stock"] <= 0 or c["left"] > 0): continue

@@ -7,7 +7,7 @@ extends RefCounted
 
 const CELL := 11.5
 const TREES := ["omango", "omango2", "guava", "lemon"]
-const KEYS := ["omango", "omango2", "guava", "lemon", "wall", "thorn", "body", "zinc", "thatch", "tukul", "frontM", "frontS", "post", "hall", "angareb", "rakuba", "zir", "yardGoat"]
+const KEYS := ["omango", "omango2", "guava", "lemon", "wall", "wmud", "wbrick", "trim", "thorn", "body", "zinc", "thatch", "tukul", "frontM", "frontS", "post", "hall", "angareb", "rakuba", "zir", "yardGoat"]
 const THORN := [Color("8a6f4a"), Color("7a6040"), Color("96805a")]
 const MUD := [Color("b08a62"), Color("a98258"), Color("b8946c")]
 

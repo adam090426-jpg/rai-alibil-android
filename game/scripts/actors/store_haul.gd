@@ -7,6 +7,8 @@ extends RefCounted
 ## المندوب مستعجل، والدرب فاضي قدامو: أسرع شوية من لواري المرور جوه الأحياء
 const SPEED := {"arterial": 13.0, "connector": 12.0, "outskirt_track": 9.0, "town_street": 8.5, "lane": 3.5}
 const GAP := 8.8                         # من عربية للوراها
+const FAR := 24.0                        # اللاعب طلع من دربهم: بنفتش درب جديد وراهو
+const HOME := 45.0                       # اللاعب جنب المخزن: يدخلو يقيفو
 const PACE := 12.0                       # م/ث وهي بعيدة
 const IN_N := 60                         # آخر كم نقطة شارع (12 م) من الدرب الجاي
 
@@ -30,6 +32,13 @@ var _key := ""
 var _fit := []
 var _hid := 0.0
 var _held := 0.0
+var hold := 0.0                          # ماشين ورا اللاعب: بيقيفو هنا
+var ids := PackedInt64Array()            # نقط الشوارع بتاعت الدرب
+var _ids_s := PackedFloat32Array()       # مكان كل نقطة على الخط
+var _gate := Vector2.ZERO
+var _out := 0
+var _aim := -1
+var _re := 0.0
 
 func _init(t: Traffic) -> void: T = t; G = t.graph.star; t.convoy = self
 
@@ -68,7 +77,27 @@ func _path(a: int, b: int, not_by: int) -> PackedInt64Array:
 	return p if p.size() > 1 and p.size() < free.size() + 90 else free
 
 func route(meet: Vector2, gate: Vector2, exit: int) -> void:
+	_gate = gate; _out = exit; _aim = -1; hold = 0.0
 	var m := _node(meet)
+	var from := G.get_id_path(exit, m)
+	from = from.slice(maxi(0, from.size() - IN_N))
+	ids = from.duplicate()
+	ids.append_array(_tail(m, from[-2] if from.size() > 1 else -1).slice(1))
+	line = T.drive_line(ids, SPEED, 0.45, 2.6, 8.0)
+	_measure()
+	var n := _fit.size()
+	start = (n - 1) * GAP + 6.0
+	s_store = _closest(gate, true) + (n - 1) * GAP * 0.5
+	s_meet = _straight(_closest(G.get_point_position(m), false), n)
+	s_meet = clampf(s_meet, start + 4.0, s_store - 30.0)
+	_aside(s_store, n); _aside(s_meet, n)
+	_nodes()
+	var p := at(s_meet + 1.6)
+	meet_at = p[0] + Vector2(-p[1].y, p[1].x) * 2.3
+
+## من نقطة لحدي باب المخزن، وبعدو لبرّه. prev = جايين من وين
+func _tail(m: int, prev: int) -> PackedInt64Array:
+	var gate := _gate; var exit := _out
 	var z := G.get_closest_point(gate)
 	var way := T.graph.road_of[z]
 	# ناحية المخزن تكون على يمين العربية: العتّالة ما بيقطعو الشارع
@@ -78,31 +107,83 @@ func route(meet: Vector2, gate: Vector2, exit: int) -> void:
 		var a := (G.get_point_position(z) - G.get_point_position(q)).normalized()
 		if Vector2(-a.y, a.x).dot(gate - G.get_point_position(z)) > 0.0: pre = q
 		else: post = q
-	var from := G.get_id_path(exit, m)
-	from = from.slice(maxi(0, from.size() - IN_N))
+	if m == z:
+		var on := PackedInt64Array([z]); on.append_array(_path(z, exit, prev).slice(1, 200)); return on
 	if pre < 0: pre = post; post = -1
-	var mid := _path(m, pre, from[-2] if from.size() > 1 else -1)
+	var mid := _path(m, pre, prev)
 	if mid.has(z) and mid.size() > 2:                 # بيصل من الناحية التانية: نلف من شارع تاني لو في
 		G.set_point_disabled(z, true)
 		var p := G.get_id_path(m, pre)
 		G.set_point_disabled(z, false)
 		if p.size() > 1 and p.size() < mid.size() + 90: mid = p
 		else: mid = mid.slice(0, mid.find(z))
-	var ids := from.duplicate()
-	ids.append_array(mid.slice(1))
-	if ids[-1] != z: ids.append(z)
-	var out := _path(z, exit, ids[-2])
-	ids.append_array(out.slice(1, 200))
+	var way_in := mid.duplicate()
+	if way_in[-1] != z: way_in.append(z)
+	way_in.append_array(_path(z, exit, way_in[-2]).slice(1, 200))
+	return way_in
+
+# ------------------------------------------------------------------ ورا اللاعب: المندوب ما بعرف المخزن
+func _nodes() -> void:
+	_ids_s.resize(ids.size())
+	var l: PackedVector2Array = line[0]
+	var j := 0
+	for i in ids.size():
+		var p := G.get_point_position(ids[i])
+		var best := j; var bd := INF; var k := j
+		while k < l.size() and cum[k] < cum[j] + 60.0:
+			var d := l[k].distance_squared_to(p)
+			if d < bd: bd = d; best = k
+			k += 1
+		j = best; _ids_s[i] = cum[j]
+
+## أقرب حتة قدام على دربهم: [كم متر، كم بعيد]. أول مرة بيفوت من هنا
+func _near(p: Vector2, m: float) -> Array:
+	var a := maxf(0.0, m - _fit.size() * GAP - 20.0)
+	var bd := INF; var s := a
+	while s < s_store: bd = minf(bd, (at(s)[0] as Vector2).distance_to(p)); s += 4.0
+	s = a
+	while s < s_store and (at(s)[0] as Vector2).distance_to(p) > bd + 4.0: s += 4.0
+	return [s, bd]
+
+## لحدي وين يمشو هسه. ما بيصلو المخزن إلا لو اللاعب وصلو
+func follow(d: Dictionary, p: Vector2, dt: float) -> float:
+	var m: float = d["m"]
+	_re -= dt
+	if p.distance_to(_gate) < HOME: hold = s_store; return hold
+	var q := _near(p, m)
+	if q[1] > FAR and _re <= 0.0:
+		_re = 2.0
+		if _turn_to(p, m): q = _near(p, m)
+	hold = clampf(float(q[0]) - 10.0, m, s_store - 12.0)
+	return hold
+
+## اللاعب مشى من شارع تاني: باقي الدرب بيتغيّر، والعربات في محلها
+func _turn_to(p: Vector2, m: float) -> bool:
+	var to := G.get_closest_point(p)
+	if WorldData.roads[T.graph.road_of[to]]["hw"] < 2.2: to = _node(p)
+	if to == _aim: return false
+	_aim = to
+	var i := 1
+	while i < ids.size() - 1 and _ids_s[i] < m + 16.0: i += 1
+	var go := _path(ids[i], to, ids[i - 1])
+	if go.is_empty(): return false
+	var l := ids.slice(0, i + 1)
+	l.append_array(go.slice(1))
+	l.append_array(_tail(to, l[-2]).slice(1))
+	var was := [ids, line, cum, s_store]
+	ids = l
 	line = T.drive_line(ids, SPEED, 0.45, 2.6, 8.0)
+	if line.is_empty(): ids = was[0]; line = was[1]; return false
 	_measure()
 	var n := _fit.size()
-	start = (n - 1) * GAP + 6.0
-	s_store = _closest(gate, true) + (n - 1) * GAP * 0.5
-	s_meet = _straight(_closest(G.get_point_position(m), false), n)
-	s_meet = clampf(s_meet, start + 4.0, s_store - 30.0)
+	s_store = maxf(_closest(_gate, true) + (n - 1) * GAP * 0.5, m + 13.0)
 	_aside(s_store, n); _aside(s_meet, n)
-	var p := at(s_meet + 1.6)
-	meet_at = p[0] + Vector2(-p[1].y, p[1].x) * 2.3
+	_nodes()
+	for t in cars:
+		if not _ok(t.b): continue
+		var v := t.b.v
+		t.b.set_line(line[0], line[1], line[2], t.b.s); t.b.v = v
+	return true
 
 func _measure() -> void:
 	var l: PackedVector2Array = line[0]
@@ -169,6 +250,7 @@ func count() -> int: return cars.size() + gone.size()
 func move(d: Dictionary, dt: float, to: float) -> float:
 	var b := lead()
 	if b:
+		if int(d["leg"]) == Stores.FOLLOW and to < s_store - 0.1: return maxf(float(d["m"]), minf(b.s, to))
 		_held = _held + dt if b.v < 0.1 and to - b.s < 14.0 else 0.0      # ناس أو عربية قدامو: وصل برضو
 		return to if _held > 5.0 or (b.v <= 0.1 and to - b.s <= 1.2) else minf(b.s, to)
 	return minf(float(d["m"]) + PACE * dt, to)
@@ -178,7 +260,7 @@ func show(d: Dictionary, dt: float) -> void:
 	var leg: int = d["leg"]
 	cars.assign(cars.filter(func(t: Truck) -> bool: return _ok(t.b)))
 	if leg == Stores.WAIT: drop(); return
-	var to: float = s_meet if leg <= Stores.MEET else s_store
+	var to: float = s_meet if leg <= Stores.MEET else (hold if leg == Stores.FOLLOW else s_store)
 	for t: Truck in cars.duplicate():
 		var far := t.b.flat().distance_to(c)
 		t.b.stop_at = to - t.k * GAP
@@ -196,7 +278,7 @@ func show(d: Dictionary, dt: float) -> void:
 		var clash := T.bikes.filter(func(o: TrafficBike) -> bool: return o.flat().distance_to(p) < 5.0 + o.half_len)
 		if not clash.is_empty():
 			for o: TrafficBike in clash: if o.cls != "bus" and o.cls != "convoy" and o != T.amb and not T.seen(o.position): T._drop(o)
-			continue
+			break                              # بالترتيب: التالتة ما بتسبق التانية
 		_spawn(k, s, to, d)
 	if cars.size() == _fit.size(): _hid = 0.0
 	_porters(d, leg)
@@ -209,6 +291,7 @@ func _spawn(k: int, s: float, to: float, d: Dictionary) -> void:
 	if b.stop_at - s > 25.0: b.v = b.top[b._seg] * 0.7
 	var t := Truck.new(); t.b = b; t.k = k
 	T.add_child(b); T.bikes.append(b); cars.append(t)
+	if d["leg"] == Stores.PAY: _fill(t, 1.0)              # اتشحنت خلاص، والقروش لسه
 
 ## frac = كم خلص من الشحن
 func loaded(frac: float) -> float:

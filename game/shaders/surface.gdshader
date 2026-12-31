@@ -47,14 +47,17 @@ void fragment() {
 	float near = (1.0 - smoothstep(25.0, 90.0, length(VERTEX))) * amount;
 	vec3 c = to_linear(COLOR.rgb) * tint;
 	c = mix(c, COLOR.rgb * tint, 0.6) * 0.9;
-	c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.82);
+	c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.96);
 	c *= 1.0 + (t.r + t.g * 0.2 * (1.0 - cracks) - 0.5) * 1.15 * mix(0.45, 1.0, near) * amount;
 	if (photo == 1) {
 		vec2 ph = texture(photo_tex, uv * 0.40 + off).rg;
 		float v = mix(ph.r, ph.g, kind);
-		c *= 1.0 + (max(v, 0.18) - 0.5) * 0.95 * mix(0.35, 1.0, near) * step(a.y, 0.7) * amount;
+		// القشور في حتات بس وأكتر تحت، عشان الصورة ما يبين تكرارها
+		float worn = 0.5 + 0.25 * sin(uv.x * 0.83 + off.x * 40.0) + 0.25 * sin(uv.x * 0.31 + uv.y * 0.9 + off.y * 40.0) + 0.35 * exp2(-max(lp.y, 0.0) * 1.6);
+		v = mix(max(v, 0.46), v, clamp(smoothstep(0.45, 0.95, worn), 0.12, 1.0));
+		c *= 1.0 + (max(v, 0.18) - 0.5) * 0.62 * mix(0.35, 1.0, near) * step(a.y, 0.7) * amount;
 		// تحت البياض المقشّر بيبان الطين
-		c = mix(c, c * vec3(1.05, 0.86, 0.70), kind * (1.0 - smoothstep(0.24, 0.40, v)) * 0.8 * amount);
+		c = mix(c, c * vec3(0.98, 0.84, 0.72), kind * (1.0 - smoothstep(0.24, 0.40, v)) * 0.7 * amount * step(a.y, 0.7));
 	} else if (photo == 2 && (a.y > 0.3 || a.y < 0.02 && lp.y > 2.0)) {
 		vec2 q = vec2(atan(lp.x, lp.z) / 6.28318 * 7.0, lp.y * 0.55 + off.x);
 		// atan بيقطع في مكان واحد: المشتقة من الإحداثيات نفسها عشان ما يطلع خط
@@ -70,11 +73,16 @@ void fragment() {
 	// تراب وطين مرشوش تحت، وحد متعرّج
 	float low = 1.0 - smoothstep(0.1, 0.95 + (t.r - 0.5) * 1.6, lp.y);
 	c = mix(c, c * vec3(0.70, 0.56, 0.45), low * 0.75 * grime * step(a.y, 0.7));
+	// ضل خفيف محل الحيطة بتلاقي الأرض، عشان البيت يبان قاعد ما طاير
+	c *= 1.0 - 0.34 * grime * step(a.y, 0.7) * exp2(-max(lp.y - 0.2, 0.0) * 3.5);
 	c *= 1.0 - w_wet * (0.12 + 0.22 * smoothstep(0.42, 0.62, t.r + a.y * 0.2));      // مبلول: أغمق، وببقع
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	vec2 n2 = (t.ba - 0.5) * 1.1 * near * mix(1.0 - t.g, 1.0, cracks);
 	// ميل النورمال: اتجاهات الجسم (بدون تكبير) → الكاميرا
 	mat3 m = mat3(mx, my, mz);   // من vertex() عشان MultiMesh: هناك بس فيها دوران النسخة
+	// نور السما من فوق: البطون والضلال تحت السقوف أغمق
+	AO = 0.80 + 0.20 * (m * ln).y;
+	AO_LIGHT_AFFECT = 0.0;
 	NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * (m * (tx * n2.x + ty * n2.y)));
 }

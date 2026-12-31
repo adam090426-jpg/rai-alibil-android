@@ -159,7 +159,7 @@ func _process(dt: float) -> void:
 	var now: float = WorldClock.t
 	var h := now - _last
 	_last = now
-	if h > 0.0 and h < 0.2: pass_time(h)              # أكبر من كده: حفظة رجعت أو قفزة محسوبة في skipped()
+	if h > 0.0 and WorldClock.flowed(h): pass_time(h / WorldClock.fast())              # أكبر من كده: حفظة رجعت أو قفزة محسوبة في skipped()
 	_t -= dt
 	if _t > 0.0: return
 	_t = 0.25
@@ -186,6 +186,7 @@ func look() -> void:
 	var pl: Player = main.player
 	here = {}; _act = ""; label = ""; _naga = -1; talker = ""
 	var deal := stores.label()
+	if deal == "": deal = groves.trade.label()
 	if errands.there():
 		if pl.cur_speed() < 2.6: _act = "errand"; label = errands.label()
 	elif deal != "":
@@ -309,7 +310,10 @@ func act() -> void:
 	match _act:
 		"deliver": deliver()
 		"errand": errands.act(); look()
-		"agent": stores.act(); look()
+		"agent":
+			if stores.label() != "": stores.act()
+			else: groves.trade.act()
+			look()
 		"milk": milk()
 		"drive": book.start_drive(); look()
 		"water": book.water(); look()
@@ -432,7 +436,7 @@ static func pay_for(m: float) -> int: return roundi((BASE_PAY + PER_KM * m / 100
 func offers(st: Dictionary) -> Array:
 	if errands.active(): return []
 	var p: Vector2 = st["pos"]
-	var key := "%d %d %d %d" % [int(WorldClock.t / 4.0), int(d()["jobs"]), roundi(p.x / 40.0), roundi(p.y / 40.0)]
+	var key := "%d %d %d %d" % [int(WorldClock.calm() / 4.0), int(d()["jobs"]), roundi(p.x / 40.0), roundi(p.y / 40.0)]
 	if key == _offers_key: return _offers
 	_offers_key = key; _offers = []
 	var rng := RandomNumberGenerator.new(); rng.seed = hash(key)

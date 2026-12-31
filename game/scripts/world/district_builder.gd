@@ -9,21 +9,24 @@ extends RefCounted
 ## وكل حاجة MultiMesh (Scatter). العوائق (Collision) بتتسجّل أول مرة البلاطة تتبني بس.
 ## نفس الحوش بيطلع نفس الشكل كل مرة (البذرة = رقم الحوش).
 
-const KEYS := ["wall", "pillar", "fence", "gate", "body", "zinc", "thatch", "tukul", "rakuba", "frontM", "frontS", "post",
+const KEYS := ["wall", "wmud", "wbrick", "trim", "shopFace", "pillar", "fence", "gate", "body", "zinc", "thatch", "tukul", "rakuba", "frontM", "frontS", "post",
 	"neem", "mango", "heglig", "acaciaA", "doumA", "deleib", "zir", "angareb", "bench", "shops", "shopPair", "shopDoor", "shopOpen", "kiosk", "clothes",
 	"goodsA", "goodsB", "meat", "veg", "heap", "sacks", "stallRoof", "stallPosts", "tank", "well", "mosque", "pole",
 	"soukPair", "soukDoor", "souk0", "souk1", "souk2", "souk3", "souk4", "drape", "pots",      # باقي السوق (MarketBlocks)
 	"hall", "gateBars", "window", "flag", "minaret", "dome", "trough", "stick", "bales", "cottonHeap", "yardGoat",
 	"manStand", "manSit", "womanStand", "womanSit", "boyStand", "boySit", "girlStand", "girlSit", "shirtStand", "shirtSit", "capStand", "coatStand"]
-const NO_SHADOW := ["pillar", "gateBars", "window", "flag", "pole", "shopDoor", "shopOpen", "gate", "zir", "angareb", "bench", "stallPosts", "frontM", "frontS", "goodsA", "goodsB", "meat", "veg", "post", "soukPair"]
+const NO_SHADOW := ["shopFace", "wmud", "wbrick", "trim", "pillar", "gateBars", "window", "flag", "pole", "shopDoor", "shopOpen", "gate", "zir", "angareb", "bench", "stallPosts", "frontM", "frontS", "goodsA", "goodsB", "meat", "veg", "post", "soukPair"]
 const SMALL := ["souk0", "souk1", "souk2", "souk3", "souk4", "drape", "pots", "zir", "angareb", "bench", "goodsA", "goodsB", "meat", "veg", "heap", "yardGoat"]          # تفاصيل ما بتتشاف من بعيد
+const CLOSE := ["wmud", "wbrick", "trim", "shopFace"]       # شكل الحيطان والأوض القريب: قطع صغيرة عشان البعيد وورا الكاميرا ما يترسم
 const DETAIL := ["soukDoor", "shopDoor", "shopOpen", "frontM", "frontS", "post", "gate", "pillar", "gateBars", "window"]    # أبواب وشبابيك وعيدان: أبعد شوية
 const HEAVY := ["neem", "mango", "tukul", "thatch", "fence", "wall"]
 const STALL_COLS := ["8f9aa0", "a8a08c", "c4b088", "7fa3b8", "b8aa8c", "9a8f78", "6f93a8", "e0d6c0", "b0704a"]
 # الألوان من المرجع (2.2 و 2.3 و 2.4)
-const WALL_COLS := ["c2b192", "c2b192", "cbbd9f", "a39272", "a39272", "908572", "b09b78", "b09b78", "b6a68a"]
+const WALL_COLS := ["c8ae88", "ba9067", "dcd0b4", "ab8a64", "c4a274", "96806a", "d2ba8e", "b69870", "d0c4a8"]
 const GATE_MIX := ["7fa3b8", "7fa3b8", "7fa3b8", "7fa3b8", "8fb2c4", "4a4e52", "5a6064", "70777a", "4f8f5e", "4f8f5e", "6b4a35", "7a5640", "8a8478"]
 const SHUTTERS := ["7fa3b8", "7fa3b8", "8fb2c4", "6f8f9f", "4f8f5e", "6b4a35", "8a8f90"]
+const SKIRTS := ["7f9aa6", "8a5f4a", "6f8f78", "a89468", "7a7468"]      # دهان تحت الأوض (تصميم لعبة)
+const SIGNS := ["2f6f8f", "8a3f34", "3f7a52", "c9a24a", "d8d2c0", "4a4f78"]      # يافطات فاضية: من غير أسماء (ما عندنا أسماء حقيقية)
 const ZINC_NEW := "b0b9be"
 const ZINC_OLD := "9fa09b"
 const ZINC_RUST := "85695a"
@@ -109,8 +112,9 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 		# التقيل (مضلعات كتيرة) قطعته أصغر: البرّه الكاميرا أو البعيد من الظل ما بيترسم
 		var ch := 60.0 if SMALL.has(key) else 100.0 if DETAIL.has(key) else (150.0 if HEAVY.has(key) or Quality.tier <= Quality.MEDIUM else WorldData.TILE)
 		var far: float = src.max_dist
-		if SMALL.has(key): far = minf(far, Quality.small_props())
-		elif DETAIL.has(key): far = minf(far, Quality.small_props() * 1.5)
+		if CLOSE.has(key): ch = 50.0; far = minf(far, Quality.small_props() * 0.8)
+		elif SMALL.has(key): far = minf(far, Quality.small_props())
+		elif DETAIL.has(key): ch = 60.0; far = minf(far, Quality.small_props() * 1.4)
 		if People.KEYS.has(key): ch = 30.0; far = Quality.people_range()
 		far = minf(far, Quality.town_far())
 		L[key] = src.like(ch, far, src.cast and not NO_SHADOW.has(key))
@@ -166,7 +170,20 @@ func _wall(L: Dictionary, a: Vector2, b: Vector2, H: float, col: Color, col_on: 
 			L["fence"].add(p.x, gh(p.x, p.y) - 0.08, p.y, ry + rr(-0.035, 0.035), len / n / 3.96, H * rr(0.9, 1.1), col * rr(0.9, 1.06), 0, 0, 1.0)
 	else:
 		L["wall"].add(m.x, gh(m.x, m.y) - 0.25, m.y, ry, len + 0.3, H + 0.25, col, 0, 0, 0.3)
+		wall_trim(L, a, b, gh(m.x, m.y) - 0.25, H + 0.25, col, _brick)
 	if col_on: Collision.add_box(m.x, m.y, len * 0.5, 0.18, ry, H)
+
+## شكل الحيطة القريب: راس وكعب، قطعة كل 4 م تقريباً فوق الصندوق الواحد البيترسم من بعيد.
+## العشوائية من المكان ما من R، عشان الحيشان والعوائق ما تتحرك من محلها
+static func wall_trim(L: Dictionary, a: Vector2, b: Vector2, y: float, h: float, col: Color, brick: bool) -> void:
+	var len := a.distance_to(b)
+	var ry := atan2(-(b.y - a.y), b.x - a.x)
+	var n := maxi(1, roundi(len / (3.8 if brick else 4.4)))
+	for i in n:
+		var p := a.lerp(b, (i + 0.5) / n)
+		var v := LifeClock.h01(int(p.x * 10.0), int(p.y * 10.0))
+		if brick: L["wbrick"].add(p.x, y, p.y, ry, (len + 0.3) / n, h, col * (1.0 + (v - 0.5) * 0.05), 0, 0, 1.0)
+		else: L["wmud"].add(p.x, y, p.y, ry + (PI if v > 0.5 else 0.0), (len + 0.3) / n, h * (0.985 + 0.035 * fmod(v * 7.0, 1.0)), col * (1.0 + (v - 0.5) * 0.09), 0, 0, 1.0)
 
 ## مكان الباب على واجهة الحوش (نفس حساب _plot)، لدليل الدرب. صف الدكاكين (4) ما عندو باب: نص الواجهة
 static func gate_x(j: int) -> float:
@@ -187,6 +204,8 @@ func _plot(j: int, L: Dictionary, col_on: bool, node: Node3D) -> void:
 	R.seed = j * 7919 + 1301
 	P.seed = hash("people%d" % j)          # البذور المتتالية أول رقم فيها متشابه
 	_frame(W.plots[o], W.plots[o + 1], ry)
+	_j = j
+	_brick = LifeClock.h01(j, 11) < 0.42
 	var hw := w * 0.5
 	var hd := d * 0.5
 	var mine := Homes.of_plot(j)
@@ -248,7 +267,12 @@ func _gate(L: Dictionary, gx: float, hd: float, H: float, wc: Color, straw: bool
 	var pc := wc * 0.93 if R.randf() < 0.6 else Color("b39a72")
 	for s: float in [-1.0, 1.0]:
 		var p := _w(gx + s * (GATE_W * 0.5 + 0.16), hd)
-		L["pillar"].add(p.x, gh(p.x, p.y) - 0.25, p.y, _ry, 0.42, maxf(H, 1.95) + 0.55, pc, 0, 0, 0.42)
+		var py := gh(p.x, p.y) - 0.25
+		var ph := maxf(H, 1.95) + 0.55
+		L["pillar"].add(p.x, py, p.y, _ry, 0.42, ph, pc, 0, 0, 0.42)
+		L["trim"].add(p.x, py, p.y, _ry, 0.52, 0.62, pc * 0.82, 0, 0, 0.52)
+		L["trim"].add(p.x, py + ph - 0.2, p.y, _ry, 0.49, 0.07, pc * 0.95, 0, 0, 0.49)
+		L["trim"].add(p.x, py + ph - 0.02, p.y, _ry, 0.56, 0.1, pc * 1.04, 0, 0, 0.56)
 	var a1 := rr(0.0, 1.2) if R.randf() < 0.7 else 0.0
 	var a2 := rr(0.0, 1.2) if R.randf() < 0.5 else 0.0
 	L["gate"].add(g1.x, gh(g1.x, g1.y), g1.y, _ry + a1, 0.56, 1.0, gc, 0, 0, 1.0)
@@ -298,6 +322,8 @@ func _facing(i: int, hw: float, hd: float) -> int:
 		if sc > bs: bs = sc; best = q
 	return best
 
+var _brick := false                   # حيطة الحوش الحالي طوب بأعمدة، ولا طين براس مدوّر
+var _j := 0
 var _lamp_seed := 1.0
 func _room_lamp(v: Vector2, y: float, ry: float) -> void:
 	if _lamp_seed > NightLights.HOUSE_SHARE: return
@@ -344,6 +370,7 @@ func _rooms(L: Dictionary, hw: float, hd: float, zone: int, wc: Color, col_on: b
 				continue
 			var h := rr(1.9, 2.15)                                                      # أوضة بسقف قش
 			L["wall"].add(p.x, y, p.y, ry, fw - 0.5, h, col, 0, 0, fd - 0.5)
+			_skirt(L, i, p, y, ry, fw - 0.5, fd - 0.5, h - 0.1, col)
 			var sy := rr(0.85, 1.1) * clampf(small / 4.2, 0.75, 1.3)
 			L["thatch"].add(p.x, y + h - Props.THATCH_Y * sy, p.y, ry, fw / 4.7, sy, Color(str(STRAW_COLS[R.randi() % 4])), 0, 0, fd / 4.3)
 			var dp := _loc(at + fwd * (fd * 0.5 - 0.25))
@@ -364,6 +391,15 @@ func _rooms(L: Dictionary, hw: float, hd: float, zone: int, wc: Color, col_on: b
 		if roof >= ROOF_SHARE[zone][1]:                                                 # خرسانة بسقف مسطح وساتر
 			L["wall"].add(p.x, y, p.y, ry, fw, 3.0, col, 0, 0, fd)
 			L["wall"].add(p.x, y + 2.95, p.y, ry, fw + 0.36, 0.28, col * 0.9, 0, 0, fd + 0.36)
+			_skirt(L, i, p, y, ry, fw, fd, 3.0, col)
+			for s: float in [-1.0, 1.0]:                                                 # الساتر
+				var e1 := _loc(at + fwd * s * (fd * 0.5 + 0.08))
+				var e2 := _loc(at + side * s * (fw * 0.5 + 0.08))
+				L["wall"].add(e1.x, y + 3.2, e1.y, ry, fw + 0.36, 0.42, col, 0, 0, 0.2)
+				L["wall"].add(e2.x, y + 3.2, e2.y, ry, 0.2, 0.42, col, 0, 0, fd)
+				var e3 := _loc(at + side * s * fw * 0.3 - fwd * (fd * 0.5 + 0.35))           # مزاريب المطر
+				L["trim"].add(e3.x, y + 3.1, e3.y, ry, 0.1, 0.08, Color("8f9498"), 0, 0, 0.6)
+			_vents(L, at, fwd, side, fw, fd, y + 2.35, ry, col)
 			_fronts(L, at + fwd * fd * 0.5, side, fw, y, ry, shut)
 			_room_lamp(at + fwd * fd * 0.5, y + 0.2, ry)
 			if col_on: Collision.add_box(p.x, p.y, fw * 0.5, fd * 0.5, ry, 3.25)
@@ -378,6 +414,23 @@ func _rooms(L: Dictionary, hw: float, hd: float, zone: int, wc: Color, col_on: b
 		var bp := _loc(at - fwd * (ver * 0.5))
 		L["body"].add(bp.x, y, bp.y, ry, fw, Hb, col, 0, 0, bd)
 		var tilt := atan(tan_a)
+		_skirt(L, i, bp, y, ry, fw, bd, Hb * 0.85, col)
+		if small > 2.7: _vents(L, at - fwd * (ver * 0.5), fwd, side, fw, bd, y + Hb * 0.72, ry, col)
+		# لوح خشب تحت طرف الزنك قدّام وورا
+		var wood := Color("5f4a36") if LifeClock.h01(_j, 40 + i) < 0.7 else shut * 0.8
+		for s: float in [1.0, -1.0]:
+			var ep := _loc(at + fwd * s * (fd * 0.5 + 0.25))
+			L["trim"].add(ep.x, y + Hb - tan_a * (fd * 0.5 + s * (fd * 0.5 + 0.25)) - 0.13, ep.y, ry, fw + 0.42, 0.13, wood, 0, 0, 0.05)
+		if ver > 0.0:
+			# عروق البرندة: مرينة فوق العيدان، وعوارض نازلة مع ميلة السقف، ومصطبة تحت
+			var fp := _loc(at + fwd * (fd * 0.5 - ver * 0.5))
+			L["trim"].add(fp.x, y, fp.y, ry, fw, 0.19, Color("a08c6e"), 0, 0, ver)
+			var gp := _loc(at + fwd * (fd * 0.5 - 0.12))
+			L["trim"].add(gp.x, y + Hb - tan_a * (fd - 0.12) - 0.25, gp.y, ry, fw + 0.1, 0.12, wood, 0, 0, 0.1)
+			var nb := maxi(3, roundi(fw / 1.3))
+			for u in nb:
+				var rp := _loc(at + fwd * (fd * 0.5 - ver * 0.5 + 0.1) + side * lerpf(-fw * 0.5 + 0.12, fw * 0.5 - 0.12, float(u) / (nb - 1)))
+				sheet(L["trim"], rp.x, y + Hb - tan_a * (bd + ver * 0.5 + 0.1) - 0.13, rp.y, ry, tilt, 0.07, ver + 0.2, wood)
 		sheet(L["zinc"], p.x, y + Hb - tan_a * fd * 0.5 + 0.05, p.y, ry, tilt, fw + 0.5, (fd + 0.6) / cos(tilt), zc)
 		if small < 2.7:
 			var dp := _loc(at + fwd * (fd * 0.5 - ver))
@@ -402,6 +455,30 @@ func _rooms(L: Dictionary, hw: float, hd: float, zone: int, wc: Color, col_on: b
 			var s0 := rr(-fw * 0.3, fw * 0.3)
 			var sp := _loc(at - fwd * fd * 0.2 + side * s0)
 			sheet(L["zinc"], sp.x, y + Hb - tan_a * fd * 0.3 + 0.22, sp.y, ry, tilt + 0.08, 1.9, 1.1, Color("1c2636"))
+
+## كعب الأوضة تحت (غامق، أو مدهون لون) وحزام تحت السقف. top = أوطى نقطة في راس الحيطة
+func _skirt(L: Dictionary, i: int, p: Vector2, y: float, ry: float, w: float, d: float, top: float, col: Color) -> void:
+	var v := LifeClock.h01(_j, 60 + i)
+	var h := 0.42
+	var c := col * 0.76
+	if v < 0.36:                                                                     # دهان لحدي نص الشباك
+		h = 1.0
+		c = Color(SKIRTS[int(v / 0.36 * SKIRTS.size()) % SKIRTS.size()])
+	L["trim"].add(p.x, y, p.y, ry, w + 0.07, h, c, 0, 0, d + 0.07)
+	L["trim"].add(p.x, y + top - 0.2, p.y, ry, w + 0.06, 0.14, col * 1.06, 0, 0, d + 0.06)
+
+## طاقات تهوية صغيرة فوق، في الجنبين والضهر، عشان الأوضة ما تبقى علبة صمّة
+func _vents(L: Dictionary, at: Vector2, fwd: Vector2, side: Vector2, w: float, d: float, y: float, ry: float, col: Color) -> void:
+	for e: Array in [[side, w * 0.5, d, fwd], [-side, w * 0.5, d, fwd], [-fwd, d * 0.5, w, side]]:
+		var out: Vector2 = e[0]
+		var along: Vector2 = e[3]
+		var len: float = e[2]
+		var n := 1 if len < 5.0 else 2
+		var a := ry if out == -fwd else ry + PI * 0.5
+		for q in n:
+			var p := _loc(at + out * float(e[1]) + along * len * ((q + 0.5) / n - 0.5))
+			L["trim"].add(p.x, y - 0.06, p.y, a, 0.62, 0.44, col * 1.08, 0, 0, 0.08)
+			L["trim"].add(p.x, y, p.y, a, 0.46, 0.30, Color("2e2a26"), 0, 0, 0.11)
 
 func _loc(v: Vector2) -> Vector2: return _w(v.x, v.y)
 
@@ -620,11 +697,11 @@ func _shop_row(L: Dictionary, x: float, z: float, ry: float, sx: float, col_on: 
 		sheet(L["zinc"], x + c * u + s * off, y + 2.88, z - s * u + c * off, ry, 0.12, 30.4 * sx / n - 0.05, 3.0, zinc_col(0.4, 0.25))
 	for i in 6:
 		var u := (-12.5 + i * 5.0) * sx
-		L["shopDoor"].add(x + c * u + s * 2.53, y, z - s * u + c * 2.53, ry, minf(sx * 1.05, 1.0), 1, Color(str(Props.SHOP_DOORS[i])) * rr(0.9, 1.08), 0, 0, 1)
+		var dc := Color(str(Props.SHOP_DOORS[i])) * rr(0.9, 1.08)
 		var ls := LifeClock.h01(roundi(x + c * u), roundi(z - s * u))
 		if ls < 0.25: lamp(x + c * u + s * 2.6, y + 2.45, z - s * u + c * 2.6, ry, NightLights.STALL, ls / 0.25)
 		var door := Vector2(x + c * u + s * 2.53, z - s * u + c * 2.53)
-		L["shopOpen"].add(door.x, y, door.y, ry, minf(sx * 1.05, 1.0), 1, Color(str(Props.SHOP_DOORS[i])), 0, 0, 1)
+		shop_front(L, door, ry, y, sx, 1.0, dc, Color(str(Props.SHOP_FRONTS[i])))
 		if col_on: Walkers.add_shop(door, ry, 1.45, 0.12, true)
 		if ls > 0.4 and ls < 0.72:                         # البايع جنب الباب
 			var keep := P.state
@@ -634,6 +711,38 @@ func _shop_row(L: Dictionary, x: float, z: float, ry: float, sx: float, col_on: 
 	if col_on: 
 		Collision.add_box(x, z, 15.0 * sx, 2.6, ry, 3.4)
 		Collision.add_roof(x + s * 3.95, z + c * 3.95, 15.2 * sx, 1.5, ry, 2.6, 3.0)
+
+## محل كامل على فتحتو (HallShops.face): الباب، والبضاعة، والوش البارز. sx = مقاس العرض، sz = العمق
+static func shop_front(L: Dictionary, door: Vector2, a: float, y: float, sx: float, tall: float, col: Color, front: Color, kind := -1, sz := 1.0) -> void:
+	if kind < 0: kind = int(LifeClock.h01(roundi(door.x * 3.0), roundi(door.y * 3.0) + 5) * 4.99)
+	col = col.lerp(Color("8a8a84"), 0.25)
+	L["soukDoor"].add(door.x, y, door.y, a, sx, tall, col, 0, 0, 1)
+	L["souk%d" % kind].add(door.x, y, door.y, a, sx, tall, col, 0, 0, sz)
+	shop_face(L, door, a, y, sx, tall, front)
+
+## البارز بس (القريب): كتفين وعتبة ودرجة، ويافطة مدهونة فوق أغلب المحلات
+static func shop_face(L: Dictionary, door: Vector2, a: float, y: float, sx: float, tall: float, front: Color) -> void:
+	L["shopFace"].add(door.x, y, door.y, a, sx, tall, front.lerp(Color("b4a684"), 0.35) * 1.04, 0, 0, 1)
+	var v := LifeClock.h01(roundi(door.x * 5.0), roundi(door.y * 5.0))
+	if v > 0.72: return
+	var sign_col := Color(SIGNS[int(v / 0.72 * SIGNS.size()) % SIGNS.size()])
+	L["trim"].add(door.x, y + 2.43 * tall, door.y, a, 2.9 * sx, 0.3, sign_col * 0.6, 0, 0, 0.1)
+	L["trim"].add(door.x, y + 2.46 * tall, door.y, a, 2.78 * sx, 0.24, sign_col, 0, 0, 0.14)
+
+## خشب المظلة تحت الزنك: 3 عوارض مع الميلة، ولوح على الطرف. at = نص المظلة، ys = ارتفاع سطحها، struts: سنادات للحيطة
+static func awning_wood(L: Dictionary, at: Vector2, ys: float, a: float, tilt: float, w: float, len: float, struts := false) -> void:
+	var out := Vector2(sin(a), cos(a))
+	var along := Vector2(out.y, -out.x)
+	var wood := Color("5f4a36")
+	for u: float in [-0.46, 0.0, 0.46]:
+		var p := at + along * u * w
+		sheet(L["trim"], p.x, ys - 0.19, p.y, a, tilt, 0.07, len - 0.1, wood)
+	var e := at + out * cos(tilt) * (len * 0.5 - 0.04)
+	L["trim"].add(e.x, ys - sin(tilt) * len * 0.5 - 0.2, e.y, a, w - 0.05, 0.14, wood, 0, 0, 0.05)
+	if struts:
+		for u: float in [-0.46, 0.46]:
+			var p := at + along * u * w - out * 0.13
+			sheet(L["trim"], p.x, ys - 0.45, p.y, a, -0.32, 0.06, 1.25, wood)
 
 func _market(L: Dictionary, col_on: bool) -> void:
 	var m: Dictionary = W.market
@@ -719,14 +828,17 @@ func _market_block(L: Dictionary, hw: float, col_on: bool) -> void:
 				var x := seg.x + (i + 0.5) * step
 				var p := _w(x, side * 24.5)
 				var sx := step / 5.0
-				L["shopPair"].add(p.x, y - 0.08, p.y, flip, sx, rr(0.95, 1.06), Color(str(Props.SHOP_FRONTS[R.randi() % 6])) * rr(0.95, 1.08), 0, 0, 1.0)
+				var tall := rr(0.95, 1.06)
+				var fc := Color(str(Props.SHOP_FRONTS[R.randi() % 6])) * rr(0.95, 1.08)
+				L["shopPair"].add(p.x, y - 0.08, p.y, flip, sx, tall, fc, 0, 0, 1.0)
 				for s: float in [0.0, PI]:
 					var ry := flip + s
-					L["shopDoor"].add(p.x + sin(ry) * 2.81 + cos(ry) * 0.3, y - 0.08, p.y + cos(ry) * 2.81 - sin(ry) * 0.3, ry, 1, 1, Color(str(Props.SHOP_DOORS[R.randi() % 6])) * rr(0.9, 1.08))
+					var dc := Color(str(Props.SHOP_DOORS[R.randi() % 6])) * rr(0.9, 1.08)
 					var h := rr(0.0, 0.12)
 					sheet(L["zinc"], p.x + sin(ry) * 1.95, y + 3.0 + h, p.y + cos(ry) * 1.95, ry, 0.235, step + 0.1, 4.05, zinc_col(0.4, 0.2))
-					var door := Vector2(p.x + sin(ry) * 2.81 + cos(ry) * 0.3, p.y + cos(ry) * 2.81 - sin(ry) * 0.3)
-					L["shopOpen"].add(door.x, y - 0.08, door.y, ry, 0.94, 1, Color(str(Props.SHOP_DOORS[i % 6])), 0, 0, 1)
+					awning_wood(L, Vector2(p.x + sin(ry) * 3.35, p.y + cos(ry) * 3.35), y + 3.0 + h - tan(0.235) * 1.4, ry, 0.235, step, 1.15)
+					var door := Vector2(p.x + sin(ry) * 2.81, p.y + cos(ry) * 2.81)
+					shop_front(L, door, ry, y - 0.08, sx, tall, dc, fc)
 					if col_on: Walkers.add_shop(door, ry, 1.0, 0.0, true)
 					if LifeClock.h01(roundi(door.x), roundi(door.y)) < 0.24:
 						var keep := P.state

@@ -41,6 +41,10 @@ var _road := {}                         # مخرج، طالع؟ ← [الخط، 
 var _full := {}                         # + الحوش والزمن
 var _last := -1e9
 
+## ساعة الباصات. لو اللاعب سرّع الوقت: الجدول بيمشي بالسرعة العادية، عشان الباص يلحق مشوارو
+static func now() -> float: return WorldClock.t if WorldClock.fast() <= 1.0 else WorldClock.calm()
+static func rate(h: float) -> float: return WorldClock.rate(h) / WorldClock.fast()
+
 func _init(t: Traffic) -> void:
 	T = t
 	_s = Stations.yard("bus")
@@ -124,7 +128,7 @@ static func along(l: Array, sec: float) -> float:
 ## ثواني حقيقية بين ساعتين في نفس اليوم (الليل أسرع)
 static func secs(a: float, b: float) -> float:
 	var day := clampf(b, WorldClock.NIGHT_TO, WorldClock.NIGHT_FROM) - clampf(a, WorldClock.NIGHT_TO, WorldClock.NIGHT_FROM)
-	return 60.0 * (day / WorldClock.rate(12.0) + (b - a - day) / WorldClock.rate(0.0))
+	return 60.0 * (day / rate(12.0) + (b - a - day) / rate(0.0))
 
 # ------------------------------------------------------------------ الجدول
 ## كم مشوار فات لحدي الساعة دي. زوجي = البص في محلو
@@ -135,7 +139,7 @@ static func past(bay: int, h: float) -> int:
 
 ## الطالعة الجاية للبص الواقف: [رقمها، متين (WorldClock.t)]
 static func next(bay: int, n: int) -> Array:
-	var d := floorf(WorldClock.t / 24.0) * 24.0
+	var d := floorf(now() / 24.0) * 24.0
 	return [n, d + DAY[bay][n][0]] if n < DAY[bay].size() else [0, d + 24.0 + DAY[bay][0][0]]
 
 ## كل البصات الفي الشارع هسه: [المحل، رقم المشوار، المكان على الخط]
@@ -180,7 +184,7 @@ func _new(bay: int, i: int, state: String, s: float) -> Run:
 
 func manage(c: Vector2, dt: float, first: bool) -> void:
 	if _s.is_empty() or _road.values().any(func(l: Array) -> bool: return l.is_empty()): return
-	var t: float = WorldClock.t
+	var t := now()
 	if absf(t - _last) > 0.2:                          # نوم أو سفر: الكل من جديد حسب الساعة
 		for r: Run in list.duplicate(): T._drop(r.b)
 		first = true
@@ -227,7 +231,7 @@ func _run(r: Run, c: Vector2, dt: float, t: float) -> void:
 		r.i = go[0]; r.leave = maxf(go[1], t + 0.2); r.called = false; r.wait = 0.0
 		_people(r, false)
 	elif b.state == "park":
-		var sec := (r.leave - t) * 60.0 / WorldClock.rate(fposmod(t, 24.0))
+		var sec := (r.leave - t) * 60.0 / rate(fposmod(t, 24.0))
 		if not r.called and sec < CALL_S: r.called = true; _people(r, true)
 		if sec > 0.0: return
 		r.wait += dt

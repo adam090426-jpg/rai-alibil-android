@@ -5,7 +5,9 @@ extends RefCounted
 ## الأماكن في world.json (facilities kind = store، من tools/warehouses.js)، وكلها تصميم لعبة، ما أماكن حقيقية.
 ## الحالة: SaveGame.session["life"]["stores"] = {own, offer, deal, moves, next} (إضافة بس، الحفظات القديمة بتشتغل).
 ## العربات الظاهرة في الشارع: actors/store_haul.gd. الشكل: world/store_builder.gd.
-## ⚠ كل الأرقام «حق اللعبة» مؤقتة، ما أسعار حقيقية. ما في غرامة: الفاضل السمسار بيشتريهو.
+## كلامو 2026-12-31 (2): المندوب ما بعرف المخزن: بيمشي وراك انت بعرباتو (StoreHaul.follow)، والقروش بتستلمها من يدو.
+## ما في قروش بتنزل براها: إيجار انتهى أو موسم خلص = السمسار بيمسكها ليك في «ضل العمال» (due).
+## ⚠ كل الأرقام «حق اللعبة» مؤقتة، ما أسعار حقيقية.
 
 const SIZES := {
 	"house": {"what": "بيت كامل، أوضو مخازن", "cap": 500, "buy": 14000, "day": 120},
@@ -15,14 +17,14 @@ const RENT := {3: 1.0, 6: 0.92, 12: 0.83}      # أيام ← تخفيض (12 ي�
 const RESALE := 0.85
 const MAX_OWN := 3
 const FRESH := 72.0                      # بتقعد زي ما هي 3 أيام
-const OLD := 168.0                       # بعد 7 أيام السمسار بيشيل الفاضل
+const OLD := 168.0                       # بعد 7 أيام بتتلف
 const SCARCE := 0.30                     # بعد الموسم المانجو بتشح: السعر بيزيد لحدي كدا في يومين
 const WANT := [250, 450, 650, 900, 1300, 1950]
 const CAPS := {"lorry": 650, "daffar": 260}
 const NAMES := ["عوض", "الطيب", "حامد", "بابكر", "النور", "إدريس"]
 ## وين المندوب بيستناك: [رقم المكان في الخريطة، الاسم]
 const MEETS := [["market", "طرف السوق الكبير"], ["station_far", "موقف اللواري"], ["market_shendi", "سوق شندي فوق"], ["market_abbasia", "سوق العباسية"], ["fuel_south", "طلمبة المدخل الجنوبي"], ["square_horria", "ميدان الحرية"], ["station_bus", "موقف الباصات"]]
-enum {WAIT, COMING, MEET, FOLLOW, READY, LOADING}
+enum {WAIT, COMING, MEET, FOLLOW, READY, LOADING, PAY}      # PAY = اتشحنو، والقروش في يد المندوب
 const PATIENCE := 10.0                   # بيستنى كم ساعة لعب
 const LOAD_S := 42.0                     # زمن الشحن (ثواني)
 const HAUL_H := 1.5                      # الدفار من الجنينة للمخزن
@@ -68,7 +70,7 @@ static func station(p: Vector2) -> Dictionary:
 static func st() -> Dictionary:
 	var l: Variant = SaveGame.session.get("life")
 	return l["stores"] if l is Dictionary and l.get("stores") is Dictionary else blank()
-static func blank() -> Dictionary: return {"own": {}, "offer": {}, "deal": {}, "moves": [], "next": -1.0}
+static func blank() -> Dictionary: return {"own": {}, "offer": {}, "deal": {}, "moves": [], "next": -1.0, "due": 0}
 static func mine() -> Dictionary: return st()["own"]
 static func owned(id: String) -> bool: return mine().has(id)
 static func deal() -> Dictionary: return st()["deal"]
@@ -77,6 +79,7 @@ static func fix(v: Variant) -> Dictionary:
 	var out := blank()
 	if not v is Dictionary: return out
 	out["next"] = SaveGame._num(v.get("next"), -1.0)
+	out["due"] = int(clampf(SaveGame._num(v.get("due"), 0.0), 0.0, 1e8))
 	var o := SaveGame._dict(v.get("own"))
 	for id: Variant in o:
 		if not id is String or of(id).is_empty() or not o[id] is Dictionary or out["own"].size() >= MAX_OWN: continue
@@ -84,13 +87,13 @@ static func fix(v: Variant) -> Dictionary:
 		var rent: bool = g.get("kind") == "rent"
 		if rent and not SaveGame._is_num(g.get("until")): continue
 		out["own"][id] = {"kind": "rent" if rent else "own", "until": clampf(SaveGame._num(g.get("until"), 0.0), 0.0, 1e7), "n": int(clampf(SaveGame._num(g.get("n"), 0.0), 0.0, cap(id))),
-			"age": clampf(SaveGame._num(g.get("age"), 0.0), 0.0, 1e7), "paid": int(clampf(SaveGame._num(g.get("paid"), 0.0), 0.0, 1e7)), "warn": g.get("warn") == true}
+			"age": clampf(SaveGame._num(g.get("age"), 0.0), 0.0, 1e7), "paid": int(clampf(SaveGame._num(g.get("paid"), 0.0), 0.0, 1e7)), "warn": g.get("warn") == true, "soft": int(clampf(SaveGame._num(g.get("soft"), 0.0), 0.0, 2.0))}
 	out["offer"] = _good(v.get("offer"), ["who", "n", "p", "top", "tries", "until"], out["own"])
 	out["deal"] = _good(v.get("deal"), ["who", "n", "sum", "t", "meet", "leg", "m", "name", "tries", "ans"], out["own"])
 	var d: Dictionary = out["deal"]
 	if not d.is_empty():
-		d["meet"] = clampi(d["meet"], 0, MEETS.size() - 1); d["leg"] = clampi(d["leg"], WAIT, READY); d["name"] = clampi(d["name"], 0, NAMES.size() - 1)
-		d["n"] = mini(d["n"], out["own"][d["store"]]["n"])
+		d["meet"] = clampi(d["meet"], 0, MEETS.size() - 1); d["leg"] = READY if d["leg"] == LOADING else clampi(d["leg"], WAIT, PAY); d["name"] = clampi(d["name"], 0, NAMES.size() - 1)
+		if d["leg"] != PAY: d["n"] = mini(d["n"], out["own"][d["store"]]["n"])
 		if d["n"] <= 0: out["deal"] = {}
 	if v.get("moves") is Array:
 		for e: Variant in v["moves"]:
@@ -171,7 +174,7 @@ func coming(id: String) -> int:
 	return n
 func room(id: String) -> int: return maxi(0, cap(id) - int(mine()[id]["n"]) - coming(id)) if owned(id) else 0
 ## الممكن تتصرف فيهو (من غير المتفق عليهو مع تاجر)
-static func stock(id: String) -> int: return maxi(0, int(mine()[id]["n"]) - (int(deal()["n"]) if deal().get("store", "") == id else 0)) if owned(id) else 0
+static func stock(id: String) -> int: return maxi(0, int(mine()[id]["n"]) - (int(deal()["n"]) if deal().get("store", "") == id and deal()["leg"] != PAY else 0)) if owned(id) else 0
 
 func put(id: String, n: int) -> void:
 	var g: Dictionary = mine().get(id, {})
@@ -179,8 +182,11 @@ func put(id: String, n: int) -> void:
 	if k > 0:
 		g["age"] = snappedf((float(g["age"]) * int(g["n"]) + WorldClock.t * k) / (int(g["n"]) + k), 0.01)
 		g["n"] += k
-	if n > k: life.add(int((n - k) * 9.0), "السمسار شال %d كرتونة" % (n - k))
+	if n > k: owe(int((n - k) * 9.0))
 	refresh()
+## قروش عند السمسار، بتستلمها منو في «ضل العمال» (MangoTrade.act)
+func owe(n: int) -> void: life.d()["stores"]["due"] += maxi(0, n)
+static func due() -> int: return st()["due"]
 func _take(id: String, n: int) -> void: mine()[id]["n"] = maxi(0, int(mine()[id]["n"]) - n); refresh()
 
 ## 1 طازة … 0.6 لينة
@@ -190,6 +196,11 @@ static func fresh(id: String) -> float:
 static func look_of(id: String) -> String:
 	var k := fresh(id)
 	return "طازة" if k >= 1.0 else ("بدت تلين" if k > 0.8 else "لينة، بيعها قريب")
+## كم ساعة لعب باقية ليها قبل ما تتلف
+static func life_left(id: String) -> float: return maxf(0.0, float(mine()[id]["age"]) + OLD - WorldClock.t)
+static func life_text(id: String) -> String:
+	var h := life_left(id)
+	return "بتتلف بعد %s" % (HerdBook.count(ceili(h / 24.0), "يوم", "يومين", "أيام", "يوم") if h >= 24.0 else HerdBook.count(maxi(1, ceili(h)), "ساعة", "ساعتين", "ساعات", "ساعة"))
 
 ## كم ساعة من آخر موسم. 0 = الموسم فاتح
 static func since_season() -> float:
@@ -209,6 +220,7 @@ static func market_price(id: String) -> float: return snappedf((MangoRun.MARKET 
 func sell(id: String) -> String:
 	var n := stock(id)
 	if n <= 0: return "ما في كراتين فاضية للبيع"
+	if at(life._here()) != id: return "السمسار بيلاقيك في المخزن. تعال هناك"
 	var v := int(n * broker_price(id))
 	_take(id, n)
 	life.add(v, "بيع %d كرتونة من المخزن" % n)
@@ -318,7 +330,7 @@ func _call() -> void:
 	var who: int = can[int(MangoTrade._h(key) * can.size())]
 	var p := snappedf((MangoTrade.CITIES[who]["base"] + 0.5 + MangoTrade._h(key + "p")) * _k(id), 0.5)
 	var want: int = WANT[int(MangoTrade._h(key + "n") * WANT.size())]
-	s["offer"] = {"store": id, "who": who, "n": mini(want, stock(id)), "p": p, "top": p + 0.5 * int(MangoTrade._h(key + "t") * 5.0), "tries": 0, "until": snappedf(WorldClock.t + 5.0, 0.01)}
+	s["offer"] = {"store": id, "who": who, "n": mini(want, stock(id)), "p": p, "top": p + 0.5 * int(MangoTrade._h(key + "t") * 5.0), "tries": 0, "until": snappedf(WorldClock.calm() + 5.0, 0.01)}
 	life.main.hud.ring("تاجر من %s بيتصل عليك" % city(s["offer"]))
 
 static func offer_sum() -> Array: return [int(st()["offer"]["n"]), int(int(st()["offer"]["n"]) * float(st()["offer"]["p"]))]
@@ -401,8 +413,9 @@ func text() -> Array:                        # [عنوان، تحتو]
 	match int(d["leg"]):
 		WAIT, COMING: return [who + " في الدرب", what + " • بيتصل عليك لما يصل"]
 		MEET: return ["لاقي %s في %s" % [agent(d), meet_name(d)], what]
-		FOLLOW: return ["%s جاي وراك المخزن" % agent(d), what]
+		FOLLOW: return ["سوق %s وعرباتو للمخزن" % agent(d), what]
 		LOADING: return ["العربات بتتشحن", what]
+		PAY: return ["%s مستنيك بالقروش" % agent(d), "في %s • %s جنيه" % [of(d["store"])["name"], UiKit.num(d["sum"])]]
 	return ["%s مستنيك في المخزن" % agent(d), what]
 
 func _way() -> StoreHaul:
@@ -416,6 +429,7 @@ func label() -> String:
 	if d.is_empty(): return ""
 	var p := life._here()
 	if d["leg"] == MEET and p.distance_to(_way().meet_at) < (13.0 if pl().on_moto or pl().ride else 5.0): return "كلّم %s" % agent(d)
+	if d["leg"] == PAY and p.distance_to(_door(d)) < (13.0 if pl().on_moto or pl().ride else 5.0): return "استلم القروش"
 	if d["leg"] == READY and WorldData.rect_sd(p.x, p.y, of(d["store"])) < 9.0: return "افتح المخزن واشحن"
 	return ""
 
@@ -424,23 +438,33 @@ func act() -> void:
 	if label() == "": return
 	Haptic.done()
 	if d["leg"] == MEET:
-		d["leg"] = FOLLOW; d["ans"] = 1; d["t"] = snappedf(WorldClock.t, 0.01)
+		d["leg"] = FOLLOW; d["ans"] = 1; d["t"] = snappedf(WorldClock.calm(), 0.01); _nag = 20.0
 		guide_me()
-		life.main.hud._say("%s: السلام عليكم. قدّام، نحن وراك للمخزن" % agent(d), "", "hand")
+		life.main.hud._say("%s: السلام عليكم. ما بعرف مخزنك، امش قدّام ونحن وراك" % agent(d), "", "hand")
+	elif d["leg"] == PAY: _pay(d); return
 	else:
 		d["leg"] = LOADING; d["t"] = snappedf(WorldClock.t, 0.01); _load = 0.0
 		life.main.hud._say("العتّالة بدو يشحنو %s" % Groves.cartons(d["n"]), "", "mango")
 	life.changed.emit()
 var _load := 0.0
 
-func _pay(d: Dictionary) -> void:
+## مكان المندوب عند باب المخزن
+func _door(d: Dictionary) -> Vector2: return gate(of(d["store"]), 0.9) + StoreBuilder.dir(of(d["store"]), Vector2(2.9, 0))
+
+## العربات اتملت: القروش لسه في يدو
+func _full(d: Dictionary) -> void:
+	d["leg"] = PAY
 	_take(d["store"], d["n"])
+	life.main.hud._say("العربات اتملت. تعال استلم قروشك من %s" % agent(d), "good", "coin")
+	_changed()
+
+func _pay(d: Dictionary) -> void:
 	life.d()["stores"]["deal"] = {}; life.d()["stores"]["next"] = -1.0
 	life.add(d["sum"], "تاجر %s: %d كرتونة" % [city(d), d["n"]])
 	if haul: haul.leave()
 	var g: NavGuide = life.main.hud.guide
 	if g.has_dest and g.dest.distance_to(gate(of(d["store"]))) < 1.0: g.clear()
-	life.main.hud._say("%s سلّمك %s جنيه. في أمان الله" % [agent(d), UiKit.num(d["sum"])], "good")
+	life.main.hud._say("استلمت من %s %s جنيه. في أمان الله" % [agent(d), UiKit.num(d["sum"])], "good")
 	_changed()
 
 func _agent(dt: float) -> void:
@@ -449,27 +473,40 @@ func _agent(dt: float) -> void:
 		if haul and not haul.cars.is_empty(): haul.drop()      # حفظة تانية اتفتحت
 		_stand(Vector2.INF); return
 	var t: float = WorldClock.t
-	var jump := _last >= 0.0 and absf(t - _last) > 0.2          # نوم أو سفر
+	var jump := _last >= 0.0 and not WorldClock.flowed(absf(t - _last))          # نوم أو سفر
 	match int(d["leg"]):
 		WAIT:
 			if t >= d["t"]: d["leg"] = COMING; d["m"] = _way().start; d["t"] = snappedf(t, 0.01)
 		COMING, FOLLOW:
 			var w := _way()
 			var goal_m: float = w.s_meet if d["leg"] == COMING else w.s_store
-			if d["leg"] == FOLLOW: d["m"] = maxf(d["m"], w.s_meet)
-			d["m"] = goal_m if jump else w.move(d, dt, goal_m)
+			if d["leg"] == FOLLOW:                     # ورا اللاعب، ما براهم
+				d["m"] = maxf(d["m"], w.s_meet)
+				d["m"] = w.move(d, dt, w.follow(d, life._here(), dt))
+				goal_m = w.s_store
+				if WorldClock.calm() - float(d["t"]) > PATIENCE: _tomorrow(d, true); return
+				_wait_up(d, w, dt)
+			else: d["m"] = goal_m if jump else w.move(d, dt, goal_m)
 			if d["m"] >= goal_m - 0.8:
-				d["leg"] += 1; d["m"] = goal_m; d["t"] = snappedf(t, 0.01)
+				d["leg"] += 1; d["m"] = goal_m; d["t"] = snappedf(WorldClock.calm(), 0.01)
 				if d["leg"] == MEET: d["ans"] = 0; life.main.hud.ring("%s، مندوب تاجر %s، بيتصل عليك" % [agent(d), city(d)])
 				elif life._here().distance_to(gate(of(d["store"]))) > 40.0: life.main.hud._say("عربات %s وصلت المخزن ومستنياك" % agent(d))
 				life.changed.emit()
-		MEET, READY: if t - float(d["t"]) > PATIENCE or (WorldClock.hour > 20.0 and t - float(d["t"]) > 2.0): _tomorrow(d, true); return
+		MEET, READY: if WorldClock.calm() - float(d["t"]) > PATIENCE or (WorldClock.pace() <= 1.0 and WorldClock.hour > 20.0 and WorldClock.calm() - float(d["t"]) > 2.0): _tomorrow(d, true); return
 		LOADING:
 			_load = 1.0 if jump else haul.loaded(minf(1.0, _load + dt / LOAD_S)) if haul else 1.0
-			if _load >= 1.0: _pay(d); return
+			if _load >= 1.0: _full(d)
 	if d.is_empty(): return
 	_way().show(d, dt)
-	_stand(haul.meet_at if d["leg"] == MEET else (gate(of(d["store"]), 0.9) + StoreBuilder.dir(of(d["store"]), Vector2(2.9, 0)) if d["leg"] in [READY, LOADING] else Vector2.INF))
+	_stand(haul.meet_at if d["leg"] == MEET else (_door(d) if d["leg"] in [READY, LOADING, PAY] else Vector2.INF))
+
+## سبقتهم بعيد: بينادوك
+var _nag := 0.0
+func _wait_up(d: Dictionary, w: StoreHaul, dt: float) -> void:
+	_nag -= dt
+	if _nag > 0.0 or (w.at(d["m"])[0] as Vector2).distance_to(life._here()) < 140.0: return
+	_nag = 25.0
+	life.main.hud._say("%s: استنانا! بعدت من العربات" % agent(d), "warn", "hand")
 
 ## المندوب واقف: قريب بس
 func _stand(p: Vector2) -> void:
@@ -496,7 +533,7 @@ func tick(dt := 0.25) -> void:
 	var s: Dictionary = life.d()["stores"]
 	if not s["deal"].is_empty(): return
 	if not s["offer"].is_empty():
-		if WorldClock.t > s["offer"]["until"] or not owned(s["offer"]["store"]) or stock(s["offer"]["store"]) < s["offer"]["n"]: refuse()
+		if WorldClock.calm() > s["offer"]["until"] or not owned(s["offer"]["store"]) or stock(s["offer"]["store"]) < s["offer"]["n"]: refuse()
 		return
 	if not mine().keys().any(func(id: String) -> bool: return stock(id) >= 40): return
 	if s["next"] < 0.0: s["next"] = snappedf(WorldClock.t + 0.8 + 1.4 * MangoTrade._h("first %.1f" % WorldClock.t), 0.01)
@@ -505,7 +542,7 @@ func tick(dt := 0.25) -> void:
 func _rents() -> void:
 	for id: String in mine().keys():
 		var g: Dictionary = mine()[id]
-		if g["n"] > 0 and WorldClock.t - float(g["age"]) > OLD and deal().get("store", "") != id: _broker(id, "الكراتين طوّلت. ")
+		_spoil(id, g)
 		if g["kind"] != "rent": continue
 		var left: float = float(g["until"]) - WorldClock.t
 		if left < 10.0 and not g["warn"]: g["warn"] = true; life.main.hud.ring("إيجار %s باقي ليهو نص يوم" % of(id)["name"])
@@ -515,13 +552,25 @@ func _rents() -> void:
 		life.main.hud._say("إيجار %s انتهى" % of(id)["name"], "warn")
 		_changed()
 
+## المانجو ليها مدة: قبل يومين وقبل يوم المخزن بينبّهك، وبعدها بتتلف. المتفق عليها مع مندوب محسوبة
+func _spoil(id: String, g: Dictionary) -> void:
+	var n := stock(id)
+	var left := life_left(id)
+	var soft := 0 if n <= 0 or left > 48.0 else (1 if left > 24.0 else 2)
+	if soft > int(g.get("soft", 0)) and left > 0.0: life.main.hud.ring("مانجو %s %s" % [of(id)["name"], life_text(id)])
+	g["soft"] = soft
+	if n <= 0 or left > 0.0: return
+	_take(id, n)
+	life.main.hud._say("%s في %s اتلفت، طوّلت من غير بيع" % [Groves.cartons(n), of(id)["name"]], "warn", "box")
+	_changed()
+
 func _broker(id: String, why: String) -> void:
 	var n := stock(id)
 	if n <= 0: return
 	var v := int(n * broker_price(id))
 	_take(id, n)
-	life.add(v, "بيع %d كرتونة من المخزن" % n)
-	life.main.hud._say("%sالسمسار شال %s، واستلمت %s جنيه" % [why, Groves.cartons(n), UiKit.num(v)], "good")
+	owe(v)
+	life.main.hud._say("%sالسمسار شال %s. قروشك عندو في «ضل العمال»: %s جنيه" % [why, Groves.cartons(n), UiKit.num(v)], "warn")
 
 # ------------------------------------------------------------------ الكراتين الباينة واللوحة
 func refresh() -> void:

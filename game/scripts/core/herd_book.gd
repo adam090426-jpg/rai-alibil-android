@@ -309,7 +309,7 @@ const WET_HOURS := 30.0                  # بعدها بتعطش تاني
 var _pool := {}
 var _pool_n := 0
 
-func fresh(uid: int) -> bool: return WorldClock.t - float(st()["drank"].get(str(uid), -1000.0)) < WET_HOURS
+func fresh(uid: int) -> bool: return WorldClock.calm() - float(st()["drank"].get(str(uid), -1000.0)) < WET_HOURS
 
 ## الحفير القريب مني وفيهو موية: {o, r} أو {}
 func pool() -> Dictionary:
@@ -341,9 +341,9 @@ func water() -> void:
 func _watered() -> void:
 	for c in herd().drank:
 		if not is_instance_valid(c) or c.owner_id != "player": continue
-		st()["drank"][str(c.uid)] = snappedf(WorldClock.t, 0.01)
+		st()["drank"][str(c.uid)] = snappedf(WorldClock.calm(), 0.01)
 		_pool_n += 1
-		for k in mine(): if k.mother == c and k.build_name == "Calf" and _away(k) < 120.0: st()["drank"][str(k.uid)] = snappedf(WorldClock.t, 0.01)
+		for k in mine(): if k.mother == c and k.build_name == "Calf" and _away(k) < 120.0: st()["drank"][str(k.uid)] = snappedf(WorldClock.calm(), 0.01)
 	herd().drank.clear()
 	if _pool_n > 0 and herd().water == null:
 		life.main.hud._say("%s من إبلك. الناقة الشاربة لبنها أكتر" % ("شرب واحد" if _pool_n == 1 else "شربو %d" % _pool_n), "", "drop")

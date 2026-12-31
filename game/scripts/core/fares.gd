@@ -64,7 +64,7 @@ func here() -> Dictionary:
 	return {} if s.is_empty() else {"kind": "stop", "id": s["id"], "name": "ركاب • " + str(s["name"]), "pos": s["pos"]}
 
 # ------------------------------------------------------------------ العرض
-func _seed(id: String) -> String: return "%d %d %s" % [int(WorldClock.t / 4.0), int(life.d()["errands"]), id]
+func _seed(id: String) -> String: return "%d %d %s" % [int(WorldClock.calm() / 4.0), int(life.d()["errands"]), id]
 
 ## كم واحد واقف في الموقف ده هسه
 func waiting(id: String) -> int: return 2 + absi(hash(_seed(id) + "n")) % 3

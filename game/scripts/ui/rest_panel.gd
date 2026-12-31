@@ -13,6 +13,7 @@ var buttons: Array[Button] = []
 var _card: Panel
 var _title: Label
 var _no: Button
+var _time: Button
 var _picks: Array[Button] = []
 var _w := 1000.0                         # عرض اللوحة: بيصغر مع الشاشة
 var _bed := Control.new()                # أزرار السرير
@@ -51,6 +52,9 @@ func _init(h: Hud) -> void:
 	no.pressed.connect(close)
 	_card.add_child(no)
 	buttons.append(no); _no = no
+	_time = UiKit.icon(UiKit.button("سرعة الوقت والمواسم", false, 24), "clock", 32)
+	_time.pressed.connect(func() -> void: close(); hud.open_time())
+	_card.add_child(_time); buttons.append(_time)
 	_dark = ColorRect.new()
 	_dark.color = Color(0.02, 0.015, 0.03, 0.0)
 	_dark.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -152,7 +156,9 @@ func _place() -> void:
 	var bw := (_w - PAD * 2.0 - 3 * 20.0) / 4.0
 	for i in TIMES.size(): UiKit.put(_card, buttons[i], Rect2(_w - PAD - bw - i * (bw + 20.0), 156, bw, 214))
 	var half := (_w - PAD * 2.0 - 20.0) * 0.5
-	if home.is_empty(): UiKit.put(_card, _no, Rect2((_w - 340.0) * 0.5, H - 108, 340, 72))
+	_time.visible = home.is_empty()
+	UiKit.put(_card, _time, Rect2(_w - PAD - half, H - 108, half, 72))
+	if home.is_empty(): UiKit.put(_card, _no, Rect2(PAD, H - 108, half, 72))
 	else: UiKit.put(_card, _no, Rect2(PAD, H - 108, half, 72))
 	UiKit.put(_card, _bed, Rect2(0, 0, _w, H)); _card.move_child(_bed, 0)
 	bw = (_w - PAD * 2.0 - 2 * 20.0) / 3.0

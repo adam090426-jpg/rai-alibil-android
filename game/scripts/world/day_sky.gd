@@ -18,23 +18,23 @@ enum {EL, SUN, SUN_K, AMB, AMB_K, TOP, HOR, GLOW, GLOW_K, CLIT, CDARK}
 ## ارتفاع الشمس°، لون الضوء، قوتو، المحيط، قوتو، فوق، الأفق=الغبار، الشفق، قوتو، سحاب منوّر، سحاب ضل
 static var NIGHT := [-15.0, Color("9db8f0"), 0.0, Color("8c9cc4"), 0.80, Color("22305e"), Color("56688f"), Color("000000"), 0.0, Color("5c6c94"), Color("303c60")]
 static var DAY := [
-	[27.0, Color("fff0da"), 1.0, Color("c2b4a9"), 1.0, Color("74addf"), Color("eee8db"), Color("ffc080"), 0.0, Color(1.05, 1.03, 0.99), Color("cccfd6")],
-	[38.0, Color("fff0da"), 1.0, Color("c2b4a9"), 1.0, Color("74addf"), Color("eee8db"), Color("ffc080"), 0.0, Color(1.05, 1.03, 0.99), Color("cccfd6")],
-	[65.0, Color("fff8ec"), 1.0, Color("c4bcb2"), 1.05, Color("64a6e0"), Color("eeebe2"), Color("ffc080"), 0.0, Color(1.06, 1.05, 1.03), Color("ccd1db")],
+	[27.0, Color("fff0da"), 1.0, Color("b3bbcb"), 1.0, Color("74addf"), Color("eee8db"), Color("ffc080"), 0.0, Color(1.05, 1.03, 0.99), Color("cccfd6")],
+	[38.0, Color("fff0da"), 1.0, Color("b3bbcb"), 1.0, Color("74addf"), Color("eee8db"), Color("ffc080"), 0.0, Color(1.05, 1.03, 0.99), Color("cccfd6")],
+	[65.0, Color("fff8ec"), 1.0, Color("b4bdcd"), 1.05, Color("64a6e0"), Color("eeebe2"), Color("ffc080"), 0.0, Color(1.06, 1.05, 1.03), Color("ccd1db")],
 ]
 static var DUSK: Array = [NIGHT,
 	[-8.0, Color("9db8f0"), 0.0, Color("8c90b4"), 0.80, Color("2e3e70"), Color("6e6888"), Color("e07850"), 0.40, Color("8a6c84"), Color("444668")],
 	[-3.0, Color("ff9a60"), 0.0, Color("a094a4"), 1.30, Color("4c6ca4"), Color("b09086"), Color("ff8850"), 0.70, Color("f09c80"), Color("7a7490")],
 	[1.5, Color("ff9a60"), 0.35, Color("b4a4a2"), 1.32, Color("5a86bc"), Color("cca898"), Color("ff9450"), 0.65, Color("ffbe98"), Color("a08c98")],
-	[7.0, Color("ffb880"), 1.0, Color("c0aea4"), 1.0, Color("5c98cc"), Color("e2c4a4"), Color("ffa860"), 0.36, Color("ffdcb8"), Color("b8a8a8")],
-	[15.0, Color("ffd8ac"), 1.05, Color("c2b0a2"), 0.98, Color("6ba6d8"), Color("e8d8bc"), Color("ffc080"), 0.10, Color("fff2e0"), Color("c6c0c2")],
+	[7.0, Color("ffb880"), 1.0, Color("b8aeb6"), 1.0, Color("5c98cc"), Color("e2c4a4"), Color("ffa860"), 0.36, Color("ffdcb8"), Color("b8a8a8")],
+	[15.0, Color("ffd8ac"), 1.05, Color("b4b6c4"), 0.98, Color("6ba6d8"), Color("e8d8bc"), Color("ffc080"), 0.10, Color("fff2e0"), Color("c6c0c2")],
 	DAY[0], DAY[1], DAY[2]]
 static var DAWN: Array = [NIGHT,
 	[-8.0, Color("9db8f0"), 0.0, Color("8896bc"), 0.80, Color("304478"), Color("6c7496"), Color("d0808a"), 0.32, Color("807a98"), Color("444e74")],
 	[-3.0, Color("ffb088"), 0.0, Color("969cb4"), 1.30, Color("5078b0"), Color("aa9caa"), Color("ff9c80"), 0.55, Color("f4b0a0"), Color("7c80a0")],
 	[1.5, Color("ffb488"), 0.35, Color("aca4a4"), 1.32, Color("6092c4"), Color("d0b8ac"), Color("ffac78"), 0.50, Color("ffd0b4"), Color("a4a0b0")],
-	[7.0, Color("ffd0a4"), 1.0, Color("bab0a8"), 1.0, Color("60a0d4"), Color("e0cebc"), Color("ffbc80"), 0.24, Color("ffe8d2"), Color("bcb8c0")],
-	[15.0, Color("ffe6c8"), 1.05, Color("c0b2a8"), 0.98, Color("6caadc"), Color("e8dccc"), Color("ffd0a0"), 0.06, Color("fff6ea"), Color("c8c8ce")],
+	[7.0, Color("ffd0a4"), 1.0, Color("b0b0bc"), 1.0, Color("60a0d4"), Color("e0cebc"), Color("ffbc80"), 0.24, Color("ffe8d2"), Color("bcb8c0")],
+	[15.0, Color("ffe6c8"), 1.05, Color("b2b6c6"), 0.98, Color("6caadc"), Color("e8dccc"), Color("ffd0a0"), 0.06, Color("fff6ea"), Color("c8c8ce")],
 	DAY[0], DAY[1], DAY[2]]
 
 ## لون الضوء على الحاجات الما بيمسّها الضوء (غبار الموتر مثلاً): أبيض بالنهار، أزرق غامق بالليل
