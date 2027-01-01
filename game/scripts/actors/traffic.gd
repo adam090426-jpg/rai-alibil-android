@@ -622,6 +622,8 @@ func _cross(b: TrafficBike, o: TrafficBike, f: Vector2) -> bool:
 	var ib := b.get_instance_id()
 	var io := o.get_instance_id()
 	var key := Vector2i(int(mini(ib, io) & 0x7fffffff), int(maxi(ib, io) & 0x7fffffff))
+	# التقاطع خلص وبقى قدام عربية المندوب في نفس الصف: ينتهي حساب الدور، عشان تقدر تفوتو
+	if b.cls == "convoy" and o.forward().dot(f) > 0.97 and (o.flat() - b.flat()).dot(f) > b.half_len + o.half_len: _turn_of.erase(key)
 	if o.forward().dot(f) > 0.97 and not _turn_of.has(key): return false      # نفس الصف: الحساب التحت
 	if o.path.is_empty(): return false
 	var rr := pow(b.wide + o.wide + 0.4, 2)
@@ -718,7 +720,9 @@ func _look(b: TrafficBike, things: Array) -> void:
 			need = tight
 		if t.size() > 5 and ahead > 0.0 and ahead < 3.0 + b.half_len + b.v * 1.6 and absf(lat) < need + 0.9: b.cap = minf(b.cap, 4.0)      # جنب زول ماشي: بالراحة
 		# الفايتين في نفس الاتجاه وأسرع مننا ما بيهمّونا
-		if vel.dot(f) > b.v and ahead > 0.0:
+		# عربات المندوب ورا جمل أو كارو: بيفوتوه حتى لو هسه ماشين بسرعتو (b.v نازلة بسببو هو)
+		var crawl := b.cls == "convoy" and o != null and o.slow and vel.dot(f) < b.pass_under
+		if vel.dot(f) > b.v and ahead > 0.0 and not crawl:
 			if o != null and ahead < tl + b.nose + 0.9 and absf(lat) < need: b.cap = minf(b.cap, vel.dot(f) * (0.6 if ahead > (tl + b.half_len) else 0.25))      # لاصقين: الورا يهدا
 			elif o == null and not t[2] and ahead < tl + b.nose + 1.0 and absf(lat) < need: b.cap = minf(b.cap, vel.dot(f) * 0.6)      # زول ماشي قدامو في الضيق: وراهو بالراحة
 			continue
@@ -737,6 +741,7 @@ func _look(b: TrafficBike, things: Array) -> void:
 		# السريعين ما بيفوتوا من بعض (كل واحد في صفو)، إلا الواقف من زمان. الجمل والكارو بيتفات منهم
 		var force := o == null and t.size() < 6             # اللاعب والقطيع: يفوتهم حتى لو ضيّق
 		var may := o == null or o.left() < 1.0 or o.busy or o.waiting > 3.0 or (o.slow and not b.slow) or b.siren
+		if may and o != null and b.cls == "convoy" and o.cls == "convoy": may = false      # ما بيفوتوا بعض: الترتيب بيتلخبط
 		if may and ahead < nearest and vel.dot(f) < b.pass_under:
 			if absf(base) < need + 0.15:
 				nearest = ahead

@@ -28,18 +28,20 @@ func _ready() -> void:
 	get_tree().quit(1 if _fails else 0)
 
 func hero() -> void:
-	for m: ShepherdModel in [ShepherdModel.new(), YoungManModel.new()]:
+	for m: ShepherdModel in [ShepherdModel.new(), YoungManModel.new(), HerderModel.new()]:
 		add_child(m)
-		var who := "herder" if m.ap.has_animation(ShepherdModel.WALK) else "young man"
+		var new_one := m is HerderModel
+		var who := "new herder" if new_one else ("herder" if m.ap.has_animation(ShepherdModel.WALK) else "young man")
 		var herder := who == "herder"
 		var names := m.skel.get_bone_count()
 		m.animate(DT, 5.5); if herder: ok("walking stays walking", m.cur == ShepherdModel.WALK, m.cur)
-		m.animate(DT, 11.5); ok(who + ": runs for real", m.cur == "Run", "%s x%.2f" % [m.cur, m.ap.speed_scale])
+		m.animate(DT, 11.5); ok(who + ": runs for real", m.cur == ("Sprint" if new_one else "Run"), "%s x%.2f" % [m.cur, m.ap.speed_scale])
 		if herder:
 			m.animate(DT, 6.1); ok("no flicker at the edge", m.cur == "Run"); m.animate(DT, 5.7); ok("and back to walking", m.cur == ShepherdModel.WALK, m.cur)
 			m.animate(DT, 11.5, false, true); ok("riding is untouched", m.cur == ShepherdModel.RIDE and not m.alive.active)
 			m.animate(DT, 0.0, true); ok("jumping is untouched", m.cur == ShepherdModel.AIR and not m.alive.active)
 			clip(m)
+		if new_one: gaits(m as HerderModel)
 		var seen := 0; var top := -1e9; var low := 1e9
 		m.gaze(Vector3.INF)
 		for i in 900:
@@ -47,6 +49,7 @@ func hero() -> void:
 			if m.alive._lids and m.alive._lids.visible: seen += 1
 			if herder and i > 60: var b := sin(m.alive._t); top = maxf(top, b); low = minf(low, b)
 		if herder: ok("he blinks and breathes", seen > 8 and seen < 120 and top > 0.9 and low < -0.9, "%d frames of 900 shut" % seen)
+		if new_one: ok("the new herder blinks", seen > 8 and seen < 120, "%d frames of 900 shut" % seen)
 		m.gaze(m.global_position + Vector3(3, 1.6, 1.5))
 		var h := m.skel.find_bone("head")
 		for i in 60: m.animate(DT, 0.0); await get_tree().process_frame
@@ -55,6 +58,23 @@ func hero() -> void:
 		ok(who + ": same bones", m.skel.get_bone_count() == names and h >= 0)
 		m.queue_free()
 	var f := FolkModel.new("amna"); add_child(f); f.animate(DT, 0.0); ok("family people are as they were", f.alive == null); f.queue_free()
+
+## كل سرعة ليها حركتها، من غير تقلّب على الحدود، والدورات بتلف من غير نطّة
+func gaits(m: HerderModel) -> void:
+	for g: Array in [[1.4, "Walk"], [3.0, "Jog"], [5.5, "Stride"], [11.5, "Sprint"], [7.8, "Sprint"], [5.5, "Stride"], [3.8, "Stride"], [2.5, "Jog"], [1.8, "Jog"], [1.0, "Walk"], [0.0, "Idle"]]:
+		m.animate(DT, g[0]); ok("new herder at %.1f m/s" % g[0], m.cur == g[1], "%s x%.2f" % [m.cur, m.ap.speed_scale])
+	m.animate(DT, 11.5, false, true); ok("new herder rides", m.cur == "Ride" and not m.alive.active)
+	m.animate(DT, 0.0, true); ok("new herder in the air", m.cur == "Air" and not m.alive.active)
+	m.greet(); m.ap.advance(0.1); m.animate(DT, 0.0); ok("the greeting is not cut", m.cur == "Salam"); m.animate(DT, 3.0)
+	for a: String in ["Idle", "Walk", "Jog", "Stride", "Sprint", "Ride"]:
+		var c := m.ap.get_animation(a); var bad := 0; var lost := 0
+		for t in c.get_track_count():
+			if m.skel.find_bone(str(c.track_get_path(t)).get_slice(":", 1)) < 0: lost += 1
+			if c.track_get_type(t) != Animation.TYPE_ROTATION_3D: continue
+			if c.rotation_track_interpolate(t, 0.0).angle_to(c.rotation_track_interpolate(t, c.length)) > 0.01: bad += 1
+		ok("%s is a clean loop" % a, c.loop_mode == Animation.LOOP_LINEAR and bad == 0 and lost == 0, "%.3f s, %d tracks" % [c.length, c.get_track_count()])
+	ok("no stick, a robe to colour", m.model.find_child("*Staff*", true, false) == null and m.model.find_child("Outfit_Game", true, false) != null and load(HerderModel.ROBE_MASK) != null)
+	ok("the young man and the old herder are still there", Player.herder() is HerderModel and ResourceLoader.exists(ShepherdModel.LITE))
 
 func clip(m: ShepherdModel) -> void:
 	var a: Animation = load(ShepherdModel.RUN_RES)

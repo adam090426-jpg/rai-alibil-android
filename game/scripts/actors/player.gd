@@ -100,13 +100,17 @@ func park_car(k: String, c: Vector2, from := 7.0) -> Motorbike:
 	var to := c - q
 	return give_car(k, q, atan2(to.x, to.y) + PI * 0.5)
 
+## الراعي الجديد (herder_model.gd). للرجوع للقديم: OLD_HERDER = true، وللتجربة بس: --herder=old
+const OLD_HERDER := false
+static func herder() -> ShepherdModel: return ShepherdModel.new() if OLD_HERDER or DebugShot.args.get("herder", "") == "old" else HerderModel.new()
+
 ## يبدّل شكل اللاعب (من شاشة البداية أو الحفظة). ما بيتنادى وهو راكب
 func set_hero(id: String) -> void:
 	if id == hero: return
 	var old := human
-	human = YoungManModel.new() if id == "young_man" else ShepherdModel.new()
+	human = YoungManModel.new() if id == "young_man" else herder()
 	hero = "young_man" if id == "young_man" else "shepherd"
-	moto.has_stick = hero == "shepherd"
+	moto.has_stick = hero == "shepherd" and not human is HerderModel      # الراعي الجديد ما عندو عصاية
 	add_child(human)
 	if old:
 		human.transform = old.transform

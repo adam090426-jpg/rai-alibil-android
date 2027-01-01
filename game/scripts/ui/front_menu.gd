@@ -11,7 +11,7 @@ signal resume                       # «مواصلة الرحلة» من آخر 
 
 ## الشخصيات. لما نعمل شخصية جديدة: ضيف سطر هنا (وموديلها في Player.set_hero). locked = لسه ما اتعملت.
 const CHARACTERS := [
-	{"id": "shepherd", "name": "الراعي", "desc": "راعي إبل من كردفان. جلابية وعِمّة وعصاية،\nوقطيع إبل بشارية مستنيهو في الفريق", "pic": "res://assets/ui/portrait_shepherd.png"},
+	{"id": "shepherd", "name": "الراعي", "desc": "راعي إبل من كردفان. جلابية وصديري وعِمّة،\nوقطيع إبل بشارية مستنيهو في الفريق", "pic": "res://assets/ui/portrait_shepherd.png"},
 	{"id": "young_man", "name": "الشاب", "desc": "شاب سوداني من أبو جبيهة. تيشيرت وجينز،\nوإبل أهلو مستنياهو في الفريق", "pic": "res://assets/ui/portrait_young_man.png"},
 	{"id": "", "name": "قريباً", "locked": true},
 ]
@@ -545,6 +545,7 @@ func _choose(i: int) -> void:
 	character = i
 	hud.player.set_hero(CHARACTERS[i]["id"])
 	if hud.player.human is YoungManModel: (hud.player.human as YoungManModel).greet()
+	elif hud.player.human is HerderModel: (hud.player.human as HerderModel).greet()
 	_drop(CHARACTER)
 	show_step(CHARACTER)
 

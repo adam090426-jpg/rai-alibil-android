@@ -287,6 +287,9 @@ func agent() -> void:
 	var sec := await _run(func() -> bool: return d["leg"] == Stores.MEET and h.cars.size() == need and h.cars.all(func(t: StoreHaul.Truck) -> bool: return t.b.v < 0.1), 150.0)
 	ok("the trucks came and stopped", sec < 150.0, "%.0f s, %d trucks" % [sec, h.cars.size()])
 	ok("the agent stands there", S._man != null and S._man_at.distance_to(h.meet_at) < 0.1, "%.1f m from the lead truck" % (h.lead().flat().distance_to(h.meet_at) if h.lead() else -1.0))
+	# الوراهم ممكن يكونوا لسه في زحمة: نديهم فرصة يلحقوا
+	var late := await _run(func() -> bool: return h.cars.all(func(t: StoreHaul.Truck) -> bool: return t.b.flat().distance_to(h.at(h.s_meet - t.k * StoreHaul.GAP)[0]) <= 13.0), 60.0)
+	print("  the last one came %.0f s after" % late)
 	var over := 0
 	for t in h.cars: if t.b.flat().distance_to(h.at(h.s_meet - t.k * StoreHaul.GAP)[0]) > 13.0: over += 1
 	ok("in a line at the side", over == 0, str(h.cars.map(func(t: StoreHaul.Truck) -> String: return "%s %.1f" % [t.b.kind, t.b.s - h.s_meet])))
@@ -296,6 +299,8 @@ func agent() -> void:
 	sec = await _run(func() -> bool: return d["leg"] == Stores.READY and h.cars.size() == need and h.cars.all(func(t: StoreHaul.Truck) -> bool: return t.b.v < 0.1), 420.0, true)
 	print("  waited: ", _slow)
 	ok("they reach the store", sec < 420.0, "%.0f s for %d m" % [sec, h.s_store - h.s_meet])
+	ok("they passed through nobody", _hit < 0.6, "%.2f s%s | slow ones passed: %d" % [_hit, _hit_who.left(120), _passed.size()])
+	ok("and kept their order", _mixed == 0, str(_mixed))
 	put(Stores.gate(Stores.of(a), 3.0)); S.tick()
 	ok("the button at the store", S.label().begins_with("افتح"), S.label())
 	life.look(); life.act()
@@ -444,8 +449,20 @@ func hand() -> void:
 
 var _slow := {}                          # متر ← كم ثانية وقفو فيهو
 ## follow = اللاعب ماشي قدامهم في الدرب
+## وهم ماشين ورا اللاعب: ما يدخلوا في جسم زول، وما يتلخبط ترتيبهم
+var _hit := 0.0; var _hit_who := ""; var _mixed := 0; var _passed := {}
+func _watch(h: StoreHaul) -> void:
+	for t in h.cars:
+		for u in h.cars: if u.k > t.k and u.b.s > t.b.s: _mixed += 1
+		for o: TrafficBike in main.traffic.bikes:
+			if o == t.b or o.parked: continue
+			var d := o.flat() - t.b.flat()
+			if d.length() > 9.0: continue
+			if o.slow and o.forward().dot(t.b.forward()) > 0.9 and absf(d.dot(t.b.forward())) < 1.0: _passed[[t.k, o.get_instance_id()]] = true
+			var g := TrafficBike.apart(t.b.flat(), t.b.forward(), t.b.half_len, t.b.wide, o.flat(), o.forward(), o.half_len, o.wide)
+			if g < -0.15 and t.b.thru <= 0.0 and o.thru <= 0.0: _hit += 0.25; _hit_who += " %s %.2f" % [o.kind, g]
 func _run(done: Callable, most: float, follow := false) -> float:
-	var t := 0.0; var k := 0
+	var t := 0.0; var k := 0; var still := 0.0; var ahead := 45.0
 	while t < most:
 		if done.call(): return t
 		t += 1.0 / 20.0; k += 1
@@ -454,9 +471,14 @@ func _run(done: Callable, most: float, follow := false) -> float:
 		if k % 5 == 0:
 			S.tick(0.25)
 			var h := S.haul
+			if follow: _watch(h)
 			if follow and h.lead() and h.lead().v < 0.5: var w := int(h.lead().s / 25.0) * 25; _slow[w] = _slow.get(w, 0.0) + 0.25
+			if follow and h.lead():                        # الدرب فيهو لفّة رجوع: اللاعب يواصل قدام، ما يقيف جنبهم
+				still = still + 0.25 if h.lead().v < 0.5 and h.hold < h.lead().s + 1.0 else 0.0
+				if still > 4.0: ahead += 25.0; still = 0.0
+				elif h.lead().v > 3.0: ahead = maxf(45.0, ahead - 0.5)
 			if follow and k % 20 == 0 and h.lead():
-				var p: Vector2 = h.at(minf(h.lead().s + 45.0, h.s_store))[0]
+				var p: Vector2 = h.at(minf(h.lead().s + ahead, h.s_store))[0]
 				if p.distance_to(life._here()) > 15.0: main.player.pos = Vector3(p.x + 3.0, WorldData.get_height(p.x, p.y), p.y)
 		if k % 200 == 0: await get_tree().process_frame
 	return most

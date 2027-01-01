@@ -44,7 +44,9 @@ func _init() -> void:
 	if not _is_hero(): return
 	alive = HeroLife.new()
 	skel.add_child(alive)
-	alive.setup(ap.has_animation(WALK))
+	_life()
+
+func _life() -> void: alive.setup(ap.has_animation(WALK))
 
 ## نَفَس ورمشة ولفّة راس (hero_life.gd). gaze = نقطة يعاين ليها، INF = قدامو
 var alive: HeroLife

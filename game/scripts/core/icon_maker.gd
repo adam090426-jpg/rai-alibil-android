@@ -4,7 +4,7 @@ extends Node
 
 ## وشوش الشخصيات للركن الفوق شمال: … -- --faces  (بتصوّر مجسمات اللعبة وبتكتب assets/ui/faces.png، بترتيب FACE_AT)
 const FACE := 160
-const FACE_AT := {"shepherd": [Vector2(-0.0235, 1.7043), 0.2986, UiKit.BROWN], "young_man": [Vector2(0.0066, 1.6666), 0.29, UiKit.CLAY], "amna": [Vector2(0.0, 0.05), 0.35, UiKit.LEAF], "bashir": [Vector2(0.004, 0.042), 0.29, UiKit.FILL]}      # نص الوش (ناس الفريق: من عضمة الراس)، والارتفاع بالمتر، والخلفية
+const FACE_AT := {"shepherd": [Vector2(-0.006, 1.775), 0.335, UiKit.BROWN], "young_man": [Vector2(0.0066, 1.6666), 0.29, UiKit.CLAY], "amna": [Vector2(0.0, 0.05), 0.35, UiKit.LEAF], "bashir": [Vector2(0.004, 0.042), 0.29, UiKit.FILL]}      # نص الوش (ناس الفريق: من عضمة الراس)، والارتفاع بالمتر، والخلفية
 func _faces() -> void:
 	var out := Image.create(FACE * FACE_AT.size(), FACE, false, Image.FORMAT_RGBA8)
 	for i in FACE_AT.size():
@@ -20,7 +20,7 @@ func _faces() -> void:
 		for l: Array in [[Vector3(-0.65, 0.75, 0), "ffe0b0", 1.5], [Vector3(-0.2, -2.3, 0), "ff9a50", 0.7]]:
 			var s := DirectionalLight3D.new(); s.rotation = l[0]; s.light_color = Color(str(l[1])); s.light_energy = l[2]; vp.add_child(s)
 		var folk := FolkModel.GLBS.has(id)
-		var n: Node3D = FolkModel.new(id) if folk else (ShepherdModel.new() if id == "shepherd" else YoungManModel.new())
+		var n: Node3D = FolkModel.new(id) if folk else (Player.herder() if id == "shepherd" else YoungManModel.new())
 		vp.add_child(n)
 		for q in 10: n.animate(0.1, 0.0)
 		n.rotation.y = -0.42
@@ -49,6 +49,24 @@ func _faces() -> void:
 	out.save_png("res://assets/ui/faces.png")
 	print("faces ", out.get_size())
 
+## صورة الراعي في كرت الاختيار: … -- --portrait  (assets/ui/portrait_shepherd.png)
+func _portrait() -> void:
+	var vp := SubViewport.new(); vp.size = Vector2i(1536, 1536); vp.transparent_bg = true; vp.own_world_3d = true; vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS; add_child(vp)
+	var we := WorldEnvironment.new(); var e := Environment.new()
+	e.background_mode = Environment.BG_CLEAR_COLOR; e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color("c8b8a8"); e.ambient_light_energy = 0.75; e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	we.environment = e; vp.add_child(we)
+	for l: Array in [[Vector3(-0.65, 0.75, 0), "ffe0b0", 1.5], [Vector3(-0.2, -2.3, 0), "ff9a50", 0.7]]:
+		var d := DirectionalLight3D.new(); d.rotation = l[0]; d.light_color = Color(str(l[1])); d.light_energy = l[2]; vp.add_child(d)
+	var n := Player.herder(); vp.add_child(n); n.rotation.y = -0.42
+	for q in 10: n.animate(0.1, 0.0)
+	var cam := Camera3D.new(); cam.projection = Camera3D.PROJECTION_ORTHOGONAL; cam.size = 0.80; vp.add_child(cam); cam.position = Vector3(0.0, 1.60, 2.0)
+	for q in 12: await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var im := vp.get_texture().get_image(); im.convert(Image.FORMAT_RGBA8); im.resize(384, 384, Image.INTERPOLATE_LANCZOS)
+	im.save_png("res://assets/ui/portrait_shepherd.png"); print("portrait ", im.get_size())
+
 ## وبعدها الصورة الواحدة: --headless … -- --atlas  (بتقرا assets/ui/icons/* وبتكتب assets/ui/icons.png)
 func _atlas() -> void:
 	var rows := ceili(RoundBtn.NAMES.size() / float(RoundBtn.COLS))
@@ -74,6 +92,7 @@ func _atlas() -> void:
 
 func _ready() -> void:
 	if DebugShot.args.has("atlas"): _atlas(); get_tree().quit(); return
+	if DebugShot.args.has("portrait"): await _portrait(); get_tree().quit(); return
 	if DebugShot.args.has("faces"): await _faces(); get_tree().quit(); return
 	var white := StandardMaterial3D.new()
 	white.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

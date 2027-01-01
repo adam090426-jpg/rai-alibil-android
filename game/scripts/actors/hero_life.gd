@@ -5,10 +5,11 @@ extends SkeletonModifier3D
 ## الجفون: مجسم صغير على عضمة الراس، بيظهر وقت الرمشة بس (موديل الراعي ما فيهو عضام جفون).
 
 const YAW := 1.1                         # أقصى لفّة للراس
-const EYE := Vector3(0.0300, 1.6940, 0.1296)       # نص العين الشمال في مجسم الـ glb (مقاس منو)، والتانية مراية
-const EYE_R := 0.0152
-const LID := Color("5a3727")
+var eye := Vector3(0.0300, 1.6940, 0.1296)       # نص العين الشمال في مجسم الـ glb (مقاس منو)، والتانية مراية
+var eye_r := 0.0152
+var lid := Color("5a3727")
 
+var calm := 1.0                          # نَفَس الوقفة العادية (0 = الحركة نفسها فيها نَفَس، واللهتة بس من هنا)
 var blinks := true                       # الشاب بيتنفس وبيرمش من حركتو نفسها: عندو لفّة الراس بس
 var look_to := Vector3.INF               # نقطة في العالم، INF = ما في
 var _still := 0.0                        # 0 ماشي، 1 واقف
@@ -50,10 +51,10 @@ func _process_modification() -> void:
 	if sk == null: return
 	var dt := get_process_delta_time()
 	if blinks and _still > 0.01:
-		var b := sin(_t) * _still * lerpf(0.016, 0.034, _tired)
+		var b := sin(_t) * _still * lerpf(0.016 * calm, 0.034, _tired)
 		_p._turn(sk, "spine02", Basis(Vector3.RIGHT, -b))
 		_p._turn(sk, "neck02", Basis(Vector3.RIGHT, b * 0.8))
-		_p._turn(sk, "spine03", Basis(Vector3.UP, 0.018 * sin(_t * 0.31) * _still))      # بيبدّل وقفتو
+		_p._turn(sk, "spine03", Basis(Vector3.UP, 0.018 * sin(_t * 0.31) * _still * calm))      # بيبدّل وقفتو
 		for s: String in ["upperarm01.L", "upperarm01.R"]: _p._turn(sk, s, Basis(Vector3.BACK, (0.5 if s.ends_with("L") else -0.5) * b))
 	var h := sk.find_bone("head")
 	var want := Vector2.ZERO
@@ -81,16 +82,16 @@ func _make_lids() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for s: float in [1.0, -1.0]:
-		var c := EYE * Vector3(s, 1, 1)
+		var c := eye * Vector3(s, 1, 1)
 		for i in 6:
 			for j in 4:
 				for q: Vector2i in [Vector2i(0, 0), Vector2i(1, 1), Vector2i(1, 0), Vector2i(0, 0), Vector2i(0, 1), Vector2i(1, 1)]:
 					var a := lerpf(-1.15, 1.15, (i + q.x) / 6.0)
 					var e := lerpf(-0.62, 0.62, (j + q.y) / 4.0)
 					var n := Vector3(sin(a) * cos(e), sin(e), cos(a) * cos(e))
-					st.set_normal(n); st.add_vertex(c + n * (EYE_R + 0.0009))
+					st.set_normal(n); st.add_vertex(c + n * (eye_r + 0.0009))
 	var m := StandardMaterial3D.new()
-	m.albedo_color = LID; m.roughness = 0.7; m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = lid; m.roughness = 0.7; m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	st.set_material(m)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit(); mi.transform = at; mi.visible = false

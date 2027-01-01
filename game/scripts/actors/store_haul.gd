@@ -9,6 +9,7 @@ const SPEED := {"arterial": 13.0, "connector": 12.0, "outskirt_track": 9.0, "tow
 const GAP := 8.8                         # من عربية للوراها
 const FAR := 24.0                        # اللاعب طلع من دربهم: بنفتش درب جديد وراهو
 const HOME := 45.0                       # اللاعب جنب المخزن: يدخلو يقيفو
+const PASS := 5.0                         # بيفوتوا الأبطأ من كده (جمل 3.2 م/ث، كارو)، لو الشارع واسع وما في زول جاي
 const PACE := 12.0                       # م/ث وهي بعيدة
 const IN_N := 60                         # آخر كم نقطة شارع (12 م) من الدرب الجاي
 
@@ -271,7 +272,9 @@ func show(d: Dictionary, dt: float) -> void:
 		if cars.any(func(t: Truck) -> bool: return t.k == k): continue
 		if k > 0 and lead() == null and leg != Stores.LOADING: break                       # أول عربية بتحدد الباقي
 		var s: float = (lead().s if lead() else float(d["m"])) - k * GAP
+		for t in cars: if t.k < k: s = minf(s, t.b.s - (k - t.k) * GAP)                    # القدامها اتأخرت في زحمة: تظهر وراها، ما قدامها
 		if s < 5.0: continue
+		if cars.any(func(t: Truck) -> bool: return t.k > k and t.b.s > s - 2.0): break      # الوراها لسه قدام مكانها: تنتظر لحدي ما يرجع الترتيب
 		var p: Vector2 = at(s)[0]
 		if p.distance_to(c) > near: continue
 		if T._seen2(p) and p.distance_to(c) < 150.0 and _hid < 5.0: _hid += dt; continue
@@ -285,7 +288,7 @@ func show(d: Dictionary, dt: float) -> void:
 
 func _spawn(k: int, s: float, to: float, d: Dictionary) -> void:
 	var b := TrafficCar.new(int(d["name"]) * 7 + k * 13 + 3, _fit[k][0], 0.0)
-	b.cls = "convoy"; b.speed_k = 1.0; b.load_s = 1e9
+	b.cls = "convoy"; b.pass_under = PASS; b.speed_k = 1.0; b.load_s = 1e9
 	b.set_line(line[0], line[1], line[2], s)
 	b.stop_at = to - k * GAP
 	if b.stop_at - s > 25.0: b.v = b.top[b._seg] * 0.7
