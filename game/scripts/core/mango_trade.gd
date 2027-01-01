@@ -76,7 +76,7 @@ func talk(id: String, kind: String) -> Dictionary:
 func can_buy(id: String, kind: String) -> String:
 	if Groves.owned(id): return "الجنينة دي معاك خلاص"
 	if not Groves.for_sale(id): return "صاحبها ما بيبيعها"
-	if Groves.mine().values().filter(func(g: Dictionary) -> bool: return g["kind"] == kind).size() >= Groves.MAX_OWN: return "عندك %d، كفاية عليك" % Groves.MAX_OWN
+	if Groves.have(kind) >= Groves.limit(): return "عندك %d، كفاية هسه%s" % [Groves.limit(), ". بعد الموسم ده بتقدر تزيد %d" % Groves.MORE if Groves.limit() < Groves.MOST else ""]
 	if Groves.board_at(id).distance_to(life._here()) > Groves.NEAR + 8.0: return "لازم تكون عند اللوحة"
 	if not owner_here(): return "صاحبها مشى بيتو. تعال ليهو النهار"
 	if kind == "crop" and not crop_open(Groves.season()): return "المحصول بيتباع من ما الشجر يزهر لحدي قبل آخر الموسم"

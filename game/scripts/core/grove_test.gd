@@ -46,6 +46,7 @@ func _ready() -> void:
 	await land_sale()
 	ending()
 	saving()
+	more_land()
 	print("GROVETEST DONE fails=%d" % _fails)
 	get_tree().quit(1 if _fails else 0)
 
@@ -311,6 +312,24 @@ func ending() -> void:
 		var u := Time.get_ticks_usec(); G._seasons(); G.trade.tick(); var u1 := Time.get_ticks_usec(); G.dress(); var u2 := Time.get_ticks_usec(); G._boards(); var u3 := Time.get_ticks_usec(); worst = maxi(worst, u3 - u)
 		if i in [0, 5]: print("  seasons+trade %d dress %d boards %d us" % [u1 - u, u2 - u1, u3 - u2])
 	ok("cheap", worst < 6000, "%.1f ms" % (worst / 1000.0))
+
+## 5 من كل نوع، وكل موسم بيخلص بيزيد 2
+func more_land() -> void:
+	var l: Dictionary = life.d()
+	l["groves"] = {}; l["grove_done"] = 0; l["grove_last"] = -1
+	at(150.0 + YEAR * 6); at(Groves.season()["from"] + 26.0)
+	var ids: Array = Groves.market().keys()
+	for i in 5: l["groves"].merge(Groves.fix({ids[i]: {"kind": "crop", "season": Groves.season()["n"], "paid": 100}}))
+	ok("five at the start", Groves.limit() == 5 and Groves.have("crop") == 5 and Groves.have("land") == 0, Groves.limit_text())
+	var land := Groves.fix({ids[5]: {"kind": "land"}}); l["groves"].merge(land)
+	tick_on(); at(Groves.season()["to"] + 30.0); tick_on(); tick_on()
+	ok("one season done: seven, once for all the orchards", Groves.limit() == 7 and l["grove_done"] == 1, "%d %d" % [Groves.limit(), l["grove_done"]])
+	l["grove_done"] = 50
+	ok("never more than fifteen", Groves.limit() == 15)
+	l["grove_done"] = 2
+	var many := {}
+	for i in 9: many[ids[i]] = {"kind": "land", "season": -1}
+	ok("nine orchards come back from a save", Groves.fix(many).size() == 9)
 
 func saving() -> void:
 	at(150.0 + YEAR * 4); at(Groves.season()["from"] + 26.0); tick_on()

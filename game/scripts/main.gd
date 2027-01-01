@@ -27,6 +27,7 @@ var walkers := Walkers.new()
 var crew := OrchardCrew.new()          # عمال الجناين في الموسم
 var folk := Folk.new()                # الشخصيات المعروفة (data/people.json)
 var life := Living.new()
+var fight: Gunfight               # السلاح وضرب النار
 var saver: Node                       # الحفظ التلقائي (SaveGame.AutoSaver)
 var parked := Parked.new()           # مواتر واقفة وحمير مربوطة
 var ball := Ball.new()               # كورة الإستاد
@@ -114,6 +115,9 @@ func _ready() -> void:
 	folk.setup(self)
 	add_child(life)
 	life.setup(self); hud.life = life
+	fight = Gunfight.new()
+	stage.add_child(fight)
+	fight.setup(self); player.fight = fight
 	add_child(places)
 	places.setup(self)
 	player.traffic = traffic; player.moto.traffic = traffic
@@ -133,7 +137,7 @@ func _warm_up() -> void:
 	stage.disable_3d = false
 	WorldClock.set_process(false)
 	for n: Node3D in [weather, night_lights]: n.set_process(false); n.warm(true)
-	traffic.warm(true); walkers.warm(true); crew.warm(true); parked.warm(true)
+	fight.warm(true); traffic.warm(true); walkers.warm(true); crew.warm(true); parked.warm(true)
 	# الكرت بيجهّز الحاجة لما تتشاف فعلاً: نعمل ليل ممطر
 	for k: Array in [["w_lamps", 1.0], ["w_hour", 20.0], ["w_wet", 1.0]]: RenderingServer.global_shader_parameter_set(k[0], k[1])
 	# الإبل والغنم والموتر كمان: أول ما يظهروا قريبين كان في وقفة
@@ -158,10 +162,16 @@ func _warm_up() -> void:
 	for i in show.size(): show[i].global_transform = was[i][0]; show[i].visible = was[i][1]
 	player.set_process(true)
 	for n: Node3D in [weather, night_lights]: n.warm(false); n.set_process(true)
-	traffic.warm(false); walkers.warm(false); crew.warm(false); parked.warm(false)
+	fight.warm(false); traffic.warm(false); walkers.warm(false); crew.warm(false); parked.warm(false)
 	WorldClock.set_process(true); WorldClock.refresh()
 	warmed = true
 	print("warm up %d ms" % (Time.get_ticks_msec() - t))
+
+## «اللعبة عرفت تلفونك»: مرة واحدة بس، بعد ما اللعب يبدا بشوية
+func _tell_device() -> void:
+	await get_tree().create_timer(4.0).timeout
+	var t := GraphicsSettings.news()
+	if t != "" and hud.started: hud._say(t, "", "phone"); hud._place_hide = 7.0
 
 ## اللاعب اختار مكانو: نبني الأرض حواليهو وننزّلو فيها
 func _begin(place: Dictionary) -> void:
@@ -172,7 +182,7 @@ func _begin(place: Dictionary) -> void:
 	player.start_at(place)
 	hud.start_game()
 	if not GraphicsSettings.coached and (DebugShot.args.is_empty() or DebugShot.args.has("coach")): hud.coach.start()
-	_settle()
+	_settle(); _tell_device()
 
 ## «ساحة السواقة» من الإعدادات، قبل ما الرحلة تبدا بس. بنستنى البلاطة البتتبني تخلص عشان نقفل العالم نضيف
 func _open_yard() -> void:
@@ -193,7 +203,7 @@ func _to_start() -> void:
 
 ## «كمّل»: من آخر حفظ. لو الحفظة ما نفعت بنرجع للعنوان
 func _resume() -> void:
-	if SaveGame.restore(self, SaveGame.read()): hud.start_game()
+	if SaveGame.restore(self, SaveGame.read()): hud.start_game(); _tell_device()
 	else: hud.menu.ready_to_play()
 
 func _notification(what: int) -> void:

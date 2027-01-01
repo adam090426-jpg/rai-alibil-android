@@ -123,7 +123,7 @@ func tick() -> void:
 	var k: String = "" if s.is_empty() else "%s %d" % [_seed(s["id"]), waiting(s["id"])]
 	if k == _shown: return
 	if _shown != "": _hide()
-	if s.is_empty() or life.main.world.building or not _search(s, 2): return
+	if s.is_empty() or not life.main.world.ready_at(s["pos"]) or not _search(s, 2): return
 	_shown = k
 	var at: Vector3 = _spots[s["id"]]
 	if at != Vector3.INF: _put(at, waiting(s["id"]))

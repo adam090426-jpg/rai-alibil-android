@@ -44,8 +44,9 @@ void vertex() {
 	float seed = INSTANCE_CUSTOM.z;
 	float ph = INSTANCE_CUSTOM.x;
 	float am = max(INSTANCE_CUSTOM.y, 0.0);
-	float pick = step(1.5, -INSTANCE_CUSTOM.y);
-	float talk = max(-INSTANCE_CUSTOM.y, 0.0) * (1.0 - pick);
+	float fell = clamp(-INSTANCE_CUSTOM.y - 3.0, 0.0, 1.0);          // وقع (gunfight.gd): -3 لحدي -4
+	float pick = step(1.5, -INSTANCE_CUSTOM.y) * step(-2.5, INSTANCE_CUSTOM.y);
+	float talk = max(-INSTANCE_CUSTOM.y, 0.0) * step(-1.5, INSTANCE_CUSTOM.y);
 	int load = int(INSTANCE_CUSTOM.w + 0.5);
 	float wave = clamp((INSTANCE_CUSTOM.w - floor(INSTANCE_CUSTOM.w + 0.02)) / 0.45, 0.0, 1.0);      // رافع يدو يسلّم
 	float t = TIME + seed * 40.0;
@@ -70,9 +71,9 @@ void vertex() {
 	if (tag == 1 || tag == 2) {
 		float p2 = tag == 1 ? ph : ph + PI;
 		float knee = UV2.y, hip = UV2.y * 1.79;
-		float bend = max(cos(p2), 0.0) * 0.85 * am;                       // الركبة بتنتني وهي ماشة لقدام
+		float bend = max(cos(p2), 0.0) * 0.85 * am + fell * (tag == 1 ? 0.60 : 0.15);                       // الركبة بتنتني وهي ماشة لقدام
 		if (VERTEX.y < knee * 1.12) turn(VERTEX, NORMAL, knee, -bend * smoothstep(knee * 1.12, knee * 0.90, VERTEX.y));
-		turn(VERTEX, NORMAL, hip, (sin(p2) * 0.42 + max(cos(p2), 0.0) * 0.10) * am * wt);
+		turn(VERTEX, NORMAL, hip, ((sin(p2) * 0.42 + max(cos(p2), 0.0) * 0.10) * am + fell * (tag == 1 ? 0.16 : 0.0)) * wt);
 		down = 1.0 - wt;
 	} else if (tag == 7) {
 		float k = 0.40 * am * max(UV2.y - VERTEX.y, 0.0);
@@ -87,6 +88,7 @@ void vertex() {
 		if (tag == 3) a = mix(a, tobe_on ? 0.62 + 0.05 * sin(t * 5.0) : 2.35 + 0.16 * sin(t * 9.0), smoothstep(0.0, 1.0, wave));
 		a = mix(a, (tag == 3 ? 2.45 : 2.1) + 0.42 * sin(t * 1.3 + (tag == 3 ? 0.0 : 2.4)) + 0.10 * sin(t * 4.1), pick);
 		if (load == 4) a = (tag == 3 ? 2.62 : 2.55) + 0.03 * sin(t * 1.7);                     // ماسك الكرتونة فوق
+		a = mix(a, tag == 3 ? 2.85 : 0.12, fell);
 		turn(VERTEX, NORMAL, UV2.y, a * wt);
 		if (tag == 5 && load != 1) VERTEX = vec3(0.0);
 	} else if (tag == 6 && load != 1 && load != 3) VERTEX = vec3(0.0);
@@ -102,7 +104,7 @@ void vertex() {
 	}
 	VERTEX.y -= abs(left) * 0.03 * am * down;
 	VERTEX.z += am * 0.03 * max(VERTEX.y - 0.9, 0.0);                      // مايل لقدام شعرة
-	float h = VERTEX.y * VERTEX.y * (1.0 - am);
+	float h = VERTEX.y * VERTEX.y * (1.0 - am) * (1.0 - fell);
 	VERTEX.x += sin(t * 0.8) * 0.010 * h + am * cos(ph) * 0.012 * VERTEX.y;
 	VERTEX.z += sin(t * 1.7) * 0.005 * h;
 }

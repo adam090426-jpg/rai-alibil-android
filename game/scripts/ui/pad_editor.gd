@@ -22,11 +22,11 @@ func _init(h: Hud) -> void:
 	visible = false
 	_skin = BtnSkin.new(UiKit.font(700))
 	add_child(_skin)
-	for a: Array in [["run", "جري", "run"], ["jump", "قفز", "jump"], ["act", "المكان", "shop"], ["mount", "ركوب", "camel"], ["gas", "بنزين", "gas"], ["brake", "فرامل", "brake"], ["mode", "عالي", "fast"], ["horn", "بوري", "horn"], ["hand", "يد", "hbrake"]]:
+	for a: Array in [["run", "جري", "run"], ["jump", "قفز", "jump"], ["act", "المكان", "shop"], ["mount", "ركوب", "camel"], ["gas", "بنزين", "gas"], ["brake", "فرامل", "brake"], ["mode", "عالي", "fast"], ["horn", "بوري", "horn"], ["hand", "يد", "hbrake"], ["fire", "اضرب", "gun"], ["aim", "صوّب", "aim"], ["gun", "السلاح", "gun"]]:
 		var b := RoundBtn.new(a[1], a[2], PadLayout.D[a[0]])
 		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(b); _skin.add(b)
-		b.kind = {"act": "act", "gas": "go", "brake": "stop"}.get(a[0], "")
+		b.kind = {"act": "act", "gas": "go", "brake": "stop", "fire": "stop"}.get(a[0], "")
 		if PadLayout.SLAB.has(a[0]): b.slab = PadLayout.SLAB[a[0]]; b.bars = 4 if a[0] == "gas" else 3
 		ghosts[a[0]] = b
 	_hint = UiKit.label("اسحب أي زرار للمكان البيريّحك", 21, UiKit.SAND, HORIZONTAL_ALIGNMENT_CENTER)
@@ -34,7 +34,7 @@ func _init(h: Hud) -> void:
 	add_child(_hint)
 	UiKit.dress(_card)
 	add_child(_card)
-	for a: Array in [["large", "كبيرة"], ["medium", "وسط"], ["small", "صغيرة"], ["right", "يد يمين"], ["left", "يد شمال"], ["foot", "على رجليك"], ["moto", "فوق الموتر"], ["reset", "رجّع الأول"], ["done", "تمام"]]:
+	for a: Array in [["large", "كبيرة"], ["medium", "وسط"], ["small", "صغيرة"], ["right", "يد يمين"], ["left", "يد شمال"], ["foot", "على رجليك"], ["moto", "فوق الموتر"], ["arm", "بالسلاح"], ["reset", "رجّع الأول"], ["done", "تمام"]]:
 		var b := UiKit.tight(UiKit.button(a[1], false, 21, "go" if a[0] == "done" else ""))
 		if a[0] == "done": UiKit.icon(b, "check", 22)
 		b.pressed.connect(_choose.bind(a[0]))
@@ -43,7 +43,7 @@ func _init(h: Hud) -> void:
 	resized.connect(func() -> void: if visible: arrange())
 
 func open() -> void:
-	mode = "moto" if hud.on_moto else "foot"
+	mode = "moto" if hud.on_moto else ("arm" if hud.armed else "foot")
 	visible = true
 	hud.skin.visible = false; hud.joy_draw.visible = false; hud.moto_hud.dial.visible = false
 	move_to_front()
@@ -62,7 +62,7 @@ func _choose(id: String) -> void:
 		"done": close(); return
 		"reset": PadLayout.reset()
 		"right", "left": PadLayout.left = id == "left"
-		"foot", "moto": mode = id
+		"foot", "moto", "arm": mode = id
 		_: PadLayout.size = id
 	arrange()
 
@@ -73,7 +73,8 @@ func arrange() -> void:
 	_card.position = Vector2((vs.x - w) * 0.5, hud.SAFE_Y)
 	# الصف الأول: الحجم واليد. التاني: على رجليك أو الموتر، ورجوع، وتمام
 	var r1 := ["large", "medium", "small", "right", "left"]
-	var r2 := ["foot", "moto", "reset", "done"]
+	var r2 := ["foot", "moto", "arm", "reset", "done"] if PadLayout.has_gun else ["foot", "moto", "reset", "done"]
+	_opts["arm"].visible = PadLayout.has_gun
 	for row: Array in [[r1, 14.0], [r2, 72.0]]:
 		var bw: float = (w - 36.0 - (row[0].size() - 1) * 14.0) / row[0].size()
 		for i in row[0].size():
@@ -81,7 +82,7 @@ func arrange() -> void:
 			b.position = Vector2(w - 18.0 - bw - i * (bw + 14.0), row[1]); b.size = Vector2(bw, 46)
 	for id: String in ["large", "medium", "small"]: UiKit.style(_opts[id], PadLayout.size == id)
 	UiKit.style(_opts["right"], not PadLayout.left); UiKit.style(_opts["left"], PadLayout.left)
-	UiKit.style(_opts["foot"], mode == "foot"); UiKit.style(_opts["moto"], mode == "moto")
+	UiKit.style(_opts["foot"], mode == "foot"); UiKit.style(_opts["moto"], mode == "moto"); UiKit.style(_opts["arm"], mode == "arm")
 	var r := _frame()                      # الكلام على حد الإطار من فوق
 	_hint.size = Vector2(_hint.get_minimum_size().x + 12.0, 44)
 	_hint.position = Vector2(r.get_center().x - _hint.size.x * 0.5, maxf(r.position.y - _hint.size.y * 0.5, _card.position.y + _card.size.y + 10.0)).round()

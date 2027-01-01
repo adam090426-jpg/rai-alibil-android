@@ -18,6 +18,8 @@ const JUMP_V := 7.0
 const GRAVITY := 20.0
 
 var traffic: Traffic
+var fight: Gunfight            # السلاح وضرب النار (ساحة السواقة من غيرو). null أو ما في يدو سلاح: كل شي هنا زي ما كان
+var fallen := false            # دمو خلص: واقع (gunfight.gd)
 var human: ShepherdModel   # الموديل الجديد (Blender). القديم الإجرائي لسه في human.gd
 var hero := ""             # الشخصية المختارة: id من FrontMenu.CHARACTERS
 var cam: Camera3D
@@ -169,6 +171,10 @@ func _free_near(c: Vector2, r: float, from := 0.0) -> Vector2:
 # ------------------------------------------------------------------ إدخال الـ PC
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.device != InputEvent.DEVICE_ID_EMULATION:
+		if fight and fight.drawn and e.button_index == MOUSE_BUTTON_LEFT: fight.trigger(e.pressed); _mouse_drag = e.pressed or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT); return      # السلاح في يدو: الشمال يضرب واليمين يصوّب
+		if fight and e.button_index == MOUSE_BUTTON_RIGHT and not hud.touch:
+			fight.set_aim(e.pressed)
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if e.pressed and fight.drawn else Input.MOUSE_MODE_VISIBLE
 		if e.button_index == MOUSE_BUTTON_LEFT or e.button_index == MOUSE_BUTTON_RIGHT: _mouse_drag = e.pressed
 		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed: dist = maxf(3.5, dist * 0.9)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed: dist = minf(16.0, dist * 1.1)
@@ -181,6 +187,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_M: if hud: hud.toggle_map()
 			KEY_R: if hud: hud.stuck.go()
 			KEY_V: if hud: hud.next_view()
+			KEY_Q: if fight and hud.started: fight.next()
+			KEY_G: if fight: fight.reload()
+			KEY_1, KEY_2, KEY_3: if fight and hud.started: fight.draw_gun(Arms.IDS[e.physical_keycode - KEY_1])
 			KEY_SPACE: if hud: hud.jump_pressed = true
 			KEY_SHIFT: if on_moto: veh.high = not veh.high
 
@@ -193,6 +202,7 @@ func look(rel: Vector2) -> void:
 		_eye_look = (_eye_look - Vector2(rel.x * 0.005, rel.y * 0.004)).clamp(Vector2(-1.3, -0.55), Vector2(1.3, 0.45))
 		return
 	yaw -= rel.x * 0.006
+	if fight and fight.aiming: pitch = clampf(pitch + rel.y * 0.0026, -0.5, 0.9); yaw += rel.x * 0.0022; return      # مصوّب: أهدا
 	pitch = clampf(pitch + rel.y * 0.004, -0.15, 1.2)
 
 # ------------------------------------------------------------------ الركوب
@@ -348,6 +358,13 @@ func _process(dt: float) -> void:
 		if sitting: human.position -= _lying.basis * human.ride_hip_offset()
 		_camera(dt, pos)
 		return
+	if fallen:
+		human.animate(dt, 0.0)
+		fight.fallen_step(dt)
+		_camera(dt, pos)
+		return
+	if fight: fight.step(dt)
+	var armed := fight != null and fight.aiming
 	var inp: Vector2 = hud.joy
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): inp.y += 1
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): inp.y -= 1
@@ -399,10 +416,12 @@ func _process(dt: float) -> void:
 		P = cp
 	else:
 		# تسارع وتباطؤ ناعم
+		if armed: target_speed = minf(target_speed, Gunfight.AIM_SPEED * mag)
 		speed = lerpf(speed, target_speed, 1.0 - exp(-dt * (7.0 if target_speed > speed else 10.0)))
 		if ml > 0.01:
 			m /= ml; move_dir = m
-			heading += angle_difference(heading, atan2(m.x, m.y)) * minf(1, dt * 13)
+			if not armed: heading += angle_difference(heading, atan2(m.x, m.y)) * minf(1, dt * 13)
+		if armed: heading = fight.hips(dt, heading)
 		P.x += move_dir.x * speed * dt
 		P.z += move_dir.y * speed * dt
 		if traffic: P = traffic.push(P, 0.35)
@@ -421,6 +440,7 @@ func _process(dt: float) -> void:
 		human.position = _mount_blend(P)
 		human.rotation.y = heading
 		human.animate(dt, speed, not on_ground and P.y - ground > 0.3)
+		if armed and fight.back: human.ap.speed_scale *= -1.0
 	for f in fleet: if not on_moto or f != veh: f.idle(dt)
 
 	herd.update(dt, P.x, P.z)      # القطيع بيتجول ويقعد على الأرض
@@ -444,6 +464,7 @@ func _process(dt: float) -> void:
 	hud.jump_visible(ride == null and not on_moto)
 
 	_camera(dt, P)
+	if fight: fight.after(dt)
 
 var _moto_cam := false
 const FOV := 62.0
@@ -519,9 +540,11 @@ func _camera(dt: float, P: Vector3) -> void:
 		if not _mouse_drag and _since_look > MOTO_GRACE and moto.v > 0.5:
 			# وبتبصّ شوية جوه اللفّة، زي عين السواق
 			yaw += angle_difference(yaw, heading + PI - moto.steer * 0.13 * smoothstep(3.0, 14.0, moto.v)) * (1.0 - exp(-dt * 3.8 * clampf(moto.v / 5.0, 0.2, 1.0) * minf(1.0, (_since_look - MOTO_GRACE) / 0.6)))
-	cam.fov = lerpf(cam.fov, fov, 1.0 - exp(-dt * 4.0))
+	var ak := smoothstep(0.0, 1.0, fight.aim_k) if fight else 0.0      # مصوّب: الكاميرا فوق كتفو اليمين
+	if ak > 0.0 and ride_k <= 0.0: fov = lerpf(fov, 48.0, ak)
+	cam.fov = lerpf(cam.fov, fov, 1.0 - exp(-dt * (4.0 if ak <= 0.0 else 9.0)))
 	var mv := ride_speed if ride else speed   # سرعة الحركة الحالية (راكب أو ماشي)
-	if AUTO_ALIGN and not on_moto and not _mouse_drag and _since_look > AUTO_GRACE and mv > 0.8:
+	if AUTO_ALIGN and not on_moto and not _mouse_drag and _since_look > AUTO_GRACE and mv > 0.8 and ak <= 0.0:
 		var behind := heading + PI                  # الكاميرا ورا الاتجاه اللي ماشي فيه
 		var diff := angle_difference(yaw, behind)
 		if absf(diff) < AUTO_MAX_DIFF:
@@ -539,9 +562,15 @@ func _camera(dt: float, P: Vector3) -> void:
 	var d := dist * (1.3 if aspect < 1 else 1.0) * lerpf(1.0, 1.45, rk)
 	if _moto_cam: d += moto.cam_back * ride_k
 	if on_moto: d = maxf(d * 0.7, d - moto.v * 0.11 / Pace.K)      # الكاميرا بتتأخر مع السرعة، فبنقرّبها بنفس القدر
+	if ak > 0.0:
+		d = lerpf(d, 2.3, ak); look_h += 0.06 * ak
+		if fight.lock == null and _since_look > 0.6: pitch = lerpf(pitch, minf(pitch, 0.05), 1.0 - exp(-dt * 6.0))      # ما يصوّب في الأرض
 	var cpch := cos(pitch)
 	var look_at_p := Vector3(P.x, P.y + look_h, P.z)
-	var want := Vector3(P.x + sin(yaw) * cpch * d, P.y + look_h + sin(pitch) * d, P.z + cos(yaw) * cpch * d)
+	if ak > 0.0:
+		var out := look_at_p + Vector3(cos(yaw), 0, -sin(yaw)) * 0.62 * ak
+		look_at_p = look_at_p.lerp(out, Collision.sight(look_at_p, out, 0.25))
+	var want := Vector3(look_at_p.x + sin(yaw) * cpch * d, P.y + look_h + sin(pitch) * d, look_at_p.z + cos(yaw) * cpch * d)
 	want = WorldData.clamp_cam(want)   # الكاميرا ما بتطلع برّه حدود world.json
 	# ما تدخل في الأرض: نشوف الأرض على طول الخط من الراعي للكاميرا ونرفعها لو في تلّة في النص
 	for f in [0.35, 0.6, 0.8, 1.0]:
@@ -549,7 +578,7 @@ func _camera(dt: float, P: Vector3) -> void:
 		var lift: float = WorldData.get_height(q.x, q.z) + 0.7 - q.y
 		if lift > 0: want.y += lift / f
 	if cam.position != _cam_out: _cam_far = cam.position; _cam_k = 1.0
-	_cam_far = _cam_far.lerp(want, 1.0 - exp(-dt * 10 * (Pace.K if on_moto or ride else 1.0)))      # الراكب أسرع: الكاميرا تلحقو بنفس المسافة
+	_cam_far = _cam_far.lerp(want, 1.0 - exp(-dt * 10 * (Pace.K if on_moto or ride else 1.0 + 1.8 * ak)))      # الراكب أسرع: الكاميرا تلحقو بنفس المسافة
 	_cam_far.y = maxf(_cam_far.y, WorldData.get_height(_cam_far.x, _cam_far.z) + 0.45)
 	# الحيطان والبيوت: تقرّب منو طوالي عشان ما تدخل فيها، وترجع بعيد بالراحة. الزاوية والتحكم زي ما هم
 	var k := Collision.sight(look_at_p, _cam_far, 0.45)
@@ -561,7 +590,7 @@ func _camera(dt: float, P: Vector3) -> void:
 	# قربت شديد (ضهرو على الحيطة): تطلع فوق راسو وتبص لقدام، بدل ما تدخل في جسمو
 	var near := lerpf(1.9, 3.2, rk)
 	var short := near - at.distance_to(look_at_p)
-	if _cam_k < 0.999 and short > 0.0:
+	if _cam_k < 0.999 and short > 0.0 and ak < 0.5:
 		var up := at + Vector3(0, short * 1.1, 0)
 		at = at.lerp(up, Collision.sight(at, up, 0.3))
 		aim -= Vector3(sin(yaw), 0, cos(yaw)) * short * 0.6

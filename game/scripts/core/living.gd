@@ -48,6 +48,7 @@ const CARGO := {
 
 var main: Node
 var book := HerdBook.new(self)           # دفتر الإبل، وبيعها وشراها
+var arms := Arms.new(self)               # السلاح والدم
 var gear := Gear.new(self)               # الحاجات البتتشرى بالتوفير، والأمانة الظاهرة
 var homes := Homes.new(self)             # بيوتو والبوفالة
 var groves := Groves.new(self)           # جناين المانجو البيشتريها
@@ -109,9 +110,12 @@ static func _fix(raw: Dictionary) -> Dictionary:
 	s["milked"] = done
 	s["herd"] = HerdBook.fix(raw.get("herd"))
 	s["gear"] = Gear.fix(raw.get("gear"))
+	s["arms"] = Arms.fix(raw.get("arms"))
 	s["homes"] = Homes.fix(raw.get("homes"))
 	s["groves"] = Groves.fix(raw.get("groves"))
 	s["stores"] = Stores.fix(raw.get("stores"))
+	s["grove_done"] = int(clampf(SaveGame._num(raw.get("grove_done"), 0.0), 0.0, 1e6))
+	s["grove_last"] = int(clampf(SaveGame._num(raw.get("grove_last"), -1.0), -1.0, 1e6))
 	s["coach"] = Coach.fix(raw.get("coach"))
 	Neighbour.fix(s, raw)
 	s["errand"] = Errands.fix(raw.get("errand"))
@@ -152,6 +156,7 @@ func pass_time(h: float, mode := 0) -> void:
 func skipped(h: float, mode: int) -> void:
 	_last = WorldClock.t
 	book.stray.slept = true
+	if mode == 1 or mode == 3: arms.heal(h * 14.0)
 	pass_time(h, mode)
 
 func _process(dt: float) -> void:
@@ -171,6 +176,7 @@ func _process(dt: float) -> void:
 	stores.tick()
 	look()
 	gear.tick()
+	arms.tick(0.25)
 	if d()["coach"]["on"]: pass                      # الدليل بيقول الكلام ده
 	elif d().get("hint") != true:                       # مرة واحدة في الرحلة، بعد ما اسم المكان يختفي
 		_hint_t -= 0.25
@@ -210,6 +216,7 @@ func look() -> void:
 		if one and one.free and buddy.mode() == "with" and one.at.distance_to(_here()) > 1.8: mate = one; one = null
 		if one: _act = "talk"; talker = one.id; label = one.p["call"]
 		elif here.get("kind") == "shop": _act = "open"; label = "خش الدكان"
+		elif here.get("kind") == "arms": _act = "open"; label = "المتجر"
 		elif here.get("kind") == "store": _act = "open"; label = "مخزنك" if here["own"] else "المخزن للإيجار"
 		elif here.get("kind") == "cattle": _act = "open"; label = "سوق المواشي"
 		elif _naga >= 0: _act = "milk"; label = "احلب الناقة"
@@ -230,7 +237,7 @@ func look() -> void:
 	pl.human.gaze(Vector3(who.at.x, WorldData.get_height(who.at.x, who.at.y) + 1.5, who.at.y) if who and pl.ride == null else Vector3.INF)
 	main.hud.set_act_label(label, ACT_ICON.get(here.get("kind", ""), "hand") if _act == "open" else {"deliver": "sack", "errand": "sack", "milk": "milk", "drive": "camel", "return": "camel", "water": "drop", "sleep": "bed", "pick": "car", "pluck": "mango", "eat": "mango"}.get(_act, "hand"))
 
-const ACT_ICON := {"shop": "shop", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "hand", "grove": "mango", "yard_near": "car", "yard_far": "car", "store": "box"}
+const ACT_ICON := {"arms": "gun", "shop": "shop", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "hand", "grove": "mango", "yard_near": "car", "yard_far": "car", "store": "box"}
 
 static func station(p: Vector2) -> Dictionary:
 	var h := Homes.at(p)
@@ -238,6 +245,7 @@ static func station(p: Vector2) -> Dictionary:
 		var own := Homes.owned(h["id"])
 		return {"kind": "house", "name": h["name"], "pos": Vector2(h["x"], h["z"]), "id": h["id"], "own": own, "bed": own and Homes.bed(h).distance_to(p) < 2.3}
 	var shop := _shop(p)
+	if shop != Vector2.INF and Arms.shop_at(shop): return {"kind": "arms", "name": Arms.SHOP_NAME + " • " + WorldData.place_name(shop.x, shop.y), "pos": shop}
 	if shop != Vector2.INF: return {"kind": "shop", "name": "دكان • " + WorldData.place_name(shop.x, shop.y), "pos": shop}
 	var store := Stores.station(p)
 	if not store.is_empty(): return store
@@ -261,7 +269,7 @@ static func _shop(p: Vector2) -> Vector2:
 		for y in range(-1, 2):
 			for e: Walkers.End in Walkers.shops.get(o + Vector2i(x, y), []):
 				var q := e.p.distance_to(p)
-				if q < bd and shop_open(e): bd = q; best = e.p
+				if q < bd and (Arms.open_now() if Arms.shop_at(e.p) else shop_open(e)): bd = q; best = e.p
 	return best
 
 static func shop_open(e: Walkers.End) -> bool:
@@ -371,6 +379,7 @@ func _useless(g: Dictionary) -> bool:
 
 func _take(g: Dictionary) -> void:
 	for k: String in NEEDS: if g.has(k): d()[k] = minf(100.0, need(k) + g[k])
+	if g.has("food"): arms.heal(float(g["food"]) * 0.6)
 
 # ------------------------------------------------------------------ اللبن
 func milkers() -> Array[Camel]:

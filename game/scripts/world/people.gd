@@ -121,6 +121,7 @@ static func _windows(h: float) -> int:
 	return m
 
 static func solid(x: float, z: float, r: float, g: int) -> void:
+	if Collision.off_main(): Collision.rec.append(solid.bind(x, z, r, g)); return
 	Collision.add_circle(x, z, r)
 	var col: Collision.Col = Collision.grid[Vector2i(floori(x / Collision.CG), floori(z / Collision.CG))][-1]
 	var s := seed_of(x, z)

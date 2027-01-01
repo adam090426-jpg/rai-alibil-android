@@ -4,7 +4,7 @@ extends RefCounted
 ## MEDIUM = أرقام التلفون القديمة بالظبط، ULTRA = أرقام الكمبيوتر القديمة بالظبط.
 ## مين بيختار المستوى؟ GraphicsSettings (تخمين من الرام وكرت الشاشة، أو اختيار اللاعب).
 ## mobile() حاجة تانية: «هل ده تلفون باللمس؟» — الواجهة بتعتمد عليها، والمستوى ما بيغيّرها.
-## للتجربة على الكمبيوتر:  godot --path game -- --mobile --tier=0
+## للتجربة على الكمبيوتر:  godot --path game -- --mobile --tier=0   (--lean: خفيف شديد، --slow=6: جهاز أبطأ 6 مرات في بنا البلاطات)
 
 enum {LOW, MEDIUM, HIGH, ULTRA}
 const NAMES := ["خفيف", "متوسط", "عالي", "أعلى حاجة"]
@@ -60,20 +60,30 @@ const VEG := {
 const LINES := [[432.0, 480.0], [540.0, 640.0, 720.0, 810.0, 900.0], [540.0, 640.0, 720.0, 810.0, 900.0, 1080.0], [720.0, 900.0, 1080.0, 1440.0]]
 const LINES_START := [1, 2, 3, 2]
 
+## «خفيف شديد»: تلفون 4 جيجا بكرت ضعيف (GraphicsSettings.frail). نفس الخفيف، لكن المدى أقصر والناس أقل
+## (المدينة هي الأتقل: كل متر زيادة في المدى بيوت وحيطان أكتر)
+static func lean() -> bool: return tier == LOW and GraphicsSettings.frail
+static func _l(small: float, usual: float) -> float: return small if lean() else usual
+## رقم المستوى للبلاطات: لو اتغيّر بتتبني من جديد
+static func key() -> int: return tier * 2 + int(lean())
+static func name_text() -> String: return "خفيف شديد" if lean() else NAMES[tier]
+static func lines(t: int) -> Array: return [360.0] + LINES[t] if t == LOW and GraphicsSettings.frail else LINES[t]
+static func lines_start(t: int) -> int: return LINES_START[t]          # الخفيف شديد: 432 سطر، وممكن تنزل 360
+
 static func render_scale() -> float: return 1.0
-static func fog_end() -> float: return FOG_END[tier]
-static func load_radius() -> float: return LOAD_RADIUS[tier]
-static func far_trees() -> float: return FAR_TREES[tier]
-static func town_far() -> float: return TOWN_FAR[tier]
-static func grass_range() -> float: return GRASS_RANGE[tier]
+static func fog_end() -> float: return _l(200.0, FOG_END[tier])
+static func load_radius() -> float: return _l(280.0, LOAD_RADIUS[tier])
+static func far_trees() -> float: return _l(160.0, FAR_TREES[tier])
+static func town_far() -> float: return _l(115.0, TOWN_FAR[tier])
+static func grass_range() -> float: return _l(36.0, GRASS_RANGE[tier])
 static func tree_lod() -> float: return TREE_LOD[tier]
-static func cover_range() -> float: return COVER_RANGE[tier]
-static func cover_count() -> int: return COVER_COUNT[tier]
-static func shrub_range() -> float: return SHRUB_RANGE[tier]
-static func small_props() -> float: return SMALL_PROPS[tier]
-static func people_range() -> float: return PEOPLE_RANGE[tier]
+static func cover_range() -> float: return _l(14.0, COVER_RANGE[tier])
+static func cover_count() -> int: return 9 if lean() else COVER_COUNT[tier]
+static func shrub_range() -> float: return _l(75.0, SHRUB_RANGE[tier])
+static func small_props() -> float: return _l(32.0, SMALL_PROPS[tier])
+static func people_range() -> float: return _l(20.0, PEOPLE_RANGE[tier])
 static func fur_range() -> float: return FUR_RANGE[tier]
-static func budget_us() -> int: return BUDGET_US[tier]
+static func budget_us() -> int: return int(BUDGET_US[tier] / float(DebugShot.args.get("slow", "1")))
 static func msaa() -> int:
 	return Viewport.MSAA_DISABLED if tier == LOW or OS.has_feature("web") else Viewport.MSAA_2X
 static func shadows() -> bool: return tier > LOW and GraphicsSettings.cool.level < 3

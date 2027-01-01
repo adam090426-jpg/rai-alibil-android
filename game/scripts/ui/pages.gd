@@ -287,7 +287,7 @@ func owned_rows() -> Array:
 
 func store_line(id: String) -> String:
 	var g: Dictionary = Stores.mine()[id]
-	return ("حقك • " if g["kind"] == "own" else "مؤجّر، باقي %s • " % days(Stores.days_left(id))) + ("فيهو %s" % Groves.cartons(g["n"]) if g["n"] > 0 else "فاضي")
+	return ("حقك • " if g["kind"] == "own" else "مؤجّر، باقي %s • " % days(Stores.days_left(id))) + ("فيهو %s، %s" % [Groves.cartons(g["n"]), Stores.life_text(id)] if g["n"] > 0 else "فاضي")
 static func days(d: float) -> String: return "أقل من يوم" if d < 1.0 else HerdBook.count(ceili(d - 0.05), "يوم", "يومين", "أيام", "يوم")
 
 ## المعروضة، الأقرب أول
@@ -399,11 +399,11 @@ func _haul_self(gid: String, sid: String) -> void:
 
 func store_head(id: String) -> Array:
 	var f := Stores.of(id)
-	if not Stores.owned(id): return ["%s • بيشيل %s كرتونة" % [Stores.SIZES[f["size"]]["what"], UiKit.num(Stores.cap(id))], "خزّن فيهو مانجوك وبيعها لما السعر يعجبك"]
+	if not Stores.owned(id): return ["%s • بيشيل %s كرتونة" % [Stores.SIZES[f["size"]]["what"], UiKit.num(Stores.cap(id))], Stores.KEEP]
 	var g: Dictionary = Stores.mine()[id]
 	var on_way := life.stores.coming(id)
 	return [("المخزن حقك" if g["kind"] == "own" else "مؤجّر، باقي %s" % days(Stores.days_left(id))) + " • %s من %s كرتونة" % [UiKit.num(g["n"]), UiKit.num(Stores.cap(id))],
-		("المانجو %s، %s" % [Stores.look_of(id), Stores.life_text(id)] if g["n"] > 0 else "فاضي. انقل ليهو من صفحة جنينتك") + (" • جاية %s" % Groves.cartons(on_way) if on_way > 0 else "")]
+		(Stores.KEEP if g["n"] > 0 else "فاضي. انقل ليهو من صفحة جنينتك") + (" • جاية %s" % Groves.cartons(on_way) if on_way > 0 else "")]
 
 ## [أيقونة، عنوان، تحتو، الجنبو، فعل، بينضغط]. inside = واقف في المخزن
 func store_rows(id: String, inside: bool) -> Array:
@@ -418,6 +418,7 @@ func store_rows(id: String, inside: bool) -> Array:
 	var d := Stores.deal()
 	var o: Dictionary = Stores.st()["offer"]
 	var n := Stores.stock(id)
+	if g["n"] > 0: out.append(["clock", "المانجو %s، و%s" % [Stores.look_of(id), Stores.life_text(id)], "", "", refresh, false])
 	if d.get("store", "") == id:
 		var tx := st.text()
 		out.append(["call", tx[0], tx[1], "" if st.goal().is_empty() else "ورّيني", func() -> void: st.guide_me(); close(), not st.goal().is_empty()])

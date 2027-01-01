@@ -17,6 +17,12 @@ void fragment() {
 	float gl = UV2.y > 1.5 ? 0.7 : UV2.y * (1.0 - d * 0.8);
 	ROUGHNESS = 1.0 - 0.72 * gl;
 	SPECULAR = 0.12 + 0.5 * gl;
+	float g = UV2.y;
 	float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = vec3(0.42, 0.52, 0.64) * (fr * 0.55 + 0.035) * gl * gl * (1.0 - w_lamps);      // لمعة السما
+	// القزاز والبوهية بيعكسو السما والأرض (حساب بس، من غير صورة)
+	vec3 rf = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+	vec3 env = mix(vec3(0.30, 0.235, 0.165), mix(vec3(0.62, 0.66, 0.66), vec3(0.20, 0.36, 0.60), smoothstep(0.05, 0.75, rf.y)), smoothstep(-0.10, 0.06, rf.y));
+	float day = 1.0 - w_lamps * 0.93;
+	float pane = step(0.9, g) * step(g, 1.0) * step(dot(COLOR.rgb, vec3(1.0)), 0.9);
+	EMISSION = env * day * gl * gl * mix(0.03 + fr * 0.55, 0.16 + fr * 0.75, pane);
 }

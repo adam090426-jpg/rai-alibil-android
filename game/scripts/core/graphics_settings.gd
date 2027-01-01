@@ -19,6 +19,9 @@ static var refresh := 60.0
 ## الاتعلّمناه من القياس في الوضع التلقائي (-1 / 0 = لسه)
 static var learned_tier := -1
 static var learned_fps := 0
+static var learned_lean := false
+static var frail := false                     # تلفون ضعيف: «خفيف» بيبقى «خفيف شديد» (Quality.lean)
+static var told := ""                         # آخر اختيار ورّيناهو للاعب (main._tell_device)
 const CTLS := ["arrows", "wheel", "tilt", "buttons", "stick"]
 static var moto_ctl := "arrows"             # تحكم السواقة: الشرح في player._drive_moto
 static var buzz := true                      # هزّة التلفون (core/haptic.gd)
@@ -32,7 +35,7 @@ static var crowd := 1                         # زحمة الشوارع: 0 خف�
 static var steer := 1                         # سرعة الدركسون: 0 هادي، 1 عادي، 2 سريع
 static var inside := false                    # الكاميرا جوه العربية، في مقعد السواق (actors/cockpit.gd). ما من الرحلة، فما في ملف الحفظ
 static var north_up := false                  # الخريطة الصغيرة: الشمال فوق طوالي، بدل ما تلف معاك
-static func crowd_k() -> float: return [0.5, 1.0, 1.4][crowd] * (0.6 if cool.level >= 2 else 1.0)
+static func crowd_k() -> float: return [0.5, 1.0, 1.4][crowd] * (0.6 if cool.level >= 2 or Quality.lean() else 1.0)
 static func steer_k() -> float: return [0.65, 1.0, 1.45][steer]
 static var coached := false                   # شاف دليل أول مرة (ui/coach.gd)
 static var on_change := Callable()            # main.gd: بيطبّق التغيير على اللعبة الشغالة
@@ -80,6 +83,14 @@ static func guess_fps(t: int, ram: float, hz: float) -> int:
 	if t >= Quality.HIGH and ram >= 11.0 and hz >= 89.0: return 90
 	return 60
 
+## تلفون ضعيف فعلاً (زي A12): رام 4 أو أقل مع كرت ضعيف، أو رام 3 مهما كان الكرت
+static func weak(ram: float, gpu_name: String) -> bool:
+	if ram <= 0.0 or gpu_name.to_lower().contains("apple"): return false
+	return ram <= 3.2 or (ram <= 4.5 and gpu_cap(gpu_name) == Quality.LOW)
+
+static func _look() -> void:
+	frail = Quality.mobile() and (weak(ram_gb, gpu) or learned_lean or DebugShot.args.has("lean"))
+
 # ------------------------------------------------------------------ البداية
 static func boot() -> void:
 	if _booted: return
@@ -97,6 +108,7 @@ static func boot() -> void:
 	if a.has("fps"): fps = int(a["fps"])
 	if a.has("tier"): mode = MODES[clampi(int(a["tier"]), 0, 3) + 1]
 	if a.is_empty() or a.has("cfg"): _load()
+	_look()
 	Sounds.apply()
 	print("graphics: ram %.1f GB, gpu %s, %.0f Hz -> mode %s, tier %d, fps %d" % [ram_gb, gpu, refresh, mode, wanted_tier(), target_fps()])
 
@@ -125,10 +137,12 @@ static func _load() -> void:
 	north_up = c.get_value("comfort", "north_up", false) is bool and c.get_value("comfort", "north_up", false)
 	crowd = _level(c, "comfort", "crowd", 1, 2); steer = _level(c, "comfort", "steer", 1, 2)
 	PadLayout.read(c.get_value("controls", "size", "medium"), c.get_value("controls", "left", false), c.get_value("controls", "moved", {}))
+	told = str(c.get_value("graphics", "told", ""))
 	# المتعلّم بيتنسي مع كل نسخة جديدة من اللعبة (ممكن تكون بقت أخف)
 	if str(c.get_value("learned", "version", "")) == UpdateCheck.version_text():
 		learned_tier = clampi(int(c.get_value("learned", "tier", -1)), -1, Quality.HIGH)
 		learned_fps = int(c.get_value("learned", "fps", 0))
+		learned_lean = c.get_value("learned", "lean", false) is bool and c.get_value("learned", "lean", false)
 
 static func _level(c: ConfigFile, a: String, k: String, def: int, top: int) -> int:
 	var v: Variant = c.get_value(a, k, def)
@@ -142,6 +156,8 @@ static func _save() -> void:
 	c.set_value("learned", "version", UpdateCheck.version_text())
 	c.set_value("learned", "tier", learned_tier)
 	c.set_value("learned", "fps", learned_fps)
+	c.set_value("learned", "lean", learned_lean)
+	c.set_value("graphics", "told", told)
 	c.set_value("controls", "drive", moto_ctl)
 	c.set_value("controls", "buzz", buzz)
 	c.set_value("controls", "coached", coached)
@@ -218,10 +234,11 @@ static func reset() -> void:
 	_chosen()
 
 static func _chosen() -> void:
-	learned_tier = -1; learned_fps = 0        # اللاعب غيّر رأيو: نقيس من جديد
+	learned_tier = -1; learned_fps = 0; learned_lean = false        # اللاعب غيّر رأيو: نقيس من جديد
 	_save(); _notify()
 
 static func _notify() -> void:
+	_look()
 	Quality.tier = wanted_tier()
 	if on_change.is_valid(): on_change.call()
 
@@ -231,6 +248,7 @@ static func step_down(remember: bool) -> bool:
 	var t := target_fps()
 	if fps == 0 and t > 30: learned_fps = 60 if t > 60 else 30
 	elif mode == "auto" and Quality.tier > Quality.LOW: learned_tier = Quality.tier - 1
+	elif Quality.tier == Quality.LOW and not frail: learned_lean = true      # حتى لو اللاعب اختار «خفيف» براهو: دا أخف منو
 	else: return false
 	if remember: _save()
 	_notify()
@@ -247,10 +265,19 @@ static func describe() -> String:
 		parts.append("تلفونك %s" % model if model != "" and model != "GenericDevice" else "تلفونك")
 	else: parts.append("جهازك كمبيوتر")
 	if ram != "": parts.append("رام %s جيجا" % ram)
-	parts.append("المستوى %s" % Quality.NAMES[Quality.tier])
+	parts.append("المستوى %s" % Quality.name_text())
 	var f := target_fps()
 	if f > 0: parts.append("%d فريم" % f)
 	return "  •  ".join(parts)
+
+## أول مرة (أو لو الاختيار اتغيّر): سطر واحد بيقول عرفنا تلفونك كيف واخترنا شنو. فاضي = ما في جديد
+static func news() -> String:
+	if not Quality.mobile() or mode != "auto": return ""
+	var now := "%s|%d|%d" % [model, Quality.key(), target_fps()]
+	if now == told: return ""
+	told = now; _save()
+	var r := ram_text()
+	return "%sاخترنا ليك «%s»%s" % ["تلفونك رام %s جيجا: " % r if r != "" else "", Quality.name_text(), " و%d فريم" % target_fps() if target_fps() > 0 else ""]
 
 static func ram_text() -> String:
 	if ram_gb <= 0.0: return ""
@@ -296,8 +323,8 @@ class Adapt:
 
 	## native = سطور الشاشة الحقيقية: الدرجات الفوقها ما ليها معنى
 	func setup(tier: int, native: float, warm := 0) -> void:
-		levels = Quality.LINES[tier]
-		lv = Quality.LINES_START[tier]
+		levels = Quality.lines(tier)
+		lv = Quality.lines_start(tier)
 		top = 0 if warm >= 3 else maxi(0, lv - (1 if warm == 2 else 0))      # القوة الفاضلة برودة وبطارية
 		while top > 0 and float(levels[top - 1]) >= native: top -= 1
 		lv = mini(lv, top)

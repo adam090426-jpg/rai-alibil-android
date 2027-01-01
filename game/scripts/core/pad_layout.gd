@@ -5,13 +5,15 @@ extends RefCounted
 ## الجويستيك ما بيتغيّر حجمو ولا إحساسو، بس بيمشي الجهة التانية لو اللاعب بيلعب بيدو الشمال.
 
 const SIZES := {"small": 0.85, "medium": 1.0, "large": 1.18}
-const D := {"run": 108.0, "jump": 96.0, "act": 128.0, "mount": 108.0, "gas": 128.0, "brake": 112.0, "mode": 88.0, "horn": 78.0, "hand": 92.0}
-const D_IN := {"ride": {"run": 128.0, "act": 108.0}, "moto": {"act": 108.0}}      # الأقطار المختلفة في الحالة دي
+const D := {"run": 108.0, "jump": 96.0, "act": 128.0, "mount": 108.0, "gas": 128.0, "brake": 112.0, "mode": 88.0, "horn": 78.0, "hand": 92.0, "fire": 128.0, "aim": 96.0, "gun": 84.0}
+const D_IN := {"ride": {"run": 128.0, "act": 108.0}, "moto": {"act": 108.0}, "arm": {"act": 100.0, "mount": 96.0}}      # الأقطار المختلفة في الحالة دي
 ## الدواسات مستطيلة (العرض والطول). القطر الفوق هو مكان اللمس
 const SLAB := {"gas": Vector2(98, 132), "brake": Vector2(120, 104)}
 ## الأماكن زي الرسمة المعتمدة (art/ui/design: hud.jpg و hud_ride.jpg و car.jpg). ride = فوق الجمل: الجري هو الكبير
 const HOME := {
-	"foot": {"run": Vector2(260, 56), "jump": Vector2(50, 48), "act": Vector2(132, 148), "mount": Vector2(54, 268)},
+	"foot": {"run": Vector2(260, 56), "jump": Vector2(50, 48), "act": Vector2(132, 148), "mount": Vector2(54, 268), "gun": Vector2(262, 176)},
+	# السلاح في يدو: «اضرب» في نص الإبهام، والجري والقفز مكانهم
+	"arm": {"fire": Vector2(132, 148), "run": Vector2(260, 56), "jump": Vector2(50, 48), "gun": Vector2(262, 176), "aim": Vector2(54, 262), "act": Vector2(172, 290), "mount": Vector2(290, 288)},
 	"ride": {"run": Vector2(132, 128), "act": Vector2(260, 56), "mount": Vector2(54, 268)},
 	"moto": {"gas": Vector2(64, 66), "brake": Vector2(202, 54), "hand": Vector2(184, 182), "mount": Vector2(54, 218), "horn": Vector2(314, 42), "mode": Vector2(316, 158), "act": Vector2(172, 300)},
 }
@@ -23,6 +25,7 @@ const SIDE := 0.58                       # الباقي حق الجويستيك
 
 static var size := "medium"
 static var left := false
+static var has_gun := false              # من غير سلاح زرارو ما بياخد مكان
 static var moved := {}                   # "foot/run" ← مكانو
 
 static func k() -> float: return SIZES[size]
@@ -39,7 +42,7 @@ static func read(sz: Variant, lf: Variant, mv: Variant) -> void:
 			if v is Vector2 and v.is_finite(): moved[m + "/" + n] = v
 
 static func names(mode: String) -> Array:
-	return HOME[mode].keys().filter(func(n: String) -> bool: return n != "gas" or GraphicsSettings.moto_ctl != "stick")
+	return HOME[mode].keys().filter(func(n: String) -> bool: return (n != "gas" or GraphicsSettings.moto_ctl != "stick") and (n != "gun" or mode != "foot" or has_gun))
 
 static func dia(mode: String, n: String) -> float: return D_IN.get(mode, {}).get(n, D[n])
 
@@ -50,7 +53,8 @@ static func want(mode: String, n: String) -> Vector2:
 
 ## الزرار السحبو اللاعب وهو على رجليه بيقعد في نفس مكانو فوق الجمل
 static func _mine(mode: String, n: String) -> String:
-	return "foot/" + n if mode == "ride" and not moved.has("ride/" + n) else mode + "/" + n
+	if mode == "arm" and n in ["act", "mount"]: return "arm/" + n
+	return "foot/" + n if mode in ["ride", "arm"] and HOME["foot"].has(n) and not moved.has(mode + "/" + n) else mode + "/" + n
 
 ## الأسهم والدركسون في إيد التوجيه: [مركز الشمال، مركز اليمين، القطر]
 static func steering(vs: Vector2, sx: float, sy: float) -> Array:

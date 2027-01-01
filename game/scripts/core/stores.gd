@@ -18,6 +18,8 @@ const RESALE := 0.85
 const MAX_OWN := 3
 const FRESH := 72.0                      # بتقعد زي ما هي 3 أيام
 const OLD := 168.0                       # بعد 7 أيام بتتلف
+const ALERTS := [96.0, 48.0, 24.0, 6.0]   # باقي كم ساعة لعب والتلفون بيدق ليك: بدت تلين، يومين، يوم، آخر ساعات
+const KEEP := "المانجو بتقعد 7 أيام، وبعد 3 سعرها بينزل"
 const SCARCE := 0.30                     # بعد الموسم المانجو بتشح: السعر بيزيد لحدي كدا في يومين
 const WANT := [250, 450, 650, 900, 1300, 1950]
 const CAPS := {"lorry": 650, "daffar": 260}
@@ -87,12 +89,12 @@ static func fix(v: Variant) -> Dictionary:
 		var rent: bool = g.get("kind") == "rent"
 		if rent and not SaveGame._is_num(g.get("until")): continue
 		out["own"][id] = {"kind": "rent" if rent else "own", "until": clampf(SaveGame._num(g.get("until"), 0.0), 0.0, 1e7), "n": int(clampf(SaveGame._num(g.get("n"), 0.0), 0.0, cap(id))),
-			"age": clampf(SaveGame._num(g.get("age"), 0.0), 0.0, 1e7), "paid": int(clampf(SaveGame._num(g.get("paid"), 0.0), 0.0, 1e7)), "warn": g.get("warn") == true, "soft": int(clampf(SaveGame._num(g.get("soft"), 0.0), 0.0, 2.0))}
+			"age": clampf(SaveGame._num(g.get("age"), 0.0), 0.0, 1e7), "paid": int(clampf(SaveGame._num(g.get("paid"), 0.0), 0.0, 1e7)), "warn": g.get("warn") == true, "soft": int(clampf(SaveGame._num(g.get("soft"), 0.0), 0.0, ALERTS.size()))}
 	out["offer"] = _good(v.get("offer"), ["who", "n", "p", "top", "tries", "until"], out["own"])
 	out["deal"] = _good(v.get("deal"), ["who", "n", "sum", "t", "meet", "leg", "m", "name", "tries", "ans"], out["own"])
 	var d: Dictionary = out["deal"]
 	if not d.is_empty():
-		d["meet"] = clampi(d["meet"], 0, MEETS.size() - 1); d["leg"] = READY if d["leg"] == LOADING else clampi(d["leg"], WAIT, PAY); d["name"] = clampi(d["name"], 0, NAMES.size() - 1)
+		d["meet"] = clampi(d["meet"], 0, MEETS.size() - 1); d["leg"] = clampi(d["leg"], WAIT, PAY); d["load"] = clampf(SaveGame._num(v["deal"].get("load"), 0.0), 0.0, 1.0); d["name"] = clampi(d["name"], 0, NAMES.size() - 1)
 		if d["leg"] != PAY: d["n"] = mini(d["n"], out["own"][d["store"]]["n"])
 		if d["n"] <= 0: out["deal"] = {}
 	if v.get("moves") is Array:
@@ -295,7 +297,7 @@ func _moves() -> void:
 		if WorldClock.t < m["at"]: continue
 		l.erase(m)
 		put(m["s"], m["n"])
-		if owned(m["s"]): life.main.hud._say("الدفار وصل %s ونزّل %s" % [of(m["s"])["name"], Groves.cartons(m["n"])], "good")
+		if owned(m["s"]): life.main.hud._say("الدفار وصل %s ونزّل %s. %s" % [of(m["s"])["name"], Groves.cartons(m["n"]), life_text(m["s"])], "good")
 		life.changed.emit()
 
 # ------------------------------------------------------------------ التاجر البعيد بيتصل
@@ -443,10 +445,9 @@ func act() -> void:
 		life.main.hud._say("%s: السلام عليكم. ما بعرف مخزنك، امش قدّام ونحن وراك" % agent(d), "", "hand")
 	elif d["leg"] == PAY: _pay(d); return
 	else:
-		d["leg"] = LOADING; d["t"] = snappedf(WorldClock.t, 0.01); _load = 0.0
+		d["leg"] = LOADING; d["t"] = snappedf(WorldClock.t, 0.01); d["load"] = 0.0
 		life.main.hud._say("العتّالة بدو يشحنو %s" % Groves.cartons(d["n"]), "", "mango")
 	life.changed.emit()
-var _load := 0.0
 
 ## مكان المندوب عند باب المخزن
 func _door(d: Dictionary) -> Vector2: return gate(of(d["store"]), 0.9) + StoreBuilder.dir(of(d["store"]), Vector2(2.9, 0))
@@ -494,8 +495,9 @@ func _agent(dt: float) -> void:
 				life.changed.emit()
 		MEET, READY: if WorldClock.calm() - float(d["t"]) > PATIENCE or (WorldClock.pace() <= 1.0 and WorldClock.hour > 20.0 and WorldClock.calm() - float(d["t"]) > 2.0): _tomorrow(d, true); return
 		LOADING:
-			_load = 1.0 if jump else haul.loaded(minf(1.0, _load + dt / LOAD_S)) if haul else 1.0
-			if _load >= 1.0: _full(d)
+			# كم خلص محفوظ في الاتفاق نفسو: الحفظ التلقائي (كل 30 ثانية) ما بيرجّع الشحن للأول
+			d["load"] = 1.0 if jump else _way().loaded(minf(1.0, float(d.get("load", 0.0)) + dt / LOAD_S))
+			if d["load"] >= 1.0: _full(d)
 	if d.is_empty(): return
 	_way().show(d, dt)
 	_stand(haul.meet_at if d["leg"] == MEET else (_door(d) if d["leg"] in [READY, LOADING, PAY] else Vector2.INF))
@@ -552,12 +554,13 @@ func _rents() -> void:
 		life.main.hud._say("إيجار %s انتهى" % of(id)["name"], "warn")
 		_changed()
 
-## المانجو ليها مدة: قبل يومين وقبل يوم المخزن بينبّهك، وبعدها بتتلف. المتفق عليها مع مندوب محسوبة
+## المانجو ليها مدة (ALERTS): المخزن بينبّهك، وبعدها بتتلف. المتفق عليها مع مندوب محسوبة
 func _spoil(id: String, g: Dictionary) -> void:
 	var n := stock(id)
 	var left := life_left(id)
-	var soft := 0 if n <= 0 or left > 48.0 else (1 if left > 24.0 else 2)
-	if soft > int(g.get("soft", 0)) and left > 0.0: life.main.hud.ring("مانجو %s %s" % [of(id)["name"], life_text(id)])
+	var soft := 0 if n <= 0 else ALERTS.filter(func(h: float) -> bool: return left <= h).size()
+	if soft > int(g.get("soft", 0)) and left > 0.0:
+		life.main.hud.ring(("مانجوك في %s بدت تلين وسعرها نازل. %s" if soft == 1 else "الحق مانجوك في %s! %s، بيعها") % [of(id)["name"], life_text(id)])
 	g["soft"] = soft
 	if n <= 0 or left > 0.0: return
 	_take(id, n)
@@ -579,12 +582,12 @@ func refresh() -> void:
 	for f: Dictionary in list():
 		var id: String = f["id"]
 		var near := Vector2(f["x"], f["z"]).distance_to(c) < SEE
-		var sig := "" if not near else ("%s %s" % ["own" if owned(id) else "sale", mine().get(id, {}).get("kind", "")])
+		var sig := "" if not near else ("%s %s %s" % ["own" if owned(id) else "sale", mine().get(id, {}).get("kind", ""), life_text(id) if owned(id) and mine()[id]["n"] > 0 else ""])
 		if _signs.get(id, ["", null])[0] != sig:
 			if _signs.has(id) and is_instance_valid(_signs[id][1]): _signs[id][1].queue_free()
 			_signs[id] = [sig, _board(f) if near else null]
 		var n: int = mine()[id]["n"] if near and owned(id) else 0
-		if n > 0 and deal().get("leg") == LOADING and deal()["store"] == id: n = maxi(0, n - int(_load * int(deal()["n"])))      # بتنقص مع الشحن
+		if n > 0 and deal().get("leg") == LOADING and deal()["store"] == id: n = maxi(0, n - int(float(deal().get("load", 0.0)) * int(deal()["n"])))      # بتنقص مع الشحن
 		if _piles.get(id, [null, 0])[1] == n: continue
 		if not _piles.has(id): _piles[id] = [StoreBuilder.pile_node(slots(id).size()), 0]; life.main.world.add_child(_piles[id][0])
 		_piles[id][1] = n
@@ -592,7 +595,7 @@ func refresh() -> void:
 
 func _board(f: Dictionary) -> Node3D:
 	var own := owned(f["id"])
-	var b := HomeBuilder.board("مخزنك" if own else "مخزن للإيجار", str(f["name"]) if own else "أو للبيع • " + str(SIZES[f["size"]]["what"]))
+	var b := HomeBuilder.board("مخزنك" if own else "مخزن للإيجار", ("المانجو " + life_text(f["id"]) if mine()[f["id"]]["n"] > 0 else str(f["name"])) if own else "أو للبيع • " + str(SIZES[f["size"]]["what"]))
 	var p := StoreBuilder.world(f, Vector2(float(f.get("gate", 0.0)) - 4.2, float(f["d"]) * 0.5 + 0.2))
 	b.position = Vector3(p.x, WorldData.get_height(f["x"], f["z"]) + 1.5, p.y); b.rotation.y = f["ry"]
 	life.main.world.add_child(b)

@@ -142,10 +142,16 @@ func _wanted(p: Vector2, r: float) -> Array:
 	return out
 
 ## يبني كل البلاطات حول نقطة فوراً (للصور التجريبية والنقل المفاجئ)
+var _hold := 0.0                      # بعد النقل بشوية: اللاعب ممكن لسه ما وصل، فما نمسح البنيناهو ليهو
+## البيوت والحيطان حوالين النقطة جاهزة؟
+func ready_at(p: Vector2, r := 30.0) -> bool:
+	return _wanted(p, r).all(func(k: Vector2i) -> bool: return live.has(k) and live[k].get_meta("done", false))
+
 func load_around(p: Vector2) -> void:
-	focus_xz = p
+	focus_xz = p; _hold = 0.25
+	while not _later.is_empty(): _pump(1 << 30)
 	for k in _wanted(p, Q["far"]):
-		if not live.has(k): _build_tile(k, true)
+		if not live.has(k) or not live[k].get_meta("done", false): _build_tile(k, true)
 
 var _last_xz := Vector2.ZERO
 var _since_xz := 0.0
@@ -153,12 +159,13 @@ var _vel := Vector2.ZERO
 
 func _process(dt: float) -> void:
 	if orchard != null: orchard.fruit.pump()
+	_pump(budget_us / 2 if building else budget_us)
 	if focus != null: focus_xz = Vector2(focus.pos.x, focus.pos.z)
 	var cam := get_viewport().get_camera_3d()
 	if cam != null: RenderingServer.global_shader_parameter_set("w_eye", cam.global_position)
-	_stream_t -= dt
+	_stream_t -= dt; _hold -= dt
 	_since_xz += dt
-	if _stream_t > 0.0 or W == null: return
+	if _stream_t > 0.0 or _hold > 0.0 or W == null: return
 	_stream_t = 0.25
 	# السرعة: البلاطات القدام أول، ومن غير انتظار بيناتهم
 	var vel := (focus_xz - _last_xz) / maxf(_since_xz, 0.001)
@@ -169,10 +176,12 @@ func _process(dt: float) -> void:
 	budget_us = int(Quality.budget_us() * (1.6 if quick else 1.0))
 	if quick: _stream_t = 0.06
 	for k in live.keys():
-		if _tile_dist(k, focus_xz) > load_r + 200.0:
+		if k != _now and _tile_dist(k, focus_xz) > load_r + 200.0:
 			live[k].queue_free(); live.erase(k)
-	if building: return
+	if building and not THREADS: return
 	var near := _wanted(focus_xz, load_r)
+	# بيوت ناقصة قريب من المدى البيترسم: شغل أكتر في الفريم لحدي ما نلحق
+	if near.any(func(k: Vector2i) -> bool: return _tile_dist(k, focus_xz) < Quality.town_far() + 60.0 and (not live.has(k) or not live[k].get_meta("done", false))): budget_us = int(Quality.budget_us() * 2.4)
 	if quick:
 		# سريع: بنبدا البلاطات القدام بدري (أقل من مسافة المسح الفوق، فما بتتبني وتتمسح)
 		for k in _wanted(focus_xz + (_vel * 3.0).limit_length(170.0), load_r): if not near.has(k): near.append(k)
@@ -181,12 +190,14 @@ func _process(dt: float) -> void:
 			var c: Vector2 = W.tile_origin(q) + Vector2.ONE * WorldData.TILE * 0.5
 			return WorldData.seg_dist(c, focus_xz, to)
 		near.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return rank.call(a) < rank.call(b))
+	if THREADS: _ahead(near)
+	if building: _stream_t = 0.25; return
 	for k in near:
 		if not live.has(k):
 			_build_tile(k, false)
 			return
 	for k in near:                    # القديمة بعد تغيير الجودة
-		if int(live[k].get_meta("tier")) != Quality.tier:
+		if int(live[k].get_meta("tier")) != Quality.key():
 			_build_tile(k, false)
 			return
 
@@ -210,16 +221,186 @@ func _ground_needed(k: Vector2i) -> Array:
 
 ## المتصفح من غير خيوط: بنوزّع الشغل على الفريمات زي زمان
 static var THREADS := not OS.has_feature("web")
-var _tasks: Array[int] = []
 
-func _tasks_done() -> void:
-	while not _tasks.is_empty():
-		if WorkerThreadPool.is_task_completed(_tasks[0]): WorkerThreadPool.wait_for_task_completion(_tasks.pop_front())
-		else: await get_tree().process_frame
+# ------------------------------------------------------------------ البنا ورا الكواليس
+## الأرض (ارتفاع وألوان) والبيوت والشجر كلها بتتحسب في خيوط تانية، والخيط البيرسم بيعمل العُقد بس.
+## والأرض بتاعت البلاطات الجاية بتتجهّز بدري (AHEAD)، فالعربية السريعة ما بتستنى.
+const AHEAD := 3
+var _jobs := {}                       # ارتفاع: بلاطة ← [رقم المهمة، النتيجة]
+var _surfs := {}                      # سطح: بلاطة ← [رقم المهمة، النتيجة]
+var _needs := {}
+var _now := Vector2i(1 << 20, 0)      # البلاطة البتتبني هسه
+var _work := -1                       # مهمة البيوت والشجر
+
+func _done(id: int) -> bool:
+	if not WorkerThreadPool.is_task_completed(id): return false
+	WorkerThreadPool.wait_for_task_completion(id)
+	return true
+
+func _ground(q: Vector2i) -> void:
+	if W.tiles.has(q) or _jobs.has(q): return
+	var out := {}
+	_jobs[q] = [WorkerThreadPool.add_task(W.tile_job.bind(q, out), false, "ground"), out]
+
+func _poll() -> void:
+	for q: Vector2i in _jobs.keys():
+		if _done(_jobs[q][0]): W.tile_commit(_jobs[q][1]["st"]); _jobs.erase(q)
+
+func _surface(k: Vector2i) -> void:
+	if _surfs.has(k): return
+	var sf := _surface_start(W.tile_data(k))
+	_surfs[k] = [WorkerThreadPool.add_task(_surface_rows.bind(sf, WorldData.TN + 1), false, "surface"), sf]
+
+func _need(k: Vector2i) -> Array:
+	if not _needs.has(k):
+		if _needs.size() > 200: _needs.clear()
+		_needs[k] = _ground_needed(k)
+	return _needs[k]
+
+func _ahead(near: Array) -> void:
+	_poll()
+	var n := 0
+	for k: Vector2i in near:
+		if live.has(k) or k == _now: continue
+		n += 1
+		if n > AHEAD: break
+		for q: Vector2i in _need(k): _ground(q)
+		if W.tiles.has(k): _surface(k)
+	for k: Vector2i in _surfs.keys():           # اللاعب غيّر اتجاهو
+		if k != _now and not near.has(k) and _done(_surfs[k][0]): _surfs.erase(k)
+
+## البيوت بتستعمل حاجات مشتركة (district): أي بنا فوري بينتظر المهمة تخلص أول
+func _join() -> void:
+	if _work >= 0: WorkerThreadPool.wait_for_task_completion(_work); _work = -1
 
 func _exit_tree() -> void:
-	for t in _tasks: WorkerThreadPool.wait_for_task_completion(t)      # ما نقفل واللعبة لسه بتحسب
-	_tasks.clear()
+	_join()                                     # ما نقفل واللعبة لسه بتحسب
+	for l: Dictionary in [_jobs, _surfs]:
+		for e: Array in l.values(): WorkerThreadPool.wait_for_task_completion(e[0])
+		l.clear()
+
+func _wait_work() -> void:
+	while _work >= 0:
+		if _done(_work): _work = -1; return
+		await get_tree().process_frame
+
+func _place_job(k: Vector2i, out: Dictionary) -> void:
+	out["roads"] = _tile_roads(k)
+	_tile_vegetation(k, null, true, 0, out)
+	if not district.has_any(k): return
+	var L := district.scatters()
+	district.place(k, L, out["col_on"], out)
+	out["town"] = L
+	if not out["rest"]: _bake_job(L)
+func _bake_job(L: Dictionary) -> void:
+	for key: String in L: L[key].bake()
+
+func _tile_node(k: Vector2i, arr: Array) -> Node3D:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var node := Node3D.new()
+	node.name = "Tile_%d_%d" % [k.x, k.y]
+	node.set_meta("tier", Quality.key())
+	var mi := MeshInstance3D.new()
+	mi.name = "Terrain"
+	mi.mesh = mesh
+	mi.material_override = terrain_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(mi)
+	return node
+
+func _build_async(k: Vector2i) -> void:
+	building = true; _now = k; phase = "ground"
+	var began := Time.get_ticks_usec()
+	while true:
+		_poll()
+		var miss := _need(k).filter(func(q: Vector2i) -> bool: return not W.tiles.has(q))
+		if miss.is_empty(): break
+		for q: Vector2i in miss: _ground(q)
+		await get_tree().process_frame
+	_surface(k)
+	_join()
+	W.snap = {}
+	for q: Vector2i in _need(k): var td: Dictionary = W.tile_data(q); W.snap[q] = {"h": td["h"], "o": td["o"]}
+	var out := {"rec": [], "col_on": not collided.has(k), "rest": district.has_rest(k) or W.plot_tiles.get(k, []).any(func(j: Variant) -> bool: return not Homes.of_plot(int(j)).is_empty())}
+	Collision.rec = out["rec"]
+	_work = WorkerThreadPool.add_task(_place_job.bind(k, out), true, "houses")
+	while not _done(_surfs[k][0]): await get_tree().process_frame
+	var node := _tile_node(k, _surfs[k][1]["arr"])
+	_surfs.erase(k)
+	var fresh := not live.has(k)                # بلاطة جديدة: الأرض بتظهر طوالي والبيوت وراها. القديمة بتتبدّل لما الجديدة تخلص
+	if fresh: add_child(node); live[k] = node
+	phase = "houses"
+	await _wait_work()
+	var ok := func() -> bool: return live.get(k) == node if fresh else true      # نقل مفاجئ بناها قبلنا
+	if ok.call(): await _fill_tile(k, node, out, ok)
+	if not ok.call(): node.queue_free()
+	else:
+		node.set_meta("done", true)
+		if not fresh:
+			if live.has(k): live[k].queue_free()
+			add_child(node); live[k] = node
+	building = false; _now = Vector2i(1 << 20, 0); _stream_t = 0.0
+	if W.sync_log: print("TILE %s ready after %.0f ms" % [k, (Time.get_ticks_usec() - began) / 1000.0])
+
+func _fill_tile(k: Vector2i, node: Node3D, out: Dictionary, ok: Callable) -> void:
+	var col_on: bool = out["col_on"] and not collided.has(k)
+	if col_on: for c: Callable in out["rec"]: c.call()
+	_road_nodes(node, out["roads"])
+	var town: Dictionary = out.get("town", {})
+	if out.has("lamps"): node.set_meta("lamps", out["lamps"])
+	if out["rest"]:
+		await get_tree().process_frame
+		_join()
+		await district.rest(k, node, town, col_on, out)
+		_join()
+		_work = WorkerThreadPool.add_task(_bake_job.bind(town), true, "bake")
+		await _wait_work()
+	stadium.build_tile(k, node, col_on)
+	if orchard != null and not out["tufts"].is_empty(): orchard.tufts[k] = out["tufts"]
+	phase = "houses"
+	# الحيطان والسقوف والشجر أول. الناس والأزيار والتفاصيل بتبان من قريب بس: في الطابور (_pump)
+	var t0 := Time.get_ticks_usec()
+	var rest := []
+	for L: Dictionary in [town, out["veg"]]:
+		for key: String in L:
+			var sc: Scatter = L[key]
+			if sc.baked.is_empty(): continue
+			if sc.max_dist < LATE: rest.append([sc, key]); continue
+			for e: Array in sc.baked:
+				if Time.get_ticks_usec() - t0 > budget_us:
+					await get_tree().process_frame
+					if not ok.call(): return
+					t0 = Time.get_ticks_usec()
+				sc.put(node, e)
+			sc.baked = []
+	phase = "orchard"
+	await orchard.build_tile(k, node, col_on, false)
+	collided[k] = true
+	if not rest.is_empty(): _later[k] = [node, rest]
+
+const LATE := 95.0                    # الحاجة البتختفي قبل كدا ما مستعجلة
+var _later := {}                      # بلاطة ← [العقدة، [[Scatter، اسمو]…]]
+## التفاصيل الباقية: الأقرب للاعب أول. us = كم شغل في الفريم
+func _pump(us: int) -> void:
+	if _later.is_empty(): return
+	var t0 := Time.get_ticks_usec()
+	var best := Vector2i.ZERO; var bd := INF
+	for k: Vector2i in _later.keys():
+		if not is_instance_valid(_later[k][0]) or _later[k][0].is_queued_for_deletion(): _later.erase(k); continue
+		var d := _tile_dist(k, focus_xz)
+		if d < bd: bd = d; best = k
+	if bd == INF: return
+	var node: Node3D = _later[best][0]
+	var l: Array = _later[best][1]
+	while not l.is_empty():
+		var sc: Scatter = l[-1][0]
+		while not sc.baked.is_empty():
+			if Time.get_ticks_usec() - t0 > us: return
+			sc.put(node, sc.baked.pop_front())
+		if People.KEYS.has(l[-1][1]): People.tag(sc)
+		l.pop_back()
+	_later.erase(best)
 
 ## الحِلَل والفرقان والحفاير القريبة من البلاطة (عشان _soil ما تلفّ عليهم كلهم لكل نقطة)
 func _soil_start(o: Vector2) -> Dictionary:
@@ -315,62 +496,38 @@ func _surface_rows(sf: Dictionary, count: int) -> bool:
 var phase := ""      # آخر خطوة في بنا البلاطات (soak_test بيطبعها مع الفريمات البطيئة)
 
 func _build_tile(k: Vector2i, sync: bool) -> void:
+	if THREADS and not sync: _build_async(k); return
+	# الفوري (نقل مفاجئ) ما بيلمس building: كان بيقفلو والبنا التاني لسه شغال، فتبقى سلسلتين وكل بلاطة تتبني مرتين
+	if sync: _join()
+	else: building = true
 	phase = "ground"
-	building = true
 	var began := Time.get_ticks_usec()
-	var q_tier := Quality.tier
 	var t0 := Time.get_ticks_usec()
 	var td: Dictionary
 	# الأرض بتاعة البلاطة، ومعاها أي جارة بتركب فيها حيشان أو دروب من هنا. لو ما جهّزناها هنا
 	# get_height بتحسبها كلها في فريم واحد (رجّة 170 مللي على اللابتوب)
-	# والحساب التقيل (الارتفاعات والألوان) في خيط تاني من المعالج، عشان الموتر السريع ما يسبق الأرض
-	var threaded := not sync and THREADS
-	if threaded:
-		var jobs := []
-		for q: Vector2i in _ground_needed(k):
-			if W.tiles.has(q): continue
-			var out := {}
-			jobs.append(out)
-			_tasks.append(WorkerThreadPool.add_task(W.tile_job.bind(q, out), false, "ground"))
-		await _tasks_done()
-		for out: Dictionary in jobs: W.tile_commit(out["st"])
-	else:
-		for q: Vector2i in _ground_needed(k):
-			if W.tiles.has(q): continue
-			var st: Dictionary = W.tile_prepare(q)
-			while not W.tile_compute_rows(st, 1):
-				if not sync and Time.get_ticks_usec() - t0 > budget_us:
-					await get_tree().process_frame
-					t0 = Time.get_ticks_usec()
-			W.tile_commit(st)
+	for q: Vector2i in _ground_needed(k):
+		if _jobs.has(q): WorkerThreadPool.wait_for_task_completion(_jobs[q][0]); W.tile_commit(_jobs[q][1]["st"]); _jobs.erase(q)
+		if W.tiles.has(q): continue
+		var st: Dictionary = W.tile_prepare(q)
+		while not W.tile_compute_rows(st, 1):
+			if not sync and Time.get_ticks_usec() - t0 > budget_us:
+				await get_tree().process_frame
+				t0 = Time.get_ticks_usec()
+		W.tile_commit(st)
 	td = W.tile_data(k)
 	# الألوان + المجسم
 	var arr := []
 	var sf := _surface_start(td)
-	if threaded:
-		_tasks.append(WorkerThreadPool.add_task(_surface_rows.bind(sf, WorldData.TN + 1), false, "surface"))
-		await _tasks_done()
-	else:
-		while not _surface_rows(sf, 1):
-			if not sync and Time.get_ticks_usec() - t0 > budget_us:
-				await get_tree().process_frame
-				t0 = Time.get_ticks_usec()
+	while not _surface_rows(sf, 1):
+		if not sync and Time.get_ticks_usec() - t0 > budget_us:
+			await get_tree().process_frame
+			t0 = Time.get_ticks_usec()
 	arr = sf["arr"]
 	t0 = Time.get_ticks_usec()
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var node := Node3D.new()
-	node.name = "Tile_%d_%d" % [k.x, k.y]
-	node.set_meta("tier", q_tier)
-	var mi := MeshInstance3D.new()
-	mi.name = "Terrain"
-	mi.mesh = mesh
-	mi.material_override = terrain_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.add_child(mi)
+	var node := _tile_node(k, arr)
 	phase = "roads"
-	var rm := _tile_roads(k)
-	if rm: node.add_child(rm)
+	_road_nodes(node, _tile_roads(k))
 	var col_on := not collided.has(k)
 	phase = "plants"
 	await _tile_vegetation(k, node, sync, t0)
@@ -379,33 +536,51 @@ func _build_tile(k: Vector2i, sync: bool) -> void:
 	stadium.build_tile(k, node, col_on)
 	phase = "orchard"
 	await orchard.build_tile(k, node, col_on, sync)
-	if live.has(k): live[k].queue_free()
+	if live.has(k):
+		if k == _now: live[k].visible = false        # نص مبنية والبنا التاني لسه شغال فيها: هو البيمسحها
+		else: live[k].queue_free()
 	phase = "show"
+	node.set_meta("done", true)
 	add_child(node)
 	live[k] = node
-	building = false
+	if not sync: building = false
 	if W.sync_log: print("TILE %s ready after %.0f ms" % [k, (Time.get_ticks_usec() - began) / 1000.0])
 
 # ------------------------------------------------------------------ الطرق
 ## شريط الطريق جوه البلاطة: كل قطعة بتاخد نقطتها والنقطة البعدها (ما في فراغ ولا تكرار بين البلاطات)
-func _tile_roads(k: Vector2i) -> Node3D:
+func _tile_roads(k: Vector2i) -> Array:          # [[زلط؟، المجسم أرقام]…]
 	var runs: Array = W.road_runs.get(k, [])
-	if runs.is_empty(): return null
-	var both := Node3D.new()
-	both.name = "Roads"
+	var both := []
 	for paved: bool in [false, true]:
 		var mine := runs.filter(func(r: Array) -> bool: return (W.roads[r[0]]["kind"] == "arterial") == paved)
-		if not mine.is_empty(): both.add_child(_road_ribbon(k, mine, paved))
+		if not mine.is_empty(): both.append([paved, _road_ribbon(k, mine, paved)])
 	return both
 
-func _road_ribbon(k: Vector2i, runs: Array, paved: bool) -> MeshInstance3D:
+func _road_nodes(node: Node3D, list: Array) -> void:
+	if list.is_empty(): return
+	var both := Node3D.new()
+	both.name = "Roads"
+	for e: Array in list:
+		var mi := MeshInstance3D.new()
+		mi.name = "Paved" if e[0] else "Dirt"
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, e[1])
+		mi.mesh = mesh
+		mi.material_override = asphalt_mat if e[0] else road_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		both.add_child(mi)
+	node.add_child(both)
+
+func _road_ribbon(k: Vector2i, runs: Array, paved: bool) -> Array:
 	var o: Vector2 = W.tile_origin(k)
 	var T := WorldData.TILE
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var base := 0
 	# الزلط أعلى حبة، وفي نقاط زيادة في النص عشان الطريق يبقى مقبّب والأرض ما تطلع فوقو
-	var lift := 0.15 if paved else 0.12
+	# كان 0.15 و0.12، فعجل العربات ورجلين الناس كانو غاطسين تحت وش الشارع. الأرض ما بتطلع فوق الشريط أكتر من 4 سنتي
+	# (اتقاست في 28 ألف نقطة)، والباقي بيعملو road.gdshader: بيقرّب الشارع للكاميرا حبة في العمق بس
+	var lift := 0.035 if paved else 0.03
 	var cols := [1.0, 0.0, -1.0] if paved else [1.0, -1.0]
 	var nc := cols.size()
 	for run in runs:
@@ -422,7 +597,7 @@ func _road_ribbon(k: Vector2i, runs: Array, paved: bool) -> MeshInstance3D:
 			for c: float in cols:
 				var p := pts[i] + nrm * HW * c
 				st.set_uv(Vector2(0.5 - c * 0.5, v)); st.set_uv2(Vector2(HW, 0)); st.set_normal(Vector3.UP)
-				st.add_vertex(Vector3(p.x, _gh_in(p, o, T) + lift + (0.05 if paved and c == 0.0 else 0.0), p.y))
+				st.add_vertex(Vector3(p.x, _gh_in(p, o, T) + lift + (0.02 if paved and c == 0.0 else 0.0), p.y))
 			if cnt > 0:
 				for c in nc - 1:
 					var q := base + cnt * nc + c
@@ -430,12 +605,7 @@ func _road_ribbon(k: Vector2i, runs: Array, paved: bool) -> MeshInstance3D:
 					st.add_index(q - nc + 1); st.add_index(q); st.add_index(q + 1)
 			cnt += 1
 		base += cnt * nc
-	var mi := MeshInstance3D.new()
-	mi.name = "Paved" if paved else "Dirt"
-	mi.mesh = st.commit()
-	mi.material_override = asphalt_mat if paved else road_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return mi
+	return st.commit_to_arrays()
 
 ## ارتفاع نقطة بعد ما نقرّبها لجوه البلاطة (عشان ما نحسب بلاطة جارة كاملة عشان 3 متر)
 func _gh_in(p: Vector2, o: Vector2, T: float) -> float:
@@ -892,13 +1062,14 @@ func _veg_free(x: float, z: float, road: float, vpad: float) -> bool:
 
 ## الشجر والحشيش في بلاطة واحدة. الكثافة نفس النسخة الأولى (لكل متر مربع)، والبذرة من رقم البلاطة
 ## فالبلاطة بتطلع نفسها كل مرة. العوائق (Collision) بتتسجّل أول مرة بس.
-func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
+## out موجود (خيط تاني): أرقام بس، والتسجيل والعُقد على الخيط الأساسي
+func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int, out: Dictionary = {}) -> void:
 	var g := RandomNumberGenerator.new()
 	g.seed = hash(k) ^ 0x5eed
 	var o: Vector2 = W.tile_origin(k)
 	var T := WorldData.TILE
-	var col_on := not collided.has(k)
-	collided[k] = true
+	var col_on: bool = not collided.has(k) if node else out["col_on"]
+	if node: collided[k] = true
 	var L := {}
 	for key in ["baobab", "acaciaA", "acaciaB", "heglig", "doumA", "doumB", "shrub", "usher", "grass", "scrub", "rock"]:
 		var src: Scatter = S[key]
@@ -993,6 +1164,10 @@ func _tile_vegetation(k: Vector2i, node: Node3D, sync: bool, t0: int) -> void:
 					if not _veg_free(x, z, 5, 5): continue
 					var s := g.randf_range(0.25, 0.9)
 					L["rock"].add(x, gh(x, z) - s * 0.3, z, g.randf() * 6.28, s, s * 0.6, ROCK_COLS[g.randi() % ROCK_COLS.size()], g.randf_range(-0.3, 0.3), 0)
+	if node == null:
+		out["tufts"] = tufts; out["veg"] = L
+		for key in L: L[key].bake()
+		return
 	if orchard != null and not tufts.is_empty(): orchard.tufts[k] = tufts
 	for key in L: L[key].build(node)
 

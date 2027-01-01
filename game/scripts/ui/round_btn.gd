@@ -6,7 +6,7 @@ extends TextureButton
 const ATLAS_PATH := "res://assets/ui/icons.png"
 ## الترتيب ده هو مكان الأيقونة في الصورة. الجديدة بتنضاف في الآخر، وبعدها شغّل icon_maker
 const NAMES := ["camel", "moto", "run", "jump", "gear", "moon", "wallet", "shop", "hand", "milk", "sack", "home", "gas", "brake", "horn", "fast", "slow", "down", "food", "drop", "bell", "robe", "star", "tea", "car", "wheel", "hbrake", "bed", "view", "mango", "bus",
-	"dia", "play", "book", "plus", "minus", "ask", "info", "power", "exit", "x", "check", "pin", "lt", "gt", "al", "ar", "screen", "pad", "cam", "trash", "pen", "coin", "bang", "up", "clock", "map", "sun", "turn", "reset", "globe", "flag", "phone", "call", "talk", "box"]
+	"dia", "play", "book", "plus", "minus", "ask", "info", "power", "exit", "x", "check", "pin", "lt", "gt", "al", "ar", "screen", "pad", "cam", "trash", "pen", "coin", "bang", "up", "clock", "map", "sun", "turn", "reset", "globe", "flag", "phone", "call", "talk", "box", "gun", "aim", "ammo", "heart"]
 ## نوع الزرار ← [اللون، الإطار، الأيقونة والكلام]. lit = مضغوط أو شغّال
 const LOOKS := {
 	"": [UiKit.DARK, UiKit.RIM, Color.WHITE], "act": [UiKit.FILL, UiKit.SAND, UiKit.INK], "go": [UiKit.LEAF, UiKit.RIM, Color.WHITE],

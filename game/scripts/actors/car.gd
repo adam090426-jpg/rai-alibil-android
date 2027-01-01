@@ -20,6 +20,7 @@ const NARROW := 10.5 * Pace.K
 var q: Dictionary
 var hw := HALF_W
 var _bodies: Array[MeshInstance3D] = []
+var _up := 0.0                         # وش الشارع أعلى من الأرض حبة: المجسم بس بيطلع، والقيادة زي ما هي
 var _roll := 0.0
 var _nose := 0.0
 var _was_v := 0.0
@@ -225,7 +226,9 @@ func _animate(dt: float) -> void:
 	if phys:
 		bar = phys.wheel
 		for b in _bodies: b.set_instance_shader_parameter("drop", phys.drop)
+	_up = move_toward(_up, 0.03 if WorldData.road_query(position.x, position.z).x < 0.0 else 0.0, dt * 0.1)
 	for b in _bodies:
+		b.position.y = _up
 		b.set_instance_shader_parameter("spin", _spin); b.set_instance_shader_parameter("steer", bar)
 	_hands()
 	if cockpit and cockpit.visible: cockpit.update()

@@ -21,6 +21,8 @@ vec3 to_linear(vec3 c) {
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// نفس المكان في الشاشة، أقرب في العمق بـ 0.8%: الأرض ما تطلع فوق الشارع، من غير ما نرفعو من تحت العجل
+	POSITION = PROJECTION_MATRIX * vec4((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz * 0.992, 1.0);
 }
 
 void fragment() {

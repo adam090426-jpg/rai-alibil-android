@@ -189,6 +189,20 @@ func storing() -> void:
 		ok("load for the market", S.to_market(a) == "" and Stores.mine()[a]["n"] == have - 70 and life.errands.d()["id"] == "mango", str(life.errands.d().get("pay")))
 		life.errands.cancel()
 		ok("given back to the store", Stores.mine()[a]["n"] == have)
+	# التلفون بيدق قبل ما تتلف: 4 مرات، كل واحدة مرة واحدة
+	var full: int = Stores.mine()[a]["n"]; var was: float = Stores.mine()[a]["age"]; var till: float = Stores.mine()[a]["until"]
+	if full <= 0: Stores.mine()[a]["n"] = 70
+	Stores.mine()[a]["until"] = WorldClock.t + 900.0; Stores.mine()[a]["soft"] = 0
+	var rings := []
+	Stores.mine()[a]["age"] = WorldClock.t
+	var total := Stores.life_left(a)
+	for h in range(0, int(total)):
+		Stores.mine()[a]["age"] = WorldClock.t - h
+		var s0: int = Stores.mine()[a].get("soft", 0)
+		S._spoil(a, Stores.mine()[a])
+		if int(Stores.mine()[a]["soft"]) > s0: rings.append([roundi(Stores.life_left(a)), Stores.life_text(a)])
+	ok("the phone warns four times before the mango spoils", rings.map(func(r: Array) -> int: return r[0]) .map(func(h: int) -> int: return h + (1 if h in [95, 47, 23, 5] else 0)) == [96, 48, 24, 6], str(rings))
+	Stores.mine()[a]["n"] = full; Stores.mine()[a]["age"] = was; Stores.mine()[a]["until"] = till; Stores.mine()[a]["soft"] = 0
 	WorldClock.set_t(big)
 	var p0 := Stores.broker_price(a)
 	var e := big
@@ -243,7 +257,7 @@ func saving() -> void:
 	s["deal"] = {"store": "store_west", "who": 1, "n": 300, "sum": 4000, "t": 9.0, "meet": 2, "leg": 5, "m": 40.5, "name": 1, "tries": 0, "ans": 1}
 	s["moves"] = [{"g": "x", "s": "store_west", "n": 40, "t": 1.0, "at": 2.0, "got": false}, {"g": 5}]
 	var f := Stores.fix(JSON.parse_string(JSON.stringify(s)))
-	ok("clean after reading", f["own"].size() == 1 and f["own"]["store_west"]["n"] == 500 and f["deal"]["leg"] == Stores.READY and f["moves"].size() == 1, str(f["deal"]))
+	ok("clean after reading", f["own"].size() == 1 and f["own"]["store_west"]["n"] == 500 and f["deal"]["leg"] == Stores.LOADING and f["moves"].size() == 1, str(f["deal"]))
 	ok("the same twice", JSON.stringify(Stores.fix(JSON.parse_string(JSON.stringify(f)))) == JSON.stringify(f))
 	s["deal"]["store"] = "store_market"
 	ok("a deal without its store goes", Stores.fix(JSON.parse_string(JSON.stringify(s)))["deal"].is_empty())
@@ -298,6 +312,7 @@ func agent() -> void:
 	ok("they follow", d["leg"] == Stores.FOLLOW and hud.guide.has_dest)
 	sec = await _run(func() -> bool: return d["leg"] == Stores.READY and h.cars.size() == need and h.cars.all(func(t: StoreHaul.Truck) -> bool: return t.b.v < 0.1), 420.0, true)
 	print("  waited: ", _slow)
+	for k: String in _why: print("  WHY %-20s %5.1f s %5.0f m" % [k, _why[k][0], _why[k][1]])
 	ok("they reach the store", sec < 420.0, "%.0f s for %d m" % [sec, h.s_store - h.s_meet])
 	ok("they passed through nobody", _hit < 0.6, "%.2f s%s | slow ones passed: %d" % [_hit, _hit_who.left(120), _passed.size()])
 	ok("and kept their order", _mixed == 0, str(_mixed))
@@ -309,7 +324,12 @@ func agent() -> void:
 	var hands := 0
 	for w in main.crew.guests: hands += w.hands.size()
 	ok("porters at the gate", hands == need * 2 and main.crew._mm.values().size() > 0, "%d, truck %.2f full" % [hands, h.cars[0].b.load if not h.cars.is_empty() else -1.0])
-	sec = await _run(func() -> bool: return d["leg"] == Stores.PAY, 90.0)
+	# الحفظ التلقائي في نص الشحن (كان بيرجّعو للأول)
+	var half: float = Stores.deal()["load"]
+	SaveGame.capture(main.player, hud.guide); S.tick(0.25); d = Stores.deal()
+	ok("an autosave does not restart the loading", half > 0.2 and d["leg"] == Stores.LOADING and d["load"] >= half and S.label() == "", "%.2f then %.2f" % [half, d["load"]])
+	sec = await _run(func() -> bool: return Stores.deal()["leg"] == Stores.PAY, 90.0)
+	d = Stores.deal()
 	ok("loaded, and no money yet", sec < 90.0 and life.money() == m and h.cars.size() == need)
 	ok("saved with the money still in his hand", Stores.fix(JSON.parse_string(JSON.stringify(Stores.st())))["deal"].get("leg") == Stores.PAY)
 	put(Stores.gate(Stores.of(a), 300.0)); S.tick(); ok("not from far", S.label() == "")
@@ -373,7 +393,7 @@ func lead() -> void:
 			over = maxf(over, h.at(d["m"])[0].distance_to(b.flat()))
 		if int(t * 4.0) % 40 == 0: await get_tree().process_frame
 	ok("they came behind you by your own streets", d["leg"] == Stores.READY, "%.0f s, %d m, new ways %d, farthest %.0f m, m %.0f of %.0f, walked %.0f" % [t, int(all), turns, far, d["m"], h.s_store, walked])
-	ok("no jumps on the way", jump < 6.0, "%.1f m in a quarter second" % jump)
+	ok("no jumps on the way", jump < StoreHaul.TOP * 0.25 + 0.3, "%.1f m in a quarter second" % jump)
 	ok("a new way is found fast", worst < 120.0, "%.0f ms" % worst)
 
 func _on(l: PackedVector2Array, s: float) -> Vector2:
@@ -461,6 +481,18 @@ func _watch(h: StoreHaul) -> void:
 			if o.slow and o.forward().dot(t.b.forward()) > 0.9 and absf(d.dot(t.b.forward())) < 1.0: _passed[[t.k, o.get_instance_id()]] = true
 			var g := TrafficBike.apart(t.b.flat(), t.b.forward(), t.b.half_len, t.b.wide, o.flat(), o.forward(), o.half_len, o.wide)
 			if g < -0.15 and t.b.thru <= 0.0 and o.thru <= 0.0: _hit += 0.25; _hit_who += " %s %.2f" % [o.kind, g]
+## وين الزمن بيضيع: أول عربية محدودة بشنو
+var _why := {}
+func _ask(h: StoreHaul) -> void:
+	var b := h.lead()
+	var road := float(b.top[b._seg]) * b.speed_k
+	var l := {"road %d" % int(b.top[b._seg]): road, "gap": sqrt(2.0 * 3.5 * Pace.K * maxf(b.gap - 0.8, 0.0)), "stop": sqrt(2.0 * b.brake * Pace.K * maxf(b.stop_at - b.s, 0.0))}
+	var c := b.cap; b.plan(); var turn := b.cap; b.cap = c
+	l["turn"] = turn if turn < l["stop"] - 0.01 else INF
+	l["near man or meeting"] = c if c < turn - 0.01 else INF
+	var k: String = l.keys().reduce(func(x: String, y: String) -> String: return x if l[x] <= l[y] else y)
+	if b.v < l[k] - 1.5: k = "gaining speed"
+	var q: Array = _why.get(k, [0.0, 0.0]); q[0] += 0.25; q[1] += b.v * 0.25; _why[k] = q
 func _run(done: Callable, most: float, follow := false) -> float:
 	var t := 0.0; var k := 0; var still := 0.0; var ahead := 45.0
 	while t < most:
@@ -472,6 +504,7 @@ func _run(done: Callable, most: float, follow := false) -> float:
 			S.tick(0.25)
 			var h := S.haul
 			if follow: _watch(h)
+			if follow and h.lead() and DebugShot.args.has("why"): _ask(h)
 			if follow and h.lead() and h.lead().v < 0.5: var w := int(h.lead().s / 25.0) * 25; _slow[w] = _slow.get(w, 0.0) + 0.25
 			if follow and h.lead():                        # الدرب فيهو لفّة رجوع: اللاعب يواصل قدام، ما يقيف جنبهم
 				still = still + 0.25 if h.lead().v < 0.5 and h.hold < h.lead().s + 1.0 else 0.0

@@ -89,7 +89,7 @@ func step(dt: float) -> void:
 ## 4 مرات في الثانية: أي حتة اتغيّر رقمها بس هي البتترسم
 func tick() -> void:
 	if hud.life == null or hud.player == null: return
-	_fresh(who, [hud.life.money(), hud.player.hero])
+	_fresh(who, [hud.life.money(), hud.player.hero, ceili(hud.life.arms.hp())])
 	var ks := Living.NEEDS.keys()
 	var low := ks.map(func(k: String) -> bool: return hud.life.need(k) <= Living.LOW)
 	_fresh(needs, [low, _lit() if low.has(true) else false])
@@ -124,7 +124,13 @@ func _draw_who() -> void:
 	RoundBtn.icon(who, "coin", Vector2(x + tw + 17.0, 23), 20.0, Color("8fbf4a"))
 	RoundBtn.disc(who, Vector2(44, 46), 44.0, UiKit.BROWN, UiKit.FILL, 6.0)
 	who.draw_texture_rect_region(_faces, Rect2(5, 7, 78, 78), Rect2(maxi(0, FACES.find(hud.player.hero)) * 160.0, 0, 160, 160))
+	# الدم: شريط دايري حوالين الصورة، بينقص مع عقارب الساعة
+	var hp: float = hud.life.arms.hp() / 100.0
+	who.draw_arc(Vector2(44, 46), 41.5, 0.0, TAU, 40, Color("2a1712"), 7.0)
+	if hp > 0.0: who.draw_arc(Vector2(44, 46), 41.5, -PI * 0.5, -PI * 0.5 + TAU * hp, maxi(3, ceili(40 * hp)), blood(hp), 6.0)
 	_put(who, 800, x, 23, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
+
+static func blood(k: float) -> Color: return Color("d23a22").lerp(Color("e0a92e"), clampf((k - 0.25) / 0.3, 0.0, 1.0)).lerp(Color("5fae3c"), clampf((k - 0.55) / 0.25, 0.0, 1.0))
 
 func _draw_needs() -> void:
 	if hud.life == null: return

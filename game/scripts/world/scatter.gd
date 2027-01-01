@@ -39,8 +39,12 @@ func count() -> int:
 	for k in cells: n += cells[k].size()
 	return n
 
-func build(parent: Node3D) -> void:
-	if hi != null and not cells.is_empty():
+## الأرقام بتتجهّز هنا (بتنفع في خيط تاني)، و put بيعمل العقدة منها
+var baked: Array = []
+func bake() -> void:
+	baked = []
+	if cells.is_empty(): return
+	if hi != null:
 		var near := {}
 		for k: Vector2i in cells:
 			for it: Array in cells[k]:
@@ -48,31 +52,50 @@ func build(parent: Node3D) -> void:
 				var q := Vector2i(floori((p.x + WorldData.HALF) / HI_CHUNK), floori((p.z + WorldData.HALF) / HI_CHUNK))
 				if not near.has(q): near[q] = []
 				near[q].append(it)
-		_emit(parent, near, HI_CHUNK, hi, hi_mat, cast, minf(Quality.tree_lod() * hi_k, max_dist), [])
-	_emit(parent, cells, chunk, mesh, mat, cast and hi == null, max_dist, nodes)
+		for k: Vector2i in near: baked.append([true, _center(k, HI_CHUNK), _numbers(near[k], _center(k, HI_CHUNK))])
+	for k: Vector2i in cells: baked.append([false, _center(k, chunk), _numbers(cells[k], _center(k, chunk))])
 
-func _emit(parent: Node3D, from: Dictionary, chunk: float, mesh: Mesh, mat: Material, cast: bool, max_dist: float, nodes: Array) -> void:
-	for k: Vector2i in from:
-		var items: Array = from[k]
-		var center := Vector3((k.x + 0.5) * chunk - WorldData.HALF, 0, (k.y + 0.5) * chunk - WorldData.HALF)
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = mesh
-		mm.instance_count = items.size()
-		for i in items.size():
-			var xf: Transform3D = items[i][0]
-			xf.origin -= center
-			mm.set_instance_transform(i, xf)
-			mm.set_instance_color(i, items[i][1])
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm
-		mi.position = center
-		mi.material_override = mat if mat else Looks.surface()
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = max_dist + chunk * 0.71
-		parent.add_child(mi)
-		nodes.append(mi)
+static func _center(k: Vector2i, ch: float) -> Vector3: return Vector3((k.x + 0.5) * ch - WorldData.HALF, 0, (k.y + 0.5) * ch - WorldData.HALF)
+
+## 16 رقم لكل نسخة: 3 صفوف من المصفوفة واللون
+static func _numbers(items: Array, c: Vector3) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(items.size() * 16)
+	var i := 0
+	for it: Array in items:
+		var t: Transform3D = it[0]
+		var b := t.basis
+		var col: Color = it[1]
+		out[i] = b.x.x; out[i + 1] = b.y.x; out[i + 2] = b.z.x; out[i + 3] = t.origin.x - c.x
+		out[i + 4] = b.x.y; out[i + 5] = b.y.y; out[i + 6] = b.z.y; out[i + 7] = t.origin.y - c.y
+		out[i + 8] = b.x.z; out[i + 9] = b.y.z; out[i + 10] = b.z.z; out[i + 11] = t.origin.z - c.z
+		out[i + 12] = col.r; out[i + 13] = col.g; out[i + 14] = col.b; out[i + 15] = col.a
+		i += 16
+	return out
+
+func build(parent: Node3D) -> void:
+	bake()
+	for e: Array in baked: put(parent, e)
+	baked = []
+
+func put(parent: Node3D, e: Array) -> void:
+	var fine: bool = e[0]                 # المجسم القريب المفصّل
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = hi if fine else mesh
+	mm.instance_count = e[2].size() / 16
+	mm.buffer = e[2]
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.position = e[1]
+	if mat == People.mat(): mi.set_meta("nums", e[2])      # أماكن الناس، لضرب النار (actors/gunfight.gd)
+	var m := hi_mat if fine else mat
+	mi.material_override = m if m else Looks.surface()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast and (fine or hi == null) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = minf(Quality.tree_lod() * hi_k, max_dist) + HI_CHUNK * 0.71 if fine else max_dist + chunk * 0.71
+	parent.add_child(mi)
+	if not fine: nodes.append(mi)
 
 ## تغيير بُعد الاختفاء بعد البناء (لو مستوى الجودة اتغيّر)
 func set_range(d: float) -> void:

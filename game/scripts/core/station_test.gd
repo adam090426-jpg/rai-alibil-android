@@ -179,7 +179,7 @@ func _watch(what: String, h: float) -> void:
 			if last.has(id): jump = maxf(jump, r.b.flat().distance_to(last[id]))
 			last[id] = r.b.flat()
 			seen[r.b.state] = true
-			near = minf(near, TrafficBike.apart(r.b.flat(), r.b.forward(), r.b.half_len, r.b.wide, TrafficBike.man[0], r.b.forward(), 0.35, 0.35))
+			near = minf(near, TrafficBike.apart(r.b.flat(), r.b.forward(), r.b.half_len, r.b.wide, TrafficBike.solids[0][0], r.b.forward(), 0.35, 0.35))
 			for o in tr.bikes: if o != r.b and TrafficBike.apart(r.b.flat(), r.b.forward(), r.b.half_len, r.b.wide, o.flat(), o.forward(), o.half_len, o.wide) < 0.0: touch += 1; who["%s %s+%s %s half %.1f thru %.0f/%.0f wedged %.0f/%.0f jam %s/%s side %.1f/%.1f" % [r.b.flat().round(), r.b.state, o.kind, o.flat().round(), r.b.half_here(), r.b.thru, o.thru, r.b.wedged, o.wedged, r.b.jam.kind if is_instance_valid(r.b.jam) else "-", o.jam.kind if is_instance_valid(o.jam) else "-", r.b.side, o.side]] = true
 			if what == "out" and r.b.state == "out" and r.i < 9: far = maxf(far, r.b.s)
 		if int(t / DT) % 60 == 0: await get_tree().process_frame

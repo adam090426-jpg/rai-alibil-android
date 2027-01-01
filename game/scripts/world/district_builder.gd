@@ -93,6 +93,55 @@ func zinc_col(share_new := 0.40, share_rust := 0.15) -> Color:
 	var c := Color(ZINC_NEW) if r < share_new else (Color(ZINC_RUST) if r > 1.0 - share_rust else Color(ZINC_OLD))
 	return c * rr(0.92, 1.06)
 
+# ------------------------------------------------------------------ في خيط تاني (world_builder._build_async)
+func scatters() -> Dictionary:
+	var L := {}
+	for key: String in KEYS:
+		var src: Scatter = B.S[key]
+		# قطعة = البلاطة كلها (draw calls أقل)، والحاجات الصغيرة من غير ظل.
+		# التقيل (مضلعات كتيرة) قطعته أصغر: البرّه الكاميرا أو البعيد من الظل ما بيترسم
+		var ch := 60.0 if SMALL.has(key) else 100.0 if DETAIL.has(key) else (150.0 if HEAVY.has(key) or Quality.tier <= Quality.MEDIUM else WorldData.TILE)
+		var far: float = src.max_dist
+		if CLOSE.has(key): ch = 50.0; far = minf(far, Quality.small_props() * 0.8)
+		elif SMALL.has(key): far = minf(far, Quality.small_props())
+		elif DETAIL.has(key): ch = 60.0; far = minf(far, Quality.small_props() * 1.4)
+		if People.KEYS.has(key): ch = 30.0 if Quality.tier > Quality.LOW else 45.0; far = Quality.people_range()      # الخفيف: رسمات أقل
+		far = minf(far, Quality.town_far())
+		L[key] = src.like(ch, far, src.cast and not NO_SHADOW.has(key))
+	return L
+
+## حيشان البلاطة كلها: أرقام بس، من غير عُقد. بيوت اللاعب بتفضل للخيط الأساسي (فيها عُقد)
+func place(k: Vector2i, L: Dictionary, col_on: bool, out: Dictionary) -> void:
+	var lamps: Array[float] = []
+	_lamps = lamps
+	var mine := []
+	for j in W.plot_tiles.get(k, []):
+		if Homes.of_plot(int(j)).is_empty(): _plot(int(j), L, col_on, null)
+		else: mine.append(int(j))
+	_poles(k, L, col_on)
+	out["lamps"] = lamps; out["mine"] = mine
+
+func has_any(k: Vector2i) -> bool: return not W.plot_tiles.get(k, []).is_empty() or has_rest(k)
+func has_rest(k: Vector2i) -> bool:
+	return (not W.market.is_empty() and W.tile_key(float(W.market["x"]), float(W.market["z"])) == k) or not facility.in_tile(k).is_empty() or not MarketRows.in_tile(k).is_empty() or not StationYard.in_tile(k).is_empty()
+
+## الفاضل: السوق والمرافق والمواقف وبيوت اللاعب
+func rest(k: Vector2i, node: Node3D, L: Dictionary, col_on: bool, out: Dictionary) -> void:
+	var lamps: Array[float] = out["lamps"]
+	_lamps = lamps
+	if not W.market.is_empty() and W.tile_key(float(W.market["x"]), float(W.market["z"])) == k: _market(L, col_on)
+	for f: Dictionary in facility.in_tile(k): facility.build(f, L, col_on, node); facility.sign_board(f, node)
+	var t0 := Time.get_ticks_usec()
+	for r: Dictionary in MarketRows.in_tile(k):
+		if r["kind"] == "hall": await MarketHall.build(self, r, L, col_on, node, false)
+		else: MarketRows.build(self, r, L, col_on)
+		_lamps = lamps
+		if Time.get_ticks_usec() - t0 > B.budget_us:
+			await B.get_tree().process_frame
+			_lamps = lamps; t0 = Time.get_ticks_usec()
+	for s: Dictionary in StationYard.in_tile(k): StationYard.build(self, s, L, col_on, node)
+	for j: int in out["mine"]: _plot(j, L, col_on, node)
+
 # ------------------------------------------------------------------ بلاطة
 func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 	var idx: Array = W.plot_tiles.get(k, [])
@@ -105,19 +154,7 @@ func build_tile(k: Vector2i, node: Node3D, col_on: bool, sync: bool) -> void:
 	var lamps: Array[float] = []
 	_lamps = lamps
 	node.set_meta("lamps", lamps)
-	var L := {}
-	for key: String in KEYS:
-		var src: Scatter = B.S[key]
-		# قطعة = البلاطة كلها (draw calls أقل)، والحاجات الصغيرة من غير ظل.
-		# التقيل (مضلعات كتيرة) قطعته أصغر: البرّه الكاميرا أو البعيد من الظل ما بيترسم
-		var ch := 60.0 if SMALL.has(key) else 100.0 if DETAIL.has(key) else (150.0 if HEAVY.has(key) or Quality.tier <= Quality.MEDIUM else WorldData.TILE)
-		var far: float = src.max_dist
-		if CLOSE.has(key): ch = 50.0; far = minf(far, Quality.small_props() * 0.8)
-		elif SMALL.has(key): far = minf(far, Quality.small_props())
-		elif DETAIL.has(key): ch = 60.0; far = minf(far, Quality.small_props() * 1.4)
-		if People.KEYS.has(key): ch = 30.0; far = Quality.people_range()
-		far = minf(far, Quality.town_far())
-		L[key] = src.like(ch, far, src.cast and not NO_SHADOW.has(key))
+	var L := scatters()
 	var n := 0
 	for j in idx:
 		_plot(int(j), L, col_on, node)

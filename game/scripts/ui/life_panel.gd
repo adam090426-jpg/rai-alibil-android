@@ -3,10 +3,10 @@ extends Pages
 ## صفحة المكان الواقف فيهو (دكان، فريق، بيت، سوق، موقف، جنينة): كاملة زي الرسمة art/ui/design (work، own، gear).
 ## فوق القروش والأكل والموية والراحة، والأقسام عمود على الشمال (شاشة ضيقة: صف فوق). المحفظة ذاتها بقت في التلفون.
 
-const TABS := {"work": ["المشاوير", "sack"], "buy": ["الشرا", "food"], "trade": ["المعروض", "camel"], "gear": ["حاجاتي", "robe"], "herd": ["إبلي", "camel"], "own": ["أملاكي", "home"], "store": ["المخزن", "box"], "grove": ["الجنينة", "mango"], "crew": ["العمال", "hand"], "broker": ["السمسار", "mango"], "lorry": ["اللواري", "car"], "w_rickshaw": ["ركشة", "car"], "w_karo": ["كارو", "sack"], "w_lorry": ["لوري", "sack"], "w_car": ["عربية", "car"]}
+const TABS := {"guns": ["السلاح", "gun"], "fight": ["التجربة", "aim"], "work": ["المشاوير", "sack"], "buy": ["الشرا", "food"], "trade": ["المعروض", "camel"], "gear": ["حاجاتي", "robe"], "herd": ["إبلي", "camel"], "own": ["أملاكي", "home"], "store": ["المخزن", "box"], "grove": ["الجنينة", "mango"], "crew": ["العمال", "hand"], "broker": ["السمسار", "mango"], "lorry": ["اللواري", "car"], "w_rickshaw": ["ركشة", "car"], "w_karo": ["كارو", "sack"], "w_lorry": ["لوري", "sack"], "w_car": ["عربية", "car"]}
 ## الأقسام حسب المكان
-const SHOWN := {"stop": ["work"], "shop": ["work", "buy", "gear", "own"], "house": ["own", "buy"], "grove": ["grove", "own"], "store": ["store", "own"], "shade": ["crew", "broker", "lorry"], "home": ["work", "buy", "herd"], "camp": ["work", "buy"], "cattle": ["trade", "herd", "work"], "office": ["work"], "yard_near": ["w_rickshaw", "w_karo"], "yard_far": ["w_lorry", "w_car"]}
-const ICON := {"home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "flag", "grove": "mango", "store": "box", "shade": "mango", "stop": "car", "yard_near": "car", "yard_far": "car"}
+const SHOWN := {"arms": ["guns", "fight"], "stop": ["work"], "shop": ["work", "buy", "gear", "own"], "house": ["own", "buy"], "grove": ["grove", "own"], "store": ["store", "own"], "shade": ["crew", "broker", "lorry"], "home": ["work", "buy", "herd"], "camp": ["work", "buy"], "cattle": ["trade", "herd", "work"], "office": ["work"], "yard_near": ["w_rickshaw", "w_karo"], "yard_far": ["w_lorry", "w_car"]}
+const ICON := {"arms": "gun", "home": "home", "house": "home", "cattle": "camel", "camp": "hand", "office": "flag", "grove": "mango", "store": "box", "shade": "mango", "stop": "car", "yard_near": "car", "yard_far": "car"}
 const COL := NEED_COL
 const SIDE := 232.0                      # عرض عمود الأقسام
 
@@ -145,6 +145,8 @@ func refresh() -> void:
 		"trade": _trade()
 		"herd": _herd()
 		"gear": _gear()
+		"guns": _guns()
+		"fight": _fight()
 		"own": _own()
 		"grove": _grove(station["id"])
 		"store": _store(station["id"])
@@ -371,7 +373,12 @@ func _own() -> void:
 	if page == 5 and Stores.owned(_seen): _store(_seen); return
 	if page == 4: _stores(); return
 	if page > 0: _groves(); return
-	var have := _paint(owned_rows())
+	var all := owned_rows()
+	var gr := all.filter(func(e: Array) -> bool: return e[5] == "grove")
+	if gr.size() > 4:                              # جناين كتيرة: سطر واحد بيفتح قايمتها
+		all = all.filter(func(e: Array) -> bool: return e[5] != "grove")
+		all.append(["mango", "جناينك", "عندك %d" % gr.size(), "شوف", func() -> void: page = 1; _say(""); refresh(), "grove"])
+	var have := _paint(all)
 	var sale := _paint(sale_rows())
 	sale.append(["mango", "جناين المانجو", "تشتري المحصول أو الأرض", "شوف", func() -> void: page = 1; _say(""); refresh(), true, GROUP["grove"]])
 	sale.append(["box", "المخازن", "تشتري أو تأجّر، وتخزّن المانجو", "شوف", func() -> void: page = 4; _say(""); refresh(), true, GROUP["store"]])
@@ -414,12 +421,13 @@ func _this_house() -> void:
 ## جناينو، والمعروضة الأقرب. for_broker = عند السمسار في ضل العمال: بيع أول
 func _groves(for_broker := false) -> void:
 	var list := []
-	for e: Array in owned_rows(): if e[5] == "grove" and list.size() < 4: list.append(e)
-	list.append_array(grove_sale_rows(6 - list.size()))
-	fill(0.0, _paint(list), 1, 60.0)
+	for e: Array in owned_rows(): if e[5] == "grove" and list.size() < 10: list.append(e)
+	var two := list.size() > 4                     # كتيرة: عمودين
+	list.append_array(grove_sale_rows((12 if two else 6) - list.size()))
+	fill(0.0, _paint(list), 2 if two else 1, 60.0)
 	if not for_broker: _back(func() -> void: page = 0)
 	var x := 190.0 if not for_broker else 0.0
-	UiKit.seat(_body, UiKit.fit(UiKit.label("اضغط على جنينة معروضة نورّيك الدرب، وصاحبها بتلقاهو عند اللوحة", 19, UiKit.DUST), _w() - x), Rect2(x, _body.size.y - 50.0, _w() - x, 46))
+	UiKit.seat(_body, UiKit.fit(UiKit.label(Groves.limit_text(), 19, UiKit.DUST), _w() - x), Rect2(x, _body.size.y - 50.0, _w() - x, 46))
 
 func _my_grove(id: String) -> void:
 	var h := grove_head(id)
@@ -497,7 +505,7 @@ func _crew() -> void:
 	if list.size() == 1: _for = list[0]
 	if not _for in list:
 		head(0, "العمال لأي جنينة؟")
-		fill(36.0, list.slice(0, 5).map(func(id: String) -> Array: return ["mango", Groves.title(id), "في الشجر %s" % Groves.cartons(life.groves.book(id)["left"]), "دي", func() -> void: _for = id; refresh(), true, GROUP["grove"]]))
+		fill(36.0, list.slice(0, 12).map(func(id: String) -> Array: return ["mango", Groves.title(id), "في الشجر %s" % Groves.cartons(life.groves.book(id)["left"]), "دي", func() -> void: _for = id; refresh(), true, GROUP["grove"]]), 2 if list.size() > 5 else 1)
 		return
 	var all: int = life.groves.book(_for)["left"]
 	UiKit.bold(text(0, "%s: في الشجر %s" % [Groves.title(_for), Groves.cartons(all)], UiKit.GOLD, 23))
@@ -545,6 +553,44 @@ func _drive(o: Dictionary) -> void:
 	var why := life.groves.run.drive(o)
 	if why == "": close()
 	else: _say(why)
+
+# ------------------------------------------------------------------ متجر السلاح (core/arms.gd)
+const GUN_SAYS := {"pistol": "خفيف، للقريب والوسط", "shotgun": "قوي من قريب بس", "rifle": "سريع وبيضرب بعيد"}
+func _guns() -> void:
+	var a := life.arms
+	var rows := []
+	head(0, "السلاح")
+	for id: String in Arms.IDS:
+		var g: Dictionary = Arms.GUNS[id]
+		var own := a.own(id)
+		rows.append(["check" if own else "gun", g["name"], GUN_SAYS[id] + " • %d طلقة في الخزنة" % g["mag"], "عندك" if own else "%s جنيه" % UiKit.num(g["price"]), _gun_tap.bind(id), not own])
+	var y := fill(32.0, rows, 1, 32.0 + 3.0 * (_m[0] + 2.0))
+	head(y + 4.0, "الرصاص")
+	rows = []
+	for id: String in Arms.IDS:
+		var g: Dictionary = Arms.GUNS[id]
+		var own := a.own(id)
+		rows.append(["ammo", "%d طلقة %s" % [g["box"], g["short"]], "معاك %d من %d" % [a.ammo(id) + a.mag(id), g["most"] + g["mag"]] if own else "اشتري السلاح أول", "%d جنيه" % g["box_price"], _ammo_tap.bind(id), own])
+	fill(y + 36.0, rows)
+
+func _gun_tap(id: String) -> void:
+	var why := life.arms.buy(id)
+	refresh()
+	_say(why if why != "" else "مبروك. زرار «السلاح» بيطلّعو، واشتري ليهو رصاص", why == "")
+func _ammo_tap(id: String) -> void:
+	var why := life.arms.buy_ammo(id)
+	refresh()
+	_say(why if why != "" else "الرصاص معاك", why == "")
+
+func _fight() -> void:
+	var f: Gunfight = hud.player.fight
+	var ok: bool = not life.arms.list().is_empty()
+	head(0, "جرّب سلاحك")
+	var rows := [["aim", "حرامية في الخلا", "%d ملثّمين شرق المدينة. بيضربوك كمان" % Gunfight.GANG if ok else "اشتري سلاح أول", "ورّيني الدرب", func() -> void: f.start_trial(); close(), ok]]
+	if f.trial != "": rows.append(["x", "خلّي التجربة", "الحرامية بيمشو", "خلاص", func() -> void: f.end_trial(); hud.guide.clear(); refresh()])
+	var y := fill(32.0, rows)
+	text(y + 8.0, "دمك هو الشريط الدايري حوالين صورتك. لو خلص بتصحى في أقرب مكان علاج، والعلاج بـ %d جنيه." % Arms.CARE, UiKit.SAND, 20)
+	text(y + 46.0, "الأكل والنوم بيرجّعو الدم. الأطفال وأهلك والبهايم ما بيتصابو.", UiKit.DUST, 19)
 
 # ------------------------------------------------------------------ حاجاتي: الشرا في الدكان
 func _gear() -> void:

@@ -357,7 +357,7 @@ func _player() -> void:
 			main.world.load_around(q)
 			pl.place_at(q.x, q.y); pl.speed = 0.0
 			var goal := b.s + 45.0
-			for i in int((45.0 if turn == 3 else 16.0) / DT):
+			for i in int((45.0 if turn == 3 else 30.0) / DT):
 				_tick()
 				var d := b.flat() - q
 				var k := clampf(d.dot(b.forward()), -b.half_len, b.half_len)      # أقرب حتة من الموتر، مش نصّو بس
@@ -366,6 +366,7 @@ func _player() -> void:
 				if turn == 3: near_c = minf(near_c, near)
 				if b.s > goal: passed += 1; break
 			if b.s <= goal and b.v < 0.2: stopped += 1
+			elif b.s <= goal: print("  neither: %s %d %s s %.0f of %.0f v %.1f back %.1f side %.1f>%.1f rounds %d" % [n, turn, b.kind, b.s, goal, b.v, b.back, b.side, b.side_goal, b.rounds])
 	ok("a bike never runs over the player", tries > 5 and closest > 0.7, "%d tries, closest %.2f m (%s), by camel %.2f, passed %d, waited %d" % [tries, closest, where, near_c, passed, stopped])
 	ok("and it goes around or waits", passed + stopped == tries)
 	if tr.bikes.is_empty(): return

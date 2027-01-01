@@ -789,9 +789,17 @@ func _evict() -> void:
 	ks.sort_custom(func(a, b): return tiles[a]["t"] < tiles[b]["t"])
 	for i in 40: tiles.erase(ks[i])
 
+## الخيط البيبني البيوت ما بيلمس tiles (بتتغيّر تحتو): بيقرا من النسخة دي، وworld_builder بيجهّزها قبل ما يبدا
+var snap := {}
+var _main_id := OS.get_main_thread_id()
+
 ## ارتفاع الأرض عند أي نقطة (نفس تقسيم مثلثات شبكة الأرض)
 func get_height(x: float, z: float) -> float:
-	var t := tile_data(tile_key(x, z))
+	var t: Dictionary
+	if OS.get_thread_caller_id() == _main_id: t = tile_data(tile_key(x, z))
+	else:
+		t = snap.get(tile_key(x, z), {})
+		if t.is_empty(): return compute_height(x, z)
 	var h: PackedFloat32Array = t["h"]
 	var o: Vector2 = t["o"]
 	var fx := (x - o.x) / CELL

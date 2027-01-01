@@ -17,6 +17,7 @@ func _init(k: String) -> void:
 
 func _is_hero() -> bool: return false
 func _path() -> String: return GLBS[kind]
+func _cloth_uv() -> Rect2: return Rect2(0.5, 0.0, 0.5, 0.712) if kind == "bashir" else super()      # العراقي بس (الحرامية: bandit.gd)
 
 func _setup() -> void:
 	sits = not ap.has_animation("Walk")

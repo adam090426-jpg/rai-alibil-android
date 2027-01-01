@@ -250,7 +250,7 @@ func act() -> void:
 		if e["id"] == "crew":
 			life.fares.drop(mini(e["n"], 4))
 			hud._say(s["say"] if life.groves.trade.landed(e) else "الموسم خلص. العمال رجعو وأخدت قروشك", "good")
-		elif e["id"] == "stock": hud._say("%s: %s" % [s["say"], Groves.cartons(e["n"])], "good")
+		elif e["id"] == "stock": hud._say("%s: %s. %s" % [s["say"], Groves.cartons(e["n"]), Stores.life_text(s["fid"]) if Stores.owned(s["fid"]) else ""], "good")
 		else: hud._say("%s. استلمت %s جنيه%s" % [s["say"], UiKit.num(pay), "، نص الأجر عشان اتأخرت" if was_late else ""], "good")
 	life.gear.tick()
 	life.changed.emit()

@@ -7,7 +7,7 @@ const OPEN_COL := Color("3f6b2a")
 const WORK_COL := Color("b0761a")
 const ME_COL := Color("b3341d")            # سهمك
 const SALE_COL := Color("6e6558")          # معروض للبيع، لسه ما حقك
-const LEGEND := [["shop", "دكان فاتح", OPEN_COL], ["sack", "شغل وتوصيل", WORK_COL], ["home", "أهلك وبيتك", UiKit.CLAY], ["camel", "بيع وشرا الإبل", Color("7a4a20")], ["moto", "موترك وعربيتك", Color("b3341d")], ["mango", "جناين المانجو", UiKit.LEAF], ["hand", "عمال الجناين", Color("6b4a8a")], ["bus", "المواقف", Color("2e5f8f")], ["box", "المخازن", Color("7a5a2a")]]
+const LEGEND := [["shop", "دكان فاتح", OPEN_COL], ["sack", "شغل وتوصيل", WORK_COL], ["home", "أهلك وبيتك", UiKit.CLAY], ["camel", "بيع وشرا الإبل", Color("7a4a20")], ["moto", "موترك وعربيتك", Color("b3341d")], ["mango", "جناين المانجو", UiKit.LEAF], ["hand", "عمال الجناين", Color("6b4a8a")], ["bus", "المواقف", Color("2e5f8f")], ["box", "المخازن", Color("7a5a2a")], ["gun", "متجر السلاح", Color("3c3a38")]]
 
 var hud: Hud
 var _t := 0.0
@@ -67,7 +67,7 @@ func _paint() -> void:
 					var k := Vector2i((e.p * ppm / (small * (2.8 if big else 3.6) * wide)).round())
 					if taken.has(k) or not Living.shop_open(e): continue
 					taken[k] = true
-					put.call(e.p, "shop", OPEN_COL, small)
+					if not Arms.shop_at(e.p): put.call(e.p, "shop", OPEN_COL, small)
 	var r := 17.0 if big else 12.0
 	for c: Dictionary in WorldData.camps:
 		put.call(Vector2(c["x"], c["z"]), "home" if c.get("home", false) else "sack", LEGEND[2][2] if c.get("home", false) else WORK_COL, r)
@@ -84,6 +84,7 @@ func _paint() -> void:
 		elif big and ppm >= 0.12: put.call(Stores.gate(q), "box", SALE_COL, small)
 	for s: Dictionary in WorldData.stations:
 		if ppm >= 0.12 or s["use"] == "bus": put.call(Vector2(s["x"], s["z"]), "bus", LEGEND[7][2], r if ppm >= 0.12 else small)
+	if ppm >= 0.12: for s in Arms.SHOPS: put.call(s, "gun", LEGEND[9][2], r)
 	put.call(MangoTrade.SHADE, "hand", LEGEND[6][2], r if ppm >= 0.12 else small)
 	var f := HerdBook.market()
 	if not f.is_empty(): put.call(Vector2(f["x"], f["z"]), "camel", LEGEND[3][2], r)

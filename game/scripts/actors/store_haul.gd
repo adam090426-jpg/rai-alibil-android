@@ -11,6 +11,8 @@ const FAR := 24.0                        # اللاعب طلع من دربهم: 
 const HOME := 45.0                       # اللاعب جنب المخزن: يدخلو يقيفو
 const PASS := 5.0                         # بيفوتوا الأبطأ من كده (جمل 3.2 م/ث، كارو)، لو الشارع واسع وما في زول جاي
 const PACE := 12.0                       # م/ث وهي بعيدة
+const CHASE := 26.0                      # م/ث وهي بعيدة ورا اللاعب: بتلحقو
+const TOP := 25.0                        # أسرع حاجة يصلوها وهم لاحقين اللاعب
 const IN_N := 60                         # آخر كم نقطة شارع (12 م) من الدرب الجاي
 
 class Truck:
@@ -254,7 +256,7 @@ func move(d: Dictionary, dt: float, to: float) -> float:
 		if int(d["leg"]) == Stores.FOLLOW and to < s_store - 0.1: return maxf(float(d["m"]), minf(b.s, to))
 		_held = _held + dt if b.v < 0.1 and to - b.s < 14.0 else 0.0      # ناس أو عربية قدامو: وصل برضو
 		return to if _held > 5.0 or (b.v <= 0.1 and to - b.s <= 1.2) else minf(b.s, to)
-	return minf(float(d["m"]) + PACE * dt, to)
+	return minf(float(d["m"]) + (CHASE if int(d["leg"]) == Stores.FOLLOW else PACE) * dt, to)
 
 func show(d: Dictionary, dt: float) -> void:
 	var c := T._at_player()
@@ -265,7 +267,10 @@ func show(d: Dictionary, dt: float) -> void:
 	for t: Truck in cars.duplicate():
 		var far := t.b.flat().distance_to(c)
 		t.b.stop_at = to - t.k * GAP
-		if t.b.wedged > 13.0 or t.b.waiting > 14.0: t.b.thru = maxf(t.b.thru, 1.5)       # زحمة ما انفكّت
+		for u in cars:                                   # القدّامو واقف أو بيناور: ما يفوتو من الجنب، ويخلّي ليهو مساحة يرجع
+			if u.k < t.k and _ok(u.b) and t.b.s < u.b.s + 0.5 and (u.b.v < 1.0 or absf(u.b.side) > 1.5): t.b.stop_at = minf(t.b.stop_at, u.b.s - u.b.half_len - t.b.half_len - 4.0)
+		_rush(t, leg == Stores.FOLLOW)
+		if (t.b.wedged > 13.0 or t.b.waiting > 14.0) and T.may_ghost(t.b, 45.0): t.b.thru = maxf(t.b.thru, 1.5)       # زحمة ما انفكّت
 		if far > Quality.fog_end() or (far > T.reach() + 40.0 and not T.seen(t.b.position)): cars.erase(t); T._drop(t.b)
 	var near := minf(T.reach(), Quality.fog_end() - 15.0)
 	for k in _fit.size():
@@ -285,6 +290,16 @@ func show(d: Dictionary, dt: float) -> void:
 		_spawn(k, s, to, d)
 	if cars.size() == _fit.size(): _hid = 0.0
 	_porters(d, leg)
+
+## ورا اللاعب: كل ما بعد منهم بيسرعو أكتر، ولما يقربو منو بيرجعو لسرعتهم. المرور العادي ما بيتغيّر
+func _rush(t: Truck, on: bool) -> void:
+	var b := t.b
+	var r := smoothstep(4.0, 26.0, b.stop_at - b.s) if on else 0.0
+	var t0: float = maxf(b.top[b._seg], 1.0)                # الدرب الضيّق: لحدي 11 م/ث بس
+	b.speed_k = clampf(minf(TOP, maxf(t0 * 1.8, 11.0)) / t0, 1.0, lerpf(1.2, 2.8, r)) if on else 1.0
+	b.pull = float(b.d["pull"]) * (lerpf(2.2, 4.0, r) if on else 1.0)
+	b.grip_k = lerpf(1.3, 2.4, r) if on else 1.0
+	b.brake = 3.6 if on else 1.2
 
 func _spawn(k: int, s: float, to: float, d: Dictionary) -> void:
 	var b := TrafficCar.new(int(d["name"]) * 7 + k * 13 + 3, _fit[k][0], 0.0)
@@ -319,7 +334,7 @@ func manage(c: Vector2) -> void:
 	for b: TrafficCar in gone.duplicate():
 		if not _ok(b): gone.erase(b); continue
 		var far := b.flat().distance_to(c)
-		if b.wedged > 13.0: b.thru = maxf(b.thru, 1.5)
+		if b.wedged > 13.0 and T.may_ghost(b, 45.0): b.thru = maxf(b.thru, 1.5)
 		if far > Quality.fog_end() or b.left() < 1.0 or (far > T.reach() + 40.0 and not T.seen(b.position)): gone.erase(b); T._drop(b)
 
 # ------------------------------------------------------------------ العتّالة: اتنين لكل عربية، من باب المخزن

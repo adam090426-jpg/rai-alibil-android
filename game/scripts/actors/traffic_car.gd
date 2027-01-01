@@ -17,13 +17,13 @@ const AMB := {"arterial": 15.0, "connector": 16.0, "outskirt_track": 10.5, "town
 ## mesh، نصف قطر العجل، محاور [قدام f، ورا f]، نص المسار، ركوب: السواق [القعدة، مكانو، بالقريب بس؟]، والمقاسات
 const KINDS := {
 	"karo": {"mesh": ["karo_sacks", "karo_sacks", "karo_water"], "r": 0.30, "ax": [1.1, -0.98], "track": 0.62, "top": DONKEY, "driver": ["rein", Vector3(0.0, 0.80, -0.20)], "crowd": 0.35,
-		"half": 1.95, "wide": 0.66, "pull": 0.9, "wb": 1.0, "dust": -0.35},
+		"half": 2.10, "wide": 0.68, "pull": 0.9, "wb": 1.0, "dust": -0.35},
 	"rickshaw": {"mesh": ["rickshaw"], "r": 0.215, "ax": [1.12, -0.86], "track": 0.0, "top": TUK, "driver": ["tuk", Vector3(0, 0.63, 0.21)], "crowd": 0.6,
 		"half": 1.3, "wide": 0.64, "pull": 1.5, "wb": 1.0, "dust": 0.45, "head": [Vector3(0, 0.77, 1.05)], "tail": [0.47, 0.56, -1.2]},
 	"trike": {"mesh": ["trike"], "r": 0.28, "ax": [1.34, -1.02], "track": 0.0, "top": TUK, "driver": ["moto", Vector3(0, -0.10, 0.70)], "crowd": 0.4,
 		"half": 1.75, "wide": 0.62, "pull": 1.4, "wb": 1.15, "dust": 0.5, "head": [Vector3(0, 0.80, 1.18)], "tail": [0.50, 0.50, -1.88]},
 	"lorry": {"mesh": ["lorry"], "r": 0.50, "ax": [2.10, -1.85], "track": 0.93, "top": TRUCK, "driver": ["wheel", Vector3(0.45, 1.36, 0.84)], "crowd": 0.75,
-		"half": 3.35, "wide": 1.2, "pull": 0.9, "wb": 1.95, "dust": 0.6, "head": [Vector3(0.80, 1.26, 3.0), Vector3(-0.80, 1.26, 3.0)], "tail": [0.85, 0.86, -3.58]},
+		"half": 3.50, "wide": 1.2, "pull": 0.9, "wb": 1.95, "dust": 0.6, "head": [Vector3(0.80, 1.26, 3.0), Vector3(-0.80, 1.26, 3.0)], "tail": [0.85, 0.86, -3.58]},
 	"daffar": {"mesh": ["daffar"], "r": 0.40, "ax": [1.62, -1.10], "track": 0.80, "top": TRUCK, "driver": ["wheel", Vector3(0.42, 1.12, 1.44)], "crowd": 0.5,
 		"half": 2.55, "wide": 1.02, "pull": 1.1, "wb": 1.36, "dust": 0.55, "head": [Vector3(0.66, 0.98, 2.45), Vector3(-0.66, 0.98, 2.45)], "tail": [0.72, 0.72, -2.54]},
 	"pickup": {"mesh": ["pickup"], "r": 0.375, "ax": [1.52, -1.38], "track": 0.76, "top": CAR,
@@ -33,7 +33,7 @@ const KINDS := {
 	"cruiser": {"mesh": ["cruiser"], "r": 0.40, "ax": [1.38, -1.35], "track": 0.72, "top": CAR,
 		"half": 2.45, "wide": 0.92, "pull": 1.9, "wb": 1.37, "dust": 0.45, "head": [Vector3(0.55, 0.955, 2.26), Vector3(-0.55, 0.955, 2.26)], "tail": [0.70, 0.98, -2.32]},
 	"buffalo": {"mesh": ["buffalo"], "r": 0.40, "ax": [1.50, -1.68], "track": 0.72, "top": CAR,
-		"half": 2.75, "wide": 0.95, "pull": 1.9, "wb": 1.59, "dust": 0.5, "head": [Vector3(0.55, 0.955, 2.38), Vector3(-0.55, 0.955, 2.38)], "tail": [0.74, 0.66, -2.78]},
+		"half": 2.85, "wide": 0.97, "pull": 1.9, "wb": 1.59, "dust": 0.5, "head": [Vector3(0.55, 0.955, 2.38), Vector3(-0.55, 0.955, 2.38)], "tail": [0.74, 0.66, -2.78]},
 	"bus": {"mesh": ["bus"], "r": 0.48, "ax": [3.05, -2.75], "track": 0.98, "top": TRUCK,
 		"half": 5.25, "wide": 1.2, "pull": 0.8, "wb": 2.9, "dust": 0.5, "head": [Vector3(0.88, 0.98, 5.2), Vector3(-0.88, 0.98, 5.2)], "tail": [0.98, 1.05, -5.16]},
 	"ambulance": {"mesh": ["ambulance"], "r": 0.40, "ax": [1.55, -1.38], "track": 0.78, "top": AMB,
@@ -41,6 +41,9 @@ const KINDS := {
 
 var d: Dictionary
 var steer := 0.0
+var _stop := 0.0
+var _nod := 0.0
+var _was_v := 0.0
 var state := ""                       # الإسعاف: in راجعة، park في الحوش، out مارقة لحالة
 var rest := 0.0
 ## كراتين المانجو (mango_haul.gd): -1 عربية عادية، 0 فاضية جاية تشيل، 1 مليانة. load_s = زمن الشحن
@@ -74,6 +77,7 @@ static func _crowd_mat() -> ShaderMaterial:
 func _build(rng: RandomNumberGenerator) -> void:
 	half_len = d["half"]; wide = d["wide"]; wb = d["wb"]; pull = d["pull"]
 	rad = maxf(wide + 0.2, 0.8); body_w = wide + 0.2; nose = half_len + 0.5; leans = false
+	slope_max = {"lorry": 0.34, "daffar": 0.36, "bus": 0.28}.get(kind, 0.42)
 	pass_under = 0.5 if kind == "karo" else (1.0 if kind in ["lorry", "daffar", "bus"] else 2.6)
 	lane_max = 2.6 if kind in ["lorry", "daffar"] else 2.2
 	engine = kind != "karo"; slow = kind == "karo"
@@ -140,15 +144,24 @@ static func _glow_for(k: String) -> ArrayMesh:
 		_glows[k] = st.commit()
 	return _glows[k]
 
+## الجسم بينزل وشّو مع الفرامل وبيميل لبرّه في اللفّة (بسيط)
+func _dip(k: float) -> float:
+	var a := clampf((v - _was_v) / maxf(k, 0.004), -6.0, 3.0) if k < 1.0 else 0.0
+	_was_v = v
+	_nod = lerpf(_nod, -a * 0.0022, 1.0 - exp(-k * 5.0)) if k < 1.0 else 0.0
+	return _nod
+
+func _tilt(k: float, rate: float) -> float: return clampf(v * rate / maxf(k, 0.004) * 0.0035, -0.022, 0.022) if kind != "karo" else 0.0
+
 func _anim(dt: float, lamps: float) -> void:
 	if stop_at < INF and load >= 0.0: _fill(dt)
-	_spin = fposmod(_spin + v * dt * (1.0 / float(d["r"]) - 1.0 / 0.295), TAU)      # الأب بيلف بعجلة الموتر
-	var ahead := dir_at(s + wb + 0.8)
-	var want := clampf(-forward().angle_to(ahead) * 1.3, -0.55, 0.55)
-	steer = lerpf(steer, want, 1.0 - exp(-dt * 7.0))
+	_spin = fposmod(_spin + rolled * (1.0 / float(d["r"]) - 1.0 / 0.295), TAU)      # الأب بيلف بعجلة الموتر
+	steer = lerpf(steer, wheel, 1.0 - exp(-dt * 9.0))      # نفس زاوية العجل البتمشي بيها فعلاً
+	_stop = move_toward(_stop, 1.0 if braking else 0.0, dt * 8.0)
 	for b in _bodies:
 		b.set_instance_shader_parameter("spin", _spin)
 		if d["track"] >= 0.0 and kind != "karo": b.set_instance_shader_parameter("steer", steer)
 		else: b.set_instance_shader_parameter("walk", smoothstep(0.0, 0.7, v))
+		if engine: b.set_instance_shader_parameter("stop", _stop)
 		if kind == "ambulance": b.set_instance_shader_parameter("siren", 1.0 if siren else 0.0)
 	_glow.visible = lamps > 0.3 and d.has("head") and state != "park"

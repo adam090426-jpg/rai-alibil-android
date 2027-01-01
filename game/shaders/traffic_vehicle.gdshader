@@ -12,6 +12,7 @@ instance uniform float steer = 0.0;
 instance uniform float walk = 0.0;      // الحمار: 0 واقف، 1 ماشي
 instance uniform vec4 paint : source_color = vec4(1.0);
 instance uniform float siren = 0.0;
+instance uniform float stop = 0.0;      // استوب: بيولّع مع الفرامل
 instance uniform float load = 1.0;
 instance uniform vec4 drop = vec4(0.0);       // عربية اللاعب: كل عجلة طالعة/نازلة من الجسم (قدام شمال، قدام يمين، ورا شمال، ورا يمين)
 varying float hgt;
@@ -68,8 +69,13 @@ void fragment() {
 	ROUGHNESS = 1.0 - 0.72 * gl;
 	SPECULAR = 0.12 + 0.5 * gl;
 	float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = vec3(0.42, 0.52, 0.64) * (fr * 0.55 + 0.035) * gl * gl * (1.0 - w_lamps);      // لمعة السما
+	// القزاز والبوهية بيعكسو السما والأرض (حساب بس، من غير صورة)
+	vec3 rf = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+	vec3 env = mix(vec3(0.30, 0.235, 0.165), mix(vec3(0.62, 0.66, 0.66), vec3(0.20, 0.36, 0.60), smoothstep(0.05, 0.75, rf.y)), smoothstep(-0.10, 0.06, rf.y));
+	float day = 1.0 - w_lamps * 0.93;
+	float pane = step(0.9, g) * step(g, 1.0) * step(dot(COLOR.rgb, vec3(1.0)), 0.9);
+	EMISSION = env * day * gl * gl * mix(0.03 + fr * 0.55, 0.16 + fr * 0.75, pane);
 	if (g > 3.5) EMISSION += vec3(1.0, 0.06, 0.03) * siren * step(0.5, fract(TIME * 1.6 + (wp.x > 0.0 ? 0.5 : 0.0))) * 1.6;
-	else if (g > 2.5) EMISSION += vec3(0.8, 0.04, 0.02) * w_lamps;
+	else if (g > 2.5) EMISSION += vec3(0.9, 0.04, 0.02) * max(w_lamps * 0.7, stop);
 	else if (g > 1.5) EMISSION += vec3(1.0, 0.84, 0.55) * w_lamps * 1.3;
 }

@@ -62,6 +62,11 @@ var fps_lbl: Label
 var mount_btn: RoundBtn
 var run_btn: RoundBtn
 var jump_btn: RoundBtn
+var fire_btn: RoundBtn         # السلاح (actors/gunfight.gd): بيظهرو لو عندو سلاح بس
+var aim_btn: RoundBtn
+var gun_btn: RoundBtn
+var gun: GunHud
+var armed := false             # السلاح في يدو
 var minimap: Control
 var map_world := Control.new()
 var map_route := Control.new()  # الدرب
@@ -152,6 +157,8 @@ func _ready() -> void:
 	UiKit.outline(fps_lbl, 5); fps_lbl.add_theme_color_override("font_color", UiKit.DUST)
 	top = HudTop.new(self)
 	root.add_child(top)
+	gun = GunHud.new(self)
+	root.add_child(gun); root.move_child(gun, 0)
 	stats = top.who; needs = top.needs; guide_bar = top.job
 
 	# أزرار التلفون: حوالين الإبهام اليمين (المكان والمقاس بيتحددو في _layout)
@@ -167,6 +174,11 @@ func _ready() -> void:
 	act_btn.kind = "act"
 	act_btn.visible = false
 	for b in [run_btn, jump_btn]: b.visible = false
+	fire_btn = _button("اضرب", "gun", 128); fire_btn.kind = "stop"
+	aim_btn = _button("صوّب", "aim", 96)
+	gun_btn = _button("السلاح" if touch else "Q", "gun", 84)
+	gun_btn.pressed.connect(func() -> void: player.fight.next())
+	for b in [fire_btn, aim_btn, gun_btn]: b.visible = false
 	moto_hud = MotoHud.new(self)
 	root.add_child(moto_hud)
 	_read_safe_area()
@@ -225,10 +237,12 @@ func _ready() -> void:
 ## يرتّب الأزرار والكلام حسب الهوامش الآمنة الحالية
 func _layout() -> void:
 	var vs := root.get_viewport_rect().size
-	var foot := PadLayout.place("ride" if _riding else "foot", vs, SAFE_X, SAFE_Y)
+	var foot := PadLayout.place("ride" if _riding else ("arm" if armed else "foot"), vs, SAFE_X, SAFE_Y)
 	var bike := PadLayout.place("moto", vs, SAFE_X, SAFE_Y)
 	put_round(run_btn, foot["run"])
 	if foot.has("jump"): put_round(jump_btn, foot["jump"])          # فوق الجمل ما في قفز
+	if foot.has("gun"): put_round(gun_btn, foot["gun"])
+	if foot.has("fire"): put_round(fire_btn, foot["fire"]); put_round(aim_btn, foot["aim"])
 	put_round(act_btn, (bike if on_moto else foot)["act"])
 	put_round(mount_btn, (bike if on_moto else foot)["mount"])
 	if moto_hud: moto_hud.arrange(bike, vs)
@@ -467,6 +481,9 @@ func let_go() -> void:
 	if quick: quick.close()
 	top.shut()
 	moto_hud.release()
+	if player and player.fight:
+		player.fight.release()
+		if not touch: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func jump_visible(v: bool) -> void:
 	if touch: jump_btn.visible = v and map_mode == 0
@@ -512,13 +529,14 @@ func _joy_rest() -> Vector2:
 func _hit(p: Vector2) -> Control:
 	var best: Control = null
 	var bd := 1e9
-	for b: Control in moto_hud.buttons + [mount_btn, act_btn, jump_btn, run_btn, set_btn, time_btn, phone_btn, view_btn, stuck.btn]:
+	for b: Control in moto_hud.buttons + [mount_btn, act_btn, jump_btn, run_btn, fire_btn, aim_btn, gun_btn, set_btn, time_btn, phone_btn, view_btn, stuck.btn]:
 		if not b.is_visible_in_tree() or not b.get_global_rect().grow(6).has_point(p): continue
 		var d := b.get_global_rect().get_center().distance_to(p) / b.size.x      # بين زرارين: الأقرب
 		if d < bd: bd = d; best = b
 	if best: return best
 	if coach.visible and coach.skip.visible and coach.skip.get_global_rect().grow(8).has_point(p): return coach.skip
 	if minimap.visible and minimap.get_global_rect().has_point(p): return minimap
+	if gun.ammo.is_visible_in_tree() and gun.ammo.get_global_rect().grow(8).has_point(p): return gun.ammo
 	return top.hit(p)
 
 ## الكاميرا: ورا العربية ولا في مقعد السواق (V في الكمبيوتر). الاختيار بيتحفظ مع الإعدادات
@@ -558,6 +576,13 @@ func _press(c: Control, down: bool) -> void:
 		if down: jump_pressed = true
 	elif c == mount_btn:
 		if down: mount_pressed = true
+	elif c == fire_btn: player.fight.trigger(down)
+	elif c == aim_btn:
+		if down: player.fight.set_aim(not player.fight.aim_on)
+	elif c == gun_btn:
+		if not down: player.fight.next()
+	elif c == gun.ammo:
+		if down: player.fight.reload()
 	elif c == coach.skip:
 		if not down: coach.stop()
 	elif c == act_btn:
@@ -620,6 +645,7 @@ func _input(e: InputEvent) -> void:
 			if hit:
 				# إصبع على زرار: ما بيحرّك الكاميرا ولا الجويستيك لحدي ما يترفع
 				btn_ids[e.index] = hit
+				_fire_at = e.position
 				_press(hit, true)
 			elif on_moto and jx < vs.x * 0.42 and e.position.y > vs.y * 0.3 and moto_hud.grab(e.index, e.position): pass
 			elif jx < vs.x * 0.42 and e.position.y > vs.y * 0.3 and joy_id == -1 and (not on_moto or moto_hud.uses_joy()):
@@ -639,6 +665,11 @@ func _input(e: InputEvent) -> void:
 		joy_draw.queue_redraw()
 	elif e is InputEventScreenDrag:
 		if btn_ids.get(e.index) == quick: quick.move(e.position)
+		if btn_ids.get(e.index) in [fire_btn, aim_btn]:          # إصبع الضرب بيلف الكاميرا كمان، زي ألعاب التصويب
+			if _fire_at != Vector2.INF and e.position.distance_to(_fire_at) < LOOK_DEAD * 1.5: return
+			_fire_at = Vector2.INF; look_acc += e.relative
+			if player: player.manual_look()
+			return
 		if btn_ids.has(e.index): _swap_pedal(e.index, e.position); return
 		if moto_hud.slide(e.index, e.position): return
 		if e.index == joy_id:
@@ -659,6 +690,25 @@ func _input(e: InputEvent) -> void:
 			if L[1]:
 				look_acc += e.relative
 				if player: player.manual_look()
+
+var _fire_at := Vector2.INF
+
+## من GunHud كل فريم: زرار السلاح لو عندو واحد، والضرب والتصويب والسلاح في يدو
+var _arm_key := []
+func arm_step() -> void:
+	if player == null or player.fight == null or life == null: return
+	var f: Gunfight = player.fight
+	var can := started and map_mode == 0 and not on_moto and not _riding and not f.dead and not f.arms.list().is_empty()
+	var key := [can, f.drawn and can, f.arms.cur(), f.aim_on]
+	if key == _arm_key: return
+	_arm_key = key
+	armed = key[1]; PadLayout.has_gun = not f.arms.list().is_empty()
+	gun_btn.visible = can
+	if touch: gun_btn.text = "السلاح" if not armed else str(Arms.GUNS[f.arms.cur()]["short"])
+	fire_btn.visible = armed and touch; aim_btn.visible = armed and touch
+	if not fire_btn.visible: fire_btn.held = false
+	aim_btn.kind = "lit" if f.aim_on else ""
+	_layout()
 
 ## لف الكاميرا بالراحة: الحركة بتتجمع وتتطبق بالتدريج كل فريم
 func _apply_look(dt: float) -> void:
@@ -1081,6 +1131,7 @@ func _process(dt: float) -> void:
 	if not started or player == null: return
 	_apply_look(dt)
 	_holding(dt)
+	gun.step(dt)
 	if (player.ride != null) != _riding: _riding = player.ride != null; _layout()          # فوق الجمل الجري هو الزرار الكبير
 	var vs := root.get_viewport_rect().size
 	if vs != _last_vs:          # لفّيت التلفون: نعيد ترتيب الخريطة والجويستيك

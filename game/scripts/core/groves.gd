@@ -9,7 +9,9 @@ extends RefCounted
 const SALE := 0.42                       # نسبة القطع المعروضة
 const SALE_SMALL := 0.8                  # الجنينة الصغيرة اللاصقة في المدينة: عشان تلقى قريب
 const MIN_TREES := 40
-const MAX_OWN := 3
+const MAX_OWN := 5                       # من كل نوع (محصول، أرض) في البداية
+const MORE := 2                          # وكل موسم بتخلّصو بيزيد كدا
+const MOST := 15                         # آخر حد
 const LAND := Vector2(12000.0, 185.0)    # سعر الأرض = ده + الشجر × ده (20,000 لـ 60,000: كلام صاحب اللعبة)
 const PER_TREE := 3.0                    # كراتين الشجرة في موسم الصيف (قطعة كاملة ≈ شحنة عربية واحدة: 600-700)
 const PLUCK_H := 1.0 / 3.0               # شجرة براك = 20 دقيقة من ساعة اللعبة
@@ -133,7 +135,7 @@ static func fix(v: Variant) -> Dictionary:
 		var g: Dictionary = v[id].duplicate(true)
 		if g.get("kind") != "crop": g["kind"] = "land"
 		have[g["kind"]] += 1
-		if have[g["kind"]] > MAX_OWN: continue
+		if have[g["kind"]] > MOST: continue
 		g["season"] = int(clampf(SaveGame._num(g.get("season"), -1.0), -1.0, 1e6))
 		if g["kind"] == "crop" and g["season"] < 0: continue
 		for k: String in ["hand", "sold", "spent", "got", "paid", "bid_day"]: g[k] = int(clampf(SaveGame._num(g.get(k), 0.0), 0.0, 1e7))
@@ -164,6 +166,22 @@ static func _nums(v: Variant, keys: Array) -> Dictionary:
 		if k in ["who", "n", "sum", "tries"] or (k == "p" and not keys.has("who")): out[k] = int(out[k])
 	if out.has("who") and out["who"] >= MangoTrade.CITIES.size(): return {}
 	return out
+
+## كم جنينة ممكن تشتري هسه من كل نوع. بيزيد مع المواسم الخلّصتها (life["grove_done"])
+static func limit() -> int:
+	var l: Variant = SaveGame.session.get("life")
+	return mini(MOST, MAX_OWN + MORE * int(SaveGame._num(l.get("grove_done"), 0.0) if l is Dictionary else 0.0))
+static func have(k: String) -> int: return mine().values().filter(func(g: Dictionary) -> bool: return g["kind"] == k).size()
+static func limit_text() -> String:
+	return "عندك %d محصول و%d أرض. بتقدر لغاية %d من كل نوع%s" % [have("crop"), have("land"), limit(), "، وكل موسم بيزيد %d" % MORE if limit() < MOST else ""]
+
+## موسم وانت عندك جنينة خلص: الحد بيزيد مرة واحدة
+func _season_done(n: int) -> void:
+	var l := life.d()
+	if n <= int(l.get("grove_last", -1)): return
+	var was := limit()
+	l["grove_last"] = n; l["grove_done"] = int(l.get("grove_done", 0)) + 1
+	if limit() > was: life.main.hud._say("خلّصت موسم، والناس عرفوك! هسه بتقدر تشتري لغاية %d جنينة" % limit() if limit() > 10 else "خلّصت موسم، والناس عرفوك! هسه بتقدر تشتري لغاية %d جناين" % limit(), "good", "mango")
 
 func at(p: Vector2) -> String: return str(OrchardOwners.at(p.x, p.y).get("id", ""))
 
@@ -409,6 +427,7 @@ func _seasons() -> void:
 	for id: String in mine().keys():
 		var g: Dictionary = mine()[id]
 		if g["season"] >= 0 and int(g["season"]) != int(s["n"]):
+			_season_done(int(g["season"]))
 			if g["deal"].get("full", false):               # المندوب ما بيستنى موسم كامل: خلّاها عند السمسار
 				g["got"] += g["deal"]["sum"]; life.stores.owe(g["deal"]["sum"]); g["deal"] = {}
 				life.main.hud._say("المندوب خلّى قروشك عند السمسار في «ضل العمال»")

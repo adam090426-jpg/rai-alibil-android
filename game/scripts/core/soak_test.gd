@@ -11,6 +11,7 @@ func _ready() -> void:
 	while not main.warmed: await get_tree().process_frame
 	main.hud.start_game()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	if DebugShot.args.has("slow"): Engine.max_fps = 30
 	var a: Dictionary = DebugShot.args
 	var laps := int(a.get("laps", "4"))
 	var speed := float(a.get("speed", "60"))
@@ -27,6 +28,8 @@ func _ready() -> void:
 		WorldData.sync_log = a.has("stacks")
 		var sy := WorldData.sync_tiles
 		var sus := WorldData.sync_us
+		var bare := INF                    # أقرب بلاطة بيوتها لسه ما اتبنت
+		var late := 0.0; var all := 0.0    # كم متر مشينا وفي بيوت ناقصة جوه المدى البيترسم
 		var gap := INF                     # أقرب بلاطة لسه ما اتبنت (لازم تفضل أبعد من الغبار)
 		for i in legs:
 			var p: Vector2 = LOOP[i]
@@ -41,12 +44,16 @@ func _ready() -> void:
 				if a.has("stacks") and dt > 0.04: print("SLOW %.0f ms at leg %d, %.0f m, %s" % [dt * 1000.0, i, d, main.world.phase])
 				d += speed * minf(dt, 0.1)
 				if times.size() % 15 == 0 and (i > 0 or d > 300.0):      # أول 300 م بداية بسرعة كاملة من الوقفة، ما بتحصل في اللعب
+					all += 1.0
+					for k: Vector2i in main.world._wanted(main.world.focus_xz, Quality.town_far() + 30.0):
+						if not main.world.live.has(k) or not main.world.live[k].get_meta("done", true): bare = minf(bare, main.world._tile_dist(k, main.world.focus_xz)); late += 1.0; break
 					for k: Vector2i in main.world._wanted(main.world.focus_xz, Quality.fog_end()):
 						if not main.world.live.has(k): gap = minf(gap, main.world._tile_dist(k, main.world.focus_xz)); break
 				var at := p.lerp(q, minf(d / p.distance_to(q), 1.0))
 				pl.pos = Vector3(at.x, WorldData.get_height(at.x, at.y), at.y)
 				pl.yaw = atan2(p.x - q.x, p.y - q.y)
 		print("SOAK lap %d: closest ground not built yet: %s (fog ends at %.0f m)" % [lap, "none" if gap == INF else "%.0f m" % gap, Quality.fog_end()])
+		print("SOAK lap %d: houses missing in sight %.0f%% of the way, nearest %s" % [lap, 100.0 * late / maxf(all, 1.0), "none" if bare == INF else "%.0f m" % bare])
 		while main.world.building: await get_tree().process_frame
 		for i in 30: await get_tree().process_frame
 		times.sort()

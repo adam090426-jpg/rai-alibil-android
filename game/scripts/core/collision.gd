@@ -21,9 +21,14 @@ class Col:
 
 static var grid := {}
 
-static func clear() -> void: grid.clear()
+static func clear() -> void: grid.clear(); rec = []
+
+## البيوت بتتحسب في خيط تاني (world_builder): العوائق والأبواب بتتلمّ هنا، والخيط الأساسي بيسجّلها بعدين
+static var rec: Array = []
+static func off_main() -> bool: return OS.get_thread_caller_id() != OS.get_main_thread_id()
 
 static func _insert(col: Col, r: float) -> void:
+	if off_main(): rec.append(_insert.bind(col, r)); return
 	for i in range(int(floor((col.x - r) / CG)), int(floor((col.x + r) / CG)) + 1):
 		for j in range(int(floor((col.z - r) / CG)), int(floor((col.z + r) / CG)) + 1):
 			var k := Vector2i(i, j)

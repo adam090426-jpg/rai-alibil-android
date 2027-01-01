@@ -56,7 +56,7 @@ func text(d: PackedFloat32Array, h0: int, h1: int) -> String:
 	if GraphicsSettings.model != "" and GraphicsSettings.model != "GenericDevice": p.append(GraphicsSettings.model)
 	if GraphicsSettings.ram_text() != "": p.append("رام %s جيجا" % GraphicsSettings.ram_text())
 	var goal := GraphicsSettings.target_fps()
-	p.append("المستوى %s%s" % [Quality.NAMES[Quality.tier], ", الهدف %d" % goal if goal > 0 else ""])
+	p.append("المستوى %s%s" % [Quality.name_text(), ", الهدف %d" % goal if goal > 0 else ""])
 	p.append("المتوسط %d فريم" % roundi(s["avg"]))
 	p.append("أبطأ لحظات %d" % roundi(s["low"]))
 	p.append("الوقفات %d%s" % [s["hitches"], " أطولها %.1f ث" % s["worst"] if s["hitches"] > 0 else ""])

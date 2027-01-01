@@ -112,6 +112,7 @@ func _ready() -> void:
 					for c: String in ["arrows", "buttons", "stick"]:
 						GraphicsSettings.moto_ctl = c
 						for t in 6:
+							PadLayout.has_gun = t % 2 == 1
 							PadLayout.reset(); PadLayout.size = sz; PadLayout.left = lf
 							for m: String in PadLayout.HOME: for k: String in PadLayout.HOME[m]:
 								if t > 0 and rng.randf() < 0.5: PadLayout.moved[m + "/" + k] = Vector2(rng.randf_range(-200, 1500), rng.randf_range(-200, 900))
@@ -119,7 +120,7 @@ func _ready() -> void:
 							if why != "" and bad == "": bad = "%s %s %s left=%s t=%d: %s" % [vs, safe, sz, lf, t, why]
 	ok("no layout ever overlaps or leaves its area", bad == "", "%d layouts  %s" % [n, bad])
 	GraphicsSettings.moto_ctl = ctl
-	PadLayout.reset()
+	PadLayout.reset(); PadLayout.has_gun = false
 	var d := PadLayout.place("foot", Vector2(1280, 720), 44, 18)
 	ok("the default places are the drawing's", d["run"] == [Vector2(976, 632), 108.0] and d["jump"] == [Vector2(1186, 640), 96.0] and d["act"] == [Vector2(1104, 540), 128.0] and d["mount"] == [Vector2(1182, 420), 108.0], str(d))
 	d = PadLayout.place("ride", Vector2(1280, 720), 44, 18)

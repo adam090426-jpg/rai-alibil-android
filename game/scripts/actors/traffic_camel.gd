@@ -26,7 +26,7 @@ static func _camel_mat(hide_name: String, l: String) -> ShaderMaterial:
 	return _res[k]
 
 func _build(rng: RandomNumberGenerator) -> void:
-	wb = 0.5; rad = 1.15; half_len = 1.15; wide = 0.55; body_w = 0.8; nose = 1.9
+	slope_max = 0.9; wb = 0.5; rad = 1.15; half_len = 1.15; wide = 0.55; body_w = 0.8; nose = 1.9
 	pass_under = 0.5; lane_max = 2.4; pull = 0.8; leans = false; engine = false; slow = true; kind = "camel"
 	var hide_name: String = HIDES[rng.randi() % HIDES.size()]
 	var who := "herder" if rng.randf() < 0.75 else "young"

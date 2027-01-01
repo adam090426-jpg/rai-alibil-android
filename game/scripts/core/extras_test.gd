@@ -515,6 +515,18 @@ func heat() -> void:
 	c = G.Cool.new(); c.feed(-1, 400.0, 15.0); var early := c.level; c.feed(-1, 500.0, 15.0)
 	ok("no thermometer: calmer after 8 minutes", early == 0 and c.level == 1)
 	ok("frame rates that fit the screen", [G.soft_fps(60.0), G.soft_fps(90.0), G.soft_fps(120.0), G.soft_fps(144.0)] == [30, 45, 40, 48])
+	# التعرّف على التلفون
+	var said := []
+	for p: Array in [[3.9, "PowerVR Rogue GE8320"], [2.8, "Adreno 610"], [3.9, "Adreno 618"], [7.7, "Adreno 642L"], [0.0, ""], [3.8, "Apple A13 GPU"]]: said.append([G.guess(p[0], p[1]), G.weak(p[0], p[1])])
+	ok("weak phones are known: A12 and 3 GB phones, not the others", said == [[0, true], [0, true], [0, false], [2, false], [1, false], [1, false]], str(said))
+	var was := [G.frail, Quality.tier, G.learned_lean, G.mode]
+	Quality.tier = 0; G.frail = false; var usual := [Quality.town_far(), Quality.people_range(), Quality.load_radius(), Quality.key(), G.crowd_k()]
+	G.frail = true; var small := [Quality.town_far(), Quality.people_range(), Quality.load_radius(), Quality.key(), G.crowd_k()]
+	ok("the extra light level draws less, and the tiles know", range(5).all(func(i: int) -> bool: return small[i] != usual[i]) and small[0] < usual[0] and Quality.load_radius() > Quality.fog_end() and Quality.lines(0)[0] == 360.0, "%s %s" % [usual, small])
+	Quality.tier = 1; ok("only inside the light level", not Quality.lean())
+	Quality.tier = 0; G.frail = false; G.mode = "low"; G.fps = 30
+	ok("light is still too slow: extra light, once", G.step_down(false) and Quality.lean() and not G.step_down(false))
+	G.fps = 0; G.learned_lean = was[2]; G.mode = was[3]; G.frail = was[0]; Quality.tier = was[1]; main.apply_graphics()
 	# الدقة
 	var a := G.Adapt.new()
 	for t in 3:

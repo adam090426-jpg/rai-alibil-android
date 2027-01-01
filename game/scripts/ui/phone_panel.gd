@@ -565,7 +565,7 @@ func news() -> Array:
 	for id: String in Stores.mine():
 		var g: Dictionary = Stores.mine()[id]
 		if g["kind"] == "rent" and Stores.days_left(id) < 1.0: out.append(["box", Stores.of(id)["name"], "الإيجار باقي ليهو أقل من يوم", _look_store.bind(id), true])
-		if g["n"] > 0 and Stores.life_left(id) < 72.0: out.append(["box", Stores.of(id)["name"], "المانجو %s" % Stores.life_text(id), _look_store.bind(id), true])
+		if g["n"] > 0 and Stores.life_left(id) <= Stores.ALERTS[0]: out.append(["box", Stores.of(id)["name"], "المانجو %s" % Stores.life_text(id), _look_store.bind(id), true])
 	if Stores.due() > 0: out.append(["coin", "السمسار", "قروشك عندو في «ضل العمال»: %s جنيه" % UiKit.num(Stores.due()), _to_shade, true])
 	for id: String in life.groves.trade.owing(): out.append(["coin", Groves.title(id), "المندوب مستنيك بالقروش", _look_at.bind(id), true])
 	if Stores.deal().get("leg") == Stores.PAY: out.append(["coin", "مندوب التاجر", life.stores.text()[0], func() -> void: life.stores.guide_me(); close(), true])

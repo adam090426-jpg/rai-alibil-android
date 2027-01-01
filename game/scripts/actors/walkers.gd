@@ -38,6 +38,7 @@ class Yard:
 
 ## حوش فيهو ناس: rooms = [[باب، اتجاه]…]، free = نقاط فاضية في الحوش
 static func add_yard(id: int, c: Vector2, rooms: Array, free: Array[Vector2]) -> void:
+	if Collision.off_main(): Collision.rec.append(add_yard.bind(id, c, rooms.duplicate(), free.duplicate())); return
 	var y := Yard.new()
 	y.id = id; y.c = c
 	for r: Array in rooms:
@@ -59,12 +60,14 @@ static func _put(d: Dictionary, e: End) -> void:
 
 ## باب بيت: p = نص الباب، yaw = لبرّه
 static func add_door(p: Vector2, yaw: float) -> void:
+	if Collision.off_main(): Collision.rec.append(add_door.bind(p, yaw)); return
 	var e := End.new()
 	e.out = Vector2(sin(yaw), cos(yaw)); e.p = p - e.out * 0.7; e.thru = true
 	_put(doors, e)
 
 ## مكان الزبون قدام دكان أو فرشة: door = مكان الباب، yaw = لبرّه الدكان، far = كم متر قدامو
 static func add_shop(door: Vector2, yaw: float, far: float, lift := 0.0, timed := false) -> void:
+	if Collision.off_main(): Collision.rec.append(add_shop.bind(door, yaw, far, lift, timed)); return
 	var e := End.new()
 	e.out = Vector2(sin(yaw), cos(yaw)); e.p = door + e.out * far; e.lift = lift
 	if timed: e.shop = door
@@ -196,6 +199,7 @@ class Walker:
 	var greet := 0.0                   # كم ثانية باقية من السلام
 	var halt := true                   # بيقيف وهو بيسلّم
 	var greeted := -999.0              # متين سلّم آخر مرة
+	var panic := 0.0                   # سمع طلقة: بيجري كم ثانية
 
 	func length() -> float: return cum[cum.size() - 1] if cum.size() > 0 else 0.0
 	func left() -> float: return length() - s
@@ -342,6 +346,7 @@ func wanted() -> int:
 		if a.kind in ["health", "police", "prison", "base"]: k = maxf(k, 0.2)             # المستشفى فاتح طول الليل
 		if a.gate: room += 3.0 + (a.spots.size() * 0.45 if a.dist(_at_player()) < 25.0 else 0.0)
 	room += mini(_yards.size(), 3)
+	if scared > 0.0: k *= 0.35                                        # في ضرب نار: الشوارع بتفضى
 	var c := GraphicsSettings.crowd_k()
 	return ceili(minf(float(DebugShot.args.get("walkers", MAX[Quality.tier] * c)), room * c) * k - 0.2)
 
@@ -863,6 +868,7 @@ func _process(dt: float) -> void:
 func tick(dt: float) -> void:
 	var c := _at_player()
 	_clock += dt
+	scared = maxf(0.0, scared - dt)
 	_t -= dt
 	var t0 := Time.get_ticks_usec()
 	var what := "step"
@@ -906,6 +912,20 @@ func tick(dt: float) -> void:
 		if n[k] > 0: mm.custom_aabb = AABB(cam.origin - Vector3(160, 60, 160), Vector3(320, 120, 320))
 		mm.visible_instance_count = n[k]
 
+## طلقة هنا: كل زول قريب بيجري، والماشي عليها بيرجع بي دربو (actors/gunfight.gd)
+var scared := 0.0
+func scare(at: Vector2, r: float) -> void:
+	scared = 40.0
+	for w in list:
+		if w.pos.distance_to(at) > r: continue
+		var fresh := w.panic <= 0.0
+		w.panic = _rng.randf_range(7.0, 11.0); w.greet = 0.0; w.talk = 0.0; w.stand = 0.0; w.lead = null
+		if fresh and w.a != null and w.line.size() > 3 and (w.next or w.dir().dot(w.pos - at) < 0.0) and (w.next or w.s > 1.5):
+			var l := w.line.duplicate(); l.reverse()
+			var s := w.length() - w.s
+			var e := w.a; w.a = w.b; w.b = e
+			w.set_line(l, s); w.next = false; w.tries = 0
+
 func _step(w: Walker, dt: float, c: Vector2) -> void:
 	w.think -= dt
 	if w.think <= 0.0:
@@ -920,6 +940,9 @@ func _step(w: Walker, dt: float, c: Vector2) -> void:
 	if w.stand > 0.0:
 		w.stand -= dt
 	elif not w.next and not w.hold and (w.greet <= 0.0 or not w.halt): want = w.pace * minf(1.0, 0.45 + w.left())
+	if w.panic > 0.0:
+		w.panic -= dt
+		if want > 0.0: want = maxf(want * 2.3, 3.1)
 	if w.lead and list.has(w.lead) and not w.next and w.lead.stand <= 0.0: want *= clampf(1.0 + (w.lead.s - 0.3 - w.s) * 0.25, 0.6, 1.4)
 	w.v = move_toward(w.v, want, dt * 2.6)
 	w.stuck = w.stuck + dt if w.hold and w.v < 0.1 else maxf(0.0, w.stuck - dt * 0.5)
@@ -982,7 +1005,7 @@ func _greet(w: Walker, dt: float, c: Vector2) -> void:
 		w.greet -= dt
 		if w.pos.distance_squared_to(c) > 64.0: w.greet = 0.0
 		return
-	if _clock < _greet_free or _clock - w.greeted < 120.0 or w.pos.distance_squared_to(c) > GREET_R * GREET_R: return
+	if scared > 0.0 or _clock < _greet_free or _clock - w.greeted < 120.0 or w.pos.distance_squared_to(c) > GREET_R * GREET_R: return
 	var pl: Player = main.player
 	if pl.on_moto or pl.lying or absf(pl.ride_speed if pl.ride else pl.speed) > 3.2 or (w.a.thru and w.s < 2.0) or (w.b.thru and w.left() < 2.0 and not w.next): return
 	if w.road and w.pace > 1.55: return                            # بيجري في الشارع
